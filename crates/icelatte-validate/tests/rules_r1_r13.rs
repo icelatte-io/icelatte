@@ -7,7 +7,6 @@
 use icelatte_core::arrays::GraphArrays;
 use icelatte_core::ids::{NodeId, NodeIdSpace};
 use icelatte_core::value::{Decimal, Value};
-use icelatte_engine::fsm::EngineError;
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::{SchemaOp, SchemaState};
