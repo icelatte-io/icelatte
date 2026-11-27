@@ -1,0 +1,19 @@
+[package]
+name = "icelatte"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+icelatte-core = { path = "../icelatte-core" }
+icelatte-schema = { path = "../icelatte-schema" }
+icelatte-storage = { path = "../icelatte-storage" }
+icelatte-engine = { path = "../icelatte-engine" }
+icelatte-validate = { path = "../icelatte-validate" }
+icelatte-tx = { path = "../icelatte-tx" }
+icelatte-wire = { path = "../icelatte-wire" }
+icelatte-admin = { path = "../icelatte-admin" }
+
+[lints]
+workspace = true

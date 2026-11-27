@@ -1,0 +1,13 @@
+[package]
+name = "icelatte-wire"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+icelatte-tx = { path = "../icelatte-tx" }
+icelatte-engine = { path = "../icelatte-engine" }
+
+[lints]
+workspace = true

@@ -1,0 +1,12 @@
+[package]
+name = "icelatte-pooler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+icelatte-wire = { path = "../icelatte-wire" }
+
+[lints]
+workspace = true
