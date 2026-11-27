@@ -137,7 +137,9 @@ dependencies = [
 name = "icelatte-wire"
 version = "0.1.0"
 dependencies = [
+ "icelatte-core",
  "icelatte-engine",
+ "icelatte-schema",
  "icelatte-tx",
 ]
 
