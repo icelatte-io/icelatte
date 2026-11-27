@@ -3,7 +3,7 @@
 //! The full SFT-3.1 cycle (values from parts, history from journal) lands
 //! with T-107/T-111; this slice proves structure+catalog layers byte-honest.
 
-use icelatte_core::arrays::{GraphArrays, RawArrays};
+use icelatte_core::arrays::GraphArrays;
 use icelatte_core::ids::GraphId;
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::compile::compile;
