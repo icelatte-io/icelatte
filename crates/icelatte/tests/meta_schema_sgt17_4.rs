@@ -9,7 +9,7 @@ use icelatte_core::ids::NodeIdSpace;
 use icelatte_core::value::Value;
 use icelatte_engine::dispatch::Machine;
 use icelatte_schema::catalog::Catalog;
-use icelatte_schema::compile::{Compiled, compile, compile_with_lineage};
+use icelatte_schema::compile::{compile, compile_with_lineage};
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::{SchemaOp, SchemaState};
