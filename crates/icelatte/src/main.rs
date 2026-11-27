@@ -6,6 +6,7 @@
 //! `--autodetect` prints a tuned config set for this machine (SPEC-02 §10).
 
 use std::fs;
+use std::path::Path;
 use std::process::ExitCode;
 
 use icelatte::config::autodetect::{DiskClass, HostSpecs, autodetect};
@@ -55,9 +56,22 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        ["--verify", dir] => match smoke::verify(Path::new(dir)) {
+            Ok(last_lsn) => {
+                println!(
+                    "verify OK: {dir} (last_lsn {last_lsn}) — manifest/snapshot/journal consistent"
+                );
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("verify FAILED: {e}");
+                ExitCode::FAILURE
+            }
+        },
         _ => {
             println!(
-                "icelatte {} — usage:\n  icelatte --config <path.toml>   validate a host config\n  icelatte --autodetect            print a tuned config for this host\n  icelatte --smoke <dir>           run the M1 exit-criteria workload twice and verify",
+                "icelatte {} — usage:\n  icelatte --config <path.toml>   validate a host config\n  icelatte --autodetect            print a tuned config for this host\n  icelatte --smoke <dir>           run the M1 exit-criteria workload twice and verify
+  icelatte --verify <dir>          re-open an existing database and verify consistency",
                 env!("CARGO_PKG_VERSION")
             );
             ExitCode::SUCCESS
