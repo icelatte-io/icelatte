@@ -8,6 +8,7 @@ repository.workspace = true
 [dependencies]
 icelatte-core = { path = "../icelatte-core" }
 icelatte-schema = { path = "../icelatte-schema" }
+arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }
 icelatte-tx = { path = "../icelatte-tx" }
 icelatte-engine = { path = "../icelatte-engine" }
 
