@@ -10,6 +10,7 @@ use std::process::ExitCode;
 
 use icelatte::config::autodetect::{DiskClass, HostSpecs, autodetect};
 use icelatte::config::parse_config;
+use icelatte::smoke;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -41,9 +42,22 @@ fn main() -> ExitCode {
                 }
             }
         }
+        ["--smoke", dir] => match smoke::run(dir) {
+            Ok(summary) => {
+                println!(
+                    "smoke OK: snapshot {} bytes, part {} bytes, last_lsn {} — two databases byte-identical, restart verified",
+                    summary.snapshot_len, summary.part_len, summary.last_lsn
+                );
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("smoke FAILED: {e}");
+                ExitCode::FAILURE
+            }
+        },
         _ => {
             println!(
-                "icelatte {} — usage:\n  icelatte --config <path.toml>   validate a host config\n  icelatte --autodetect            print a tuned config for this host",
+                "icelatte {} — usage:\n  icelatte --config <path.toml>   validate a host config\n  icelatte --autodetect            print a tuned config for this host\n  icelatte --smoke <dir>           run the M1 exit-criteria workload twice and verify",
                 env!("CARGO_PKG_VERSION")
             );
             ExitCode::SUCCESS
