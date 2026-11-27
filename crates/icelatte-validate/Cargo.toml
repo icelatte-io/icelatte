@@ -11,3 +11,6 @@ icelatte-schema = { path = "../icelatte-schema" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+icelatte-engine = { path = "../icelatte-engine" }
