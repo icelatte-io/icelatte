@@ -108,6 +108,7 @@ name = "icelatte-storage"
 version = "0.1.0"
 dependencies = [
  "icelatte-core",
+ "icelatte-schema",
  "toml",
  "zstd",
 ]
