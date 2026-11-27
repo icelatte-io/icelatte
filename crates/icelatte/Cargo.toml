@@ -14,6 +14,11 @@ icelatte-validate = { path = "../icelatte-validate" }
 icelatte-tx = { path = "../icelatte-tx" }
 icelatte-wire = { path = "../icelatte-wire" }
 icelatte-admin = { path = "../icelatte-admin" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+
+[dev-dependencies]
+toml = "0.9"
 
 [lints]
 workspace = true
