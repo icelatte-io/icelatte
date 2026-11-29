@@ -6,11 +6,15 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+tracing = "0.1"
 icelatte-core = { path = "../icelatte-core" }
 icelatte-schema = { path = "../icelatte-schema" }
 icelatte-storage = { path = "../icelatte-storage" }
 icelatte-engine = { path = "../icelatte-engine" }
 icelatte-validate = { path = "../icelatte-validate" }
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3", features = ["json", "registry"] }
 
 [lints]
 workspace = true
