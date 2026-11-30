@@ -6,6 +6,12 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+icelatte = { path = "../crates/icelatte" }
+icelatte-core = { path = "../crates/icelatte-core" }
+icelatte-schema = { path = "../crates/icelatte-schema" }
+icelatte-storage = { path = "../crates/icelatte-storage" }
+icelatte-tx = { path = "../crates/icelatte-tx" }
+serde_json = "1"
 
 [lints]
 workspace = true
