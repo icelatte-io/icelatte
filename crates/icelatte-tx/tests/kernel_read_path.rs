@@ -20,6 +20,7 @@ mod common;
 use common::*;
 use icelatte_core::ids::NodeId;
 use icelatte_core::value::{Decimal, RecordValue, Value};
+use icelatte_engine::algebra::GuardParams;
 use icelatte_engine::dispatch::kinds;
 use icelatte_schema::entities::ActorClass;
 use icelatte_tx::{
@@ -757,7 +758,7 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
                 dst: target,
                 kind: kinds::GUARD,
                 aux: 0,
-                guard: Some((key("failed"), key("auto_done"))),
+                guard: Some(GuardParams::new(key("failed"), key("auto_done"))),
             },
         )
         .expect("guard edge");

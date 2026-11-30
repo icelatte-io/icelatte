@@ -24,6 +24,7 @@ mod common;
 use common::*;
 use icelatte_core::ids::NodeId;
 use icelatte_core::value::Value;
+use icelatte_engine::algebra::GuardParams;
 use icelatte_schema::entities::{ActorClass, IndexDef, IndexKind};
 use icelatte_schema::txn::SchemaOp;
 use icelatte_tx::{
@@ -859,7 +860,7 @@ fn index_views_follow_every_mutation_path() {
                 dst: first,
                 kind: icelatte_engine::dispatch::kinds::GUARD,
                 aux: 0,
-                guard: Some((key("failed"), key("auto_done"))),
+                guard: Some(GuardParams::new(key("failed"), key("auto_done"))),
             },
         )
         .expect("guard edge");

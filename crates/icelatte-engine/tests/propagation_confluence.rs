@@ -6,6 +6,7 @@
 use icelatte_core::arrays::GraphArrays;
 use icelatte_core::ids::{NodeId, NodeIdSpace};
 use icelatte_core::value::Value;
+use icelatte_engine::algebra::GuardParams;
 use icelatte_engine::dispatch::Machine;
 use icelatte_engine::propagation::Derivation;
 use icelatte_engine::propagation::Propagator;
@@ -182,7 +183,7 @@ fn scenario() -> (Propagator, NodeId, NodeId, NodeId) {
         .add_root(mc.into(), mc)
         .expect("mirror2");
     prop.machine
-        .add_guard_edge(t, mirror, &key("running"), &key("kick"))
+        .add_guard_edge(t, mirror, &GuardParams::new(key("running"), key("kick")))
         .expect("guard edge");
     prop.machine
         .add_mirror_edge(t, mirror2)
@@ -263,7 +264,7 @@ fn permutation_convergence() {
             .add_root(mc.into(), mc)
             .expect("mirror2");
         prop.machine
-            .add_guard_edge(t, mirror, &key("running"), &key("kick"))
+            .add_guard_edge(t, mirror, &GuardParams::new(key("running"), key("kick")))
             .expect("guard edge");
         prop.machine
             .add_mirror_edge(t, mirror2)
