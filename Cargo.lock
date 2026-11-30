@@ -574,6 +574,7 @@ dependencies = [
  "icelatte-tx",
  "icelatte-validate",
  "icelatte-wire",
+ "semver",
  "serde",
  "toml",
  "tracing",
