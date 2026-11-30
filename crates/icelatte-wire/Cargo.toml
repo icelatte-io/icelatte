@@ -12,6 +12,9 @@ icelatte-schema = { path = "../icelatte-schema" }
 arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }
 icelatte-tx = { path = "../icelatte-tx" }
 icelatte-engine = { path = "../icelatte-engine" }
+getrandom = "0.4"
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
 
 [dev-dependencies]
 tracing-subscriber = { version = "0.3", features = ["json", "registry"] }

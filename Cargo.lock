@@ -551,10 +551,13 @@ name = "icelatte-wire"
 version = "0.1.0"
 dependencies = [
  "arrow",
+ "getrandom",
  "icelatte-core",
  "icelatte-engine",
  "icelatte-schema",
  "icelatte-tx",
+ "serde",
+ "toml",
  "tracing",
  "tracing-subscriber",
 ]
@@ -586,8 +589,11 @@ dependencies = [
  "icelatte-schema",
  "icelatte-storage",
  "icelatte-tx",
+ "icelatte-wire",
  "icelatte",
+ "libc",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]
