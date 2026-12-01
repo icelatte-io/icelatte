@@ -566,6 +566,7 @@ dependencies = [
 name = "icelatte"
 version = "0.1.0-alpha.2"
 dependencies = [
+ "getrandom",
  "icelatte-admin",
  "icelatte-core",
  "icelatte-engine",
@@ -574,6 +575,7 @@ dependencies = [
  "icelatte-tx",
  "icelatte-validate",
  "icelatte-wire",
+ "libc",
  "semver",
  "serde",
  "toml",
