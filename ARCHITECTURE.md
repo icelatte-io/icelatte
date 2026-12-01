@@ -110,7 +110,8 @@ icelatte/                    (github.com/icelatte-io/icelatte)
 │   │                                                              depends: wire
 │   └── icelatte/            the Host binary: assembly + config.  depends: all
 ├── cli/                      icelatte-cli
-├── fuzz/                     determinism oracle + replay fuzz (M5, seeded in M2)
+├── fuzz/                     determinism oracle + replay fuzz (M5, seeded in M2; the
+│                             oracles themselves are workspace tests — fuzz/README.md)
 └── tests/                    property tests (algebra confluence, replay identity)
 ```
 
