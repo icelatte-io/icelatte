@@ -102,7 +102,8 @@ icelatte/                    (github.com/icelatte-io/icelatte)
 │   ├── icelatte-tx/           transaction engine: subtree locks, staging, sequencer,
 │   │                         write path orchestration.            depends: all above
 │   ├── icelatte-wire/         framing, handshake, policy table, SCRAM/cert/UDS auth,
-│   │                         sessions, pipelining, cursors, Arrow IPC payloads.
+│   │                         sessions, pipelining, cursors, Arrow IPC payloads,
+│   │                         TLS material and streams both ways (listener and pooler).
 │   │                                                              depends: tx, engine
 │   ├── icelatte-admin/        gRPC control plane: metrics, dry-run plan_schema_txn,
 │   │                         health, audit export.                 depends: tx, storage
