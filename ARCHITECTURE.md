@@ -113,7 +113,9 @@ icelatte/                    (github.com/icelatte-io/icelatte)
 │   │                                                              depends: tx, engine
 │   ├── icelatte-admin/        gRPC control plane: metrics, dry-run plan_schema_txn,
 │   │                         health, audit export.                 depends: tx, storage
-│   ├── icelatte-pooler/       sidecar binary (identity translation, token issuance).
+│   ├── icelatte-pooler/       the sidecar: v1's churn absorber (SPEC-02 §12.28, §12.38 —
+│   │                         one upstream connection a client, resumed by the host-issued
+│   │                         credential; `docs/POOLER.md`).       depends: wire
 │   │                                                              depends: wire
 │   └── icelatte/            the Host binary: assembly + config.  depends: all
 ├── cli/                      icelatte-cli
