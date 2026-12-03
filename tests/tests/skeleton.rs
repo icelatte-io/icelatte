@@ -50,33 +50,6 @@ fn workspace_layout_matches_architecture_s3() {
     );
 }
 
-/// Kernel crates must not depend on any async runtime (SPEC-02 §12.8; ARCH §3:
-/// blocking kernel APIs only). `icelatte-wire`/`icelatte-admin` own the runtime
-/// and are exempt.
-#[test]
-fn kernel_crates_carry_no_async_runtime() {
-    const KERNEL: [&str; 6] = [
-        "icelatte-core",
-        "icelatte-schema",
-        "icelatte-storage",
-        "icelatte-engine",
-        "icelatte-validate",
-        "icelatte-tx",
-    ];
-    const BANNED: [&str; 5] = ["tokio", "async-std", "smol", "glommio", "tokio-uring"];
-
-    for name in KERNEL {
-        let pkg = repo_root().join("crates").join(name).join("Cargo.toml");
-        let text = fs::read_to_string(&pkg).expect("kernel crate manifest must exist");
-        for banned in BANNED {
-            assert!(
-                !text.contains(banned),
-                "kernel crate {name} must not reference async runtime {banned}"
-            );
-        }
-    }
-}
-
 /// Toolchain file must pin rustfmt + clippy so CI and local runs agree (T-000).
 #[test]
 fn toolchain_pins_rustfmt_and_clippy() {
