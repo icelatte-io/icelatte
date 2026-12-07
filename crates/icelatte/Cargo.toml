@@ -18,6 +18,7 @@ icelatte-tx = { path = "../icelatte-tx" }
 icelatte-wire = { path = "../icelatte-wire" }
 icelatte-admin = { path = "../icelatte-admin" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 toml = "0.9"
 semver = "1"
 getrandom = "0.4"
