@@ -1,0 +1,23 @@
+# IcelatteDB command-line tool, {{VERSION}}.
+#
+#   docker compose build                                        once
+#   docker compose run --rm icelatte database create demo
+#   docker compose run --rm icelatte --db demo schema apply /work/schema.txt
+#   docker compose run --rm icelatte --db demo script /work/tour.txt
+#
+# The database persists in the volume `icelatte-data`.
+# `docker compose down -v` deletes it.
+services:
+  icelatte:
+    image: icelatte-cli:{{VERSION}}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    volumes:
+      - icelatte-data:/data
+      - ../examples:/work:ro
+    stdin_open: true
+    tty: true
+
+volumes:
+  icelatte-data:
