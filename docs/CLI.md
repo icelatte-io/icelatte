@@ -23,7 +23,9 @@ A **Host directory** holds one database directory per key and its registry
 A database key is a key (SPEC-01 §2: `^[a-z][a-z0-9_]{0,63}$`). `database_id`
 values come from a counter that never reissues: a dropped database's id stays
 retired. A Host with content and no registry is not a Host — keep scripts and
-schema files beside it, never inside it.
+schema files beside it, never inside it. (`config.toml`, the file `icelatte
+init` writes, is the Host's own: alone in a directory it is no foreign
+content.)
 
 ## Invocation
 
@@ -432,10 +434,72 @@ Every CLI command opens the database as its writer. A database served by a
 Host process, or held open by another CLI, is refused by name — never read
 through, never written twice.
 
+## Starting a Host: `icelatte init`
+
+```
+icelatte init --host <dir> [--profile <name>] [--database <key>] [--subject <name>] [--tcp <ip:port>] [--password-stdin]
+```
+
+One command writes everything a Host needs to start (SPEC-02 §12.46), into an
+absent or an **empty** directory — anything else there is refused by name and
+touched by nothing:
+
+| What | Where | Says |
+|---|---|---|
+| the host config | `config.toml` | the `--profile` (default `dev`) as a file: every key, nothing defaulted |
+| the registry, the first database | `databases.toml`, `<key>/` | `--database`, default `demo` |
+| the first grant | in that database | the role `owner` — every scope — granted to `--subject` (default `admin`) |
+| the policy table | `auth.policy_table_path` (`policies.toml`) | SCRAM on the Unix socket; with `--tcp`, SCRAM under `tls = "require"` |
+| the identity map | `auth.identity_map_path` (`identity.toml`) | empty |
+| the secrets file | `auth.verifier_path` (`secrets.toml`) | the first subject's SCRAM verifier, mode 0600 |
+| a certificate, with `--tcp` | `tls/server-cert.pem`, `tls/server-key.pem` | self-signed, for development |
+
+The password is one line of stdin with `--password-stdin`, or typed twice on
+the tty (`password:`, `again:`); it is never an argument and never empty. The
+output lists what was written and says how to start and how to connect — the
+run of this build, under `/data`:
+
+```
+$ icelatte init --host /data/icelatte --password-stdin < password-file
+host          /data/icelatte
+config        /data/icelatte/config.toml   the `dev` profile, as a file
+database      demo   id 1
+subject       admin   the role `owner`: every scope, on `demo`
+socket        /data/icelatte/icelatte.sock
+
+to start:   icelatte serve --host /data/icelatte
+to connect: database `demo` as `admin`, by scram_sha_256 with its password, on the socket above — a client of the wire protocol. A second subject: `icelatte-cli --host /data/icelatte --config /data/icelatte/config.toml --secrets /data/icelatte/secrets.toml user create <name>`
+```
+
+With `--tcp 127.0.0.1:5432` two lines more:
+
+```
+tcp           127.0.0.1:5432   STARTTLS at origin
+certificate   /data/icelatte/tls/server-cert.pem   SELF-SIGNED, for development only — a Host on a network brings its own (auth.tls_cert_file, auth.tls_key_file)
+```
+
+- `--tcp <ip:port>` asks for a TCP listener with STARTTLS: **no port is
+  invented**, and the address is one to listen on — `0.0.0.0` and `::` are
+  refused, as multicast and broadcast are. The certificate is self-signed,
+  for development: a client trusts `tls/server-cert.pem` or asks for
+  `tls = require`; a Host on a network brings its own certificate
+  (`auth.tls_cert_file`, `auth.tls_key_file`).
+- The first subject owns the first database: a session of that subject may
+  change the schema and grant roles there. Every later subject starts with
+  no right at all (`grant` gives them). A second subject:
+  `icelatte-cli --host <dir> --config <dir>/config.toml --secrets <dir>/secrets.toml user create <name>`
+  — the tool resolves a config's relative paths against its working
+  directory, hence the explicit `--secrets`.
+- Nothing is written before everything is checked (the names by their
+  grammar, the address, the password); a failure after that removes what was
+  written, and nothing else.
+- The admin listener (below) is never generated: its subjects and its
+  certificate are the operator's.
+
 ## The Host process: `icelatte serve`
 
 ```
-icelatte serve --host <dir> (--profile <name> | --config <file.toml>) [--database <key>]…
+icelatte serve --host <dir> [--profile <name> | --config <file.toml>] [--database <key>]…
 ```
 
 The Host binary (not the CLI) serves a Host directory over the wire (SPEC-02
@@ -446,11 +510,15 @@ database advances journal time on `engine.timer_wheel_tick_ms` (SPEC-03
 §9.12), and SIGINT or SIGTERM stops it cleanly: every kernel closed, the
 socket removed. The CLI refuses a database a served Host holds (above).
 
-- The directory must already be a Host — `icelatte-cli --host <dir>
-  database create <key>` first: a directory with files and no registry is
-  refused, never adopted. The auth files follow: `auth.policy_table_path`,
-  `auth.verifier_path`, `auth.identity_map_path` (SPEC-02 §12.29), each
-  relative to the Host directory unless absolute.
+- The config is `<dir>/config.toml` — the file `icelatte init` writes — when
+  neither `--profile` nor `--config` is given. A flag overrides it,
+  explicitly: the log's `host.config` line names the source and what it
+  overrode. A directory that was never initialized names `icelatte init`.
+- The directory must already be a Host — `icelatte init --host <dir>`, or
+  `icelatte-cli --host <dir> database create <key>`: a directory with files
+  and no registry is refused, never adopted. The auth files follow:
+  `auth.policy_table_path`, `auth.verifier_path`, `auth.identity_map_path`
+  (SPEC-02 §12.29), each relative to the Host directory unless absolute.
 - `network.listen_uds` is relative to the Host directory; an empty
   `network.listen_tcp` means no TCP listener (a plaintext TCP listener is
   admitted only where the policy table says so).

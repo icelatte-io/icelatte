@@ -888,6 +888,8 @@ fn the_host_serves_tls_from_its_files_and_refuses_what_the_policy_needs() {
         icelatte::host_serve::start(&icelatte::host_serve::ServeCommand {
             host_dir: host_dir.clone(),
             config: config.clone(),
+            config_source: icelatte::host_serve::ConfigSource::Profile("dev".into()),
+            overridden: None,
             databases: vec!["db".into()],
         })
     };
