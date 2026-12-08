@@ -32,6 +32,23 @@ of a product binary is recorded. The run prints one progress line per set
 (done, elapsed, remaining); start it detached for a full run — it is a few
 minutes.
 
+## The command
+
+`icelatte-evidence` (`~/.local/bin`, which runs `tools/test-evidence/cli.py`)
+is the report from a shell — made for an audit session:
+
+```
+icelatte-evidence                        # the newest report and its totals
+icelatte-evidence run --name audit-session
+icelatte-evidence list --level e2e       # the sets on one table
+icelatte-evidence show 098               # a set's README: coverage, pairs, gaps
+icelatte-evidence show 098 --test sigterm
+icelatte-evidence pair 102 export_then_import 2
+                                          # one launch: the test's record beside the log
+icelatte-evidence gaps                   # every gap, deduplicated (--all: per set)
+icelatte-evidence check                  # whole? exit 1 when not
+```
+
 ## Reading a pair
 
 A test that launches `icelatte-cli`, `icelatte` or `icelatte-pooler` goes
