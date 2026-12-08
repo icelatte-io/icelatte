@@ -850,6 +850,7 @@ dependencies = [
  "icelatte-tx",
  "icelatte-wire",
  "icelatte",
+ "icelatte-tests",
  "libc",
  "rcgen",
  "rustls",
@@ -936,6 +937,7 @@ dependencies = [
  "icelatte-tx",
  "icelatte-validate",
  "icelatte-wire",
+ "icelatte-tests",
  "libc",
  "rcgen",
  "rustls",
@@ -963,6 +965,7 @@ dependencies = [
  "icelatte-tx",
  "icelatte-wire",
  "icelatte",
+ "icelatte-tests",
  "libc",
  "serde_json",
  "tracing",
@@ -972,6 +975,7 @@ dependencies = [
 name = "icelatte-tests"
 version = "0.1.0-alpha.2"
 dependencies = [
+ "serde_json",
  "toml",
 ]
 

@@ -26,7 +26,7 @@ use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command as Process, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -601,14 +601,23 @@ fn the_binary_serves_and_stops_on_sigterm() {
     two_databases(&dir, &options);
     write_auth_files(&dir);
 
-    let child = Process::new(env!("CARGO_BIN_EXE_icelatte"))
-        .args(["serve", "--host"])
-        .arg(&dir)
-        .args(["--profile", "dev"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the binary");
+    // Through the evidence recorder (TASKS.md T-509): the binary's own log is
+    // kept beside this test when a report run asks for it.
+    let argv = [
+        env!("CARGO_BIN_EXE_icelatte").to_string(),
+        "serve".to_string(),
+        "--host".to_string(),
+        dir.to_string_lossy().into_owned(),
+        "--profile".to_string(),
+        "dev".to_string(),
+    ];
+    let child = icelatte_tests::evidence::start(&argv, |command| {
+        command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+    })
+    .expect("the binary");
     let socket = dir.join("icelatte.sock");
     let by = Instant::now() + Duration::from_secs(30);
     let mut client = loop {
@@ -672,9 +681,10 @@ fn the_binary_serves_and_stops_on_sigterm() {
     );
     beta.close().expect("close");
 
-    let out = Process::new(env!("CARGO_BIN_EXE_icelatte"))
-        .args(["serve"])
-        .output()
+    let out =
+        icelatte_tests::evidence::output(&[env!("CARGO_BIN_EXE_icelatte"), "serve"], |command| {
+            command.output()
+        })
         .expect("the binary");
     assert!(!out.status.success(), "no arguments: a failure");
     let stderr = String::from_utf8_lossy(&out.stderr);

@@ -19,5 +19,8 @@ icelatte-engine = { path = "../crates/icelatte-engine" }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[dev-dependencies]
+icelatte-tests = { path = "../tests" }
+
 [lints]
 workspace = true
