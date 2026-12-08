@@ -58,6 +58,13 @@ later releases).
 
 ## How every command is written
 
+> **Since SPEC-02 §12.49 (DEC-49) the tool also finds its configuration by a search
+> order** — `--config <file>`, `ICELATTE_CONFIG`, `/etc/icelatte/config.toml`,
+> `~/.config/icelatte/config.toml` — and the data through it (`host.data_dir`);
+> `icelatte init --dir <dir>` writes a portable layout whose `--dir <dir>` then needs
+> no `--profile`. The commands below show the older `--host <data> --profile dev` pair,
+> which still works; the next kit is rewritten the new way.
+
 ```
 icelatte-cli --host <data directory> --profile <name> [--db <key>] [--format text|json] <command> …
 ```

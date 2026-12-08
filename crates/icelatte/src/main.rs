@@ -100,10 +100,12 @@ fn main() -> ExitCode {
         },
         _ => {
             println!(
-                "icelatte {} — usage:\n  icelatte config validate <path.toml>   validate a host config (strict)\n  icelatte config show <profile>         print a profile as a TOML file: dev | laptop | server | analytics\n  icelatte config autodetect              print a tuned config for this host\n  icelatte init --host <dir>               what a Host needs to start, from an empty directory: config.toml,
-                                            the first database and subject, the auth files (run with --help for its flags)
-  icelatte --smoke <dir>                   run the M1 exit-criteria workload twice and verify\n  icelatte --verify <dir>                  re-open a smoke database and verify consistency\n  icelatte serve --host <dir>               the Host: every registered database, the listeners, the journal clock;
-                                            reads <dir>/config.toml (or --profile <name> | --config <file.toml>)\n  icelatte release [--cut [--push]]        the release check (docs/VERSIONING.md §9): derive the next version, refuse anything else\n      [--stage alpha|beta|rc|stable] [--gates-confirmed] [--verify-tag <v…>]",
+                "icelatte {} — usage:\n  icelatte config validate <path.toml>   validate a host config (strict)\n  icelatte config show <profile>         print a profile as a TOML file: dev | laptop | server | analytics\n  icelatte config autodetect              print a tuned config for this host\n  icelatte init [--system | --user | --dir <dir>]
+                                            what a Host needs to start: the configuration (/etc/icelatte), the data
+                                            (/var/lib/icelatte), the first database and subject (run `init --help`)
+  icelatte --smoke <dir>                   run the M1 exit-criteria workload twice and verify\n  icelatte --verify <dir>                  re-open a smoke database and verify consistency\n  icelatte serve [--dir <dir>] [--profile <name> | --config <file.toml>]
+                                            the Host: every registered database, the listeners, the journal clock;
+                                            the configuration is found by the search order (`serve --help`)\n  icelatte release [--cut [--push]]        the release check (docs/VERSIONING.md §9): derive the next version, refuse anything else\n      [--stage alpha|beta|rc|stable] [--gates-confirmed] [--verify-tag <v…>]",
                 env!("CARGO_PKG_VERSION")
             );
             ExitCode::SUCCESS
