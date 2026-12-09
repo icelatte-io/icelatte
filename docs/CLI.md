@@ -111,7 +111,7 @@ to stdout.
 icelatte-cli --connect "icelatte://alice@/demo" …            # the layout's socket
 icelatte-cli --connect "icelatte:///demo?host=/run/icelatte/icelatte.sock" …
 icelatte-cli --connect "icelatte://db.example.com:5432/demo?tls=verify_full&tls_ca=/etc/ca.pem" …
-icelatte-cli --connect "host=db.example.com port=5432 dbname=demo user=alice" …
+icelatte-cli --connect "host=db.example.com port=5432 dbname=demo user=alice tls=verify_full" …
 ICELATTE_URL="icelatte:///demo" icelatte-cli …               # the variable when the flag is absent
 ```
 
@@ -127,9 +127,10 @@ The string is read before any command. Its keys are `host`, `port`, `dbname`,
   else `$XDG_RUNTIME_DIR/icelatte/icelatte.sock`.
 - **No port has a default:** name it, or leave the decision to the server.
 - **`tls` is a choice:** `disable`, `require`, `verify_ca` or `verify_full` —
-  there is no `prefer`. A Unix socket carries no TLS. TCP the string said no
-  `tls` for is `require`: the client closes rather than fall back to
-  plaintext; say `tls=disable` to ask for plaintext.
+  there is no `prefer`, and no default: a TCP host must have its `tls` said,
+  or the string is refused with the four states. A Unix socket carries no
+  TLS. With `require` the client closes rather than fall back to plaintext
+  when the server offers none; `disable` asks for plaintext.
 - **A malformed string is refused by name** — the key, the value, the escape.
 
 **The client mode itself arrives with T-516.** Until then a well-formed string
