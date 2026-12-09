@@ -30,6 +30,7 @@ fn workspace_layout_matches_architecture_s3() {
         "icelatte-tx",
         "icelatte-wire",
         "icelatte-admin",
+        "icelatte-client",
         "icelatte-pooler",
         "icelatte",
     ] {

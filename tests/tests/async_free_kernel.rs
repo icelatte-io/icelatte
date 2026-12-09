@@ -12,13 +12,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The crates that hold the kernel: no runtime of any kind reaches them.
-const KERNEL_CRATES: [&str; 6] = [
+const KERNEL_CRATES: [&str; 7] = [
     "icelatte-core",
     "icelatte-schema",
     "icelatte-validate",
     "icelatte-engine",
     "icelatte-storage",
     "icelatte-tx",
+    // The client of the wire is the kernel's reach at a distance (T-514):
+    // blocking calls, no runtime.
+    "icelatte-client",
 ];
 
 /// The async runtimes a dependency may name.
