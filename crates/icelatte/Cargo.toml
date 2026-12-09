@@ -35,6 +35,7 @@ rustls = { version = "0.23", default-features = false, features = [
 rcgen = "0.13"
 
 [dev-dependencies]
+icelatte-client = { path = "../icelatte-client" }
 icelatte-tests = { path = "../../tests" }
 icelatte-storage = { path = "../icelatte-storage" }
 toml = "0.9"

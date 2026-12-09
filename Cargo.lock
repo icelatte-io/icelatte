@@ -830,6 +830,13 @@ dependencies = [
 [[package]]
 name = "icelatte-client"
 version = "0.1.0-alpha.2"
+dependencies = [
+ "getrandom 0.4.3",
+ "icelatte-core",
+ "icelatte-wire",
+ "rustls",
+ "rustls-pemfile",
+]
 
 [[package]]
 name = "icelatte-core"
@@ -848,6 +855,7 @@ name = "icelatte-pooler"
 version = "0.1.0-alpha.2"
 dependencies = [
  "arrow",
+ "icelatte-client",
  "icelatte-core",
  "icelatte-schema",
  "icelatte-storage",
@@ -934,6 +942,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "icelatte-admin",
+ "icelatte-client",
  "icelatte-core",
  "icelatte-engine",
  "icelatte-schema",

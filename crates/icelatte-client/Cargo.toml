@@ -6,6 +6,16 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+icelatte-core = { path = "../icelatte-core" }
+icelatte-wire = { path = "../icelatte-wire" }
+getrandom = "0.4"
+rustls = { version = "0.23", default-features = false, features = [
+    "ring",
+    "std",
+    "logging",
+    "tls12",
+] }
+rustls-pemfile = "2"
 
 [lints]
 workspace = true

@@ -21,6 +21,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
 icelatte-tests = { path = "../../tests" }
+icelatte-client = { path = "../icelatte-client" }
 icelatte = { path = "../icelatte" }
 icelatte-core = { path = "../icelatte-core" }
 icelatte-schema = { path = "../icelatte-schema" }
