@@ -6,6 +6,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+icelatte-client = { path = "../crates/icelatte-client" }
 icelatte = { path = "../crates/icelatte" }
 icelatte-core = { path = "../crates/icelatte-core" }
 icelatte-schema = { path = "../crates/icelatte-schema" }

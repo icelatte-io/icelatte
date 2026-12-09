@@ -118,7 +118,8 @@ icelatte/                    (github.com/icelatte-io/icelatte)
 │   │                         credential; `docs/POOLER.md`).       depends: wire
 │   ├── icelatte-client/      the CLIENT of the wire: connect, handshake, STARTTLS,
 │   │                         authentication, credit, typed requests and replies, the
-│   │                         connection string.  (2026-12-08; created by T-514.)
+│   │                         connection string.  (2026-12-08; opened by T-513 with the connection
+    │                         string, `connect` — SPEC-02 §12.43; T-514 moves the client half of the wire into it.)
 │   │                                                              depends: wire, tx
 │   └── icelatte/            the Host binary: assembly + config.  depends: all
 ├── cli/                      icelatte-cli

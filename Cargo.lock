@@ -828,6 +828,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "icelatte-client"
+version = "0.1.0-alpha.2"
+
+[[package]]
 name = "icelatte-core"
 version = "0.1.0-alpha.2"
 
@@ -958,6 +962,7 @@ dependencies = [
 name = "icelatte-cli"
 version = "0.1.0-alpha.2"
 dependencies = [
+ "icelatte-client",
  "icelatte-core",
  "icelatte-engine",
  "icelatte-schema",
