@@ -6,7 +6,9 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }
 icelatte-core = { path = "../icelatte-core" }
+icelatte-schema = { path = "../icelatte-schema" }
 icelatte-wire = { path = "../icelatte-wire" }
 getrandom = "0.4"
 rustls = { version = "0.23", default-features = false, features = [

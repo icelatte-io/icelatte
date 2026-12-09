@@ -831,8 +831,10 @@ dependencies = [
 name = "icelatte-client"
 version = "0.1.0-alpha.2"
 dependencies = [
+ "arrow",
  "getrandom 0.4.3",
  "icelatte-core",
+ "icelatte-schema",
  "icelatte-wire",
  "rustls",
  "rustls-pemfile",

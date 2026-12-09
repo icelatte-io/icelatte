@@ -21,7 +21,6 @@ use icelatte_wire::frame::{Frame, FrameType};
 use icelatte_wire::handshake::WIRE_PROTOCOL_VERSION;
 use icelatte::tls::TlsMaterial;
 
-use icelatte_wire::arrow::{ArrowFrame, read_stream};
 use icelatte_wire::tlv::TlvMap;
 
 use icelatte::serve::{AdminListen, ServeHandle, ServeOptions, serve};
@@ -1606,15 +1605,10 @@ fn flag(t: &TlvMap, tag: u16) -> bool {
     t.get(tag) == Some(&[1][..])
 }
 
-/// One `DATA_ARROW` frame apart.
+/// One `DATA_ARROW` frame apart — the client crate's decoding.
 fn arrow_of(frame: &Frame) -> (TlvMap, Vec<Vec<RecordBatch>>) {
     assert_eq!(frame.frame_type, FrameType::DataArrow, "{}", describe(frame));
-    let (header, streams) = ArrowFrame::decode(&frame.payload).expect("the frame");
-    let batches = streams
-        .iter()
-        .map(|s| read_stream(s).expect("the record batches"))
-        .collect();
-    (header, batches)
+    icelatte_client::read::arrow_of(frame).expect("the frame")
 }
 
 impl Session {
