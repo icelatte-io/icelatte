@@ -17,6 +17,8 @@ default = ["zstd"]
 zstd = ["dep:zstd"]
 
 [dev-dependencies]
+# A test's scratch directory (TASKS.md T-525).
+icelatte-tests = { path = "../../tests" }
 icelatte-schema = { path = "../icelatte-schema" }
 toml = "0.9"
 

@@ -8,19 +8,11 @@
 
 use icelatte_client::connect::{self, ConnectError, Connection, Host, Tls, choose_socket, parse};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SEQ: AtomicU64 = AtomicU64::new(0);
-
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "icelatte-connect-{name}-{}-{}",
-        std::process::id(),
-        SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("scratch dir");
-    dir
+/// A scratch directory (TASKS.md T-525): never a name that exists,
+/// removed when the test that owns it passes, kept when it fails.
+fn scratch(name: &str) -> icelatte_tests::scratch::Scratch {
+    icelatte_tests::scratch::Scratch::made(&format!("icelatte-connect-{name}"))
 }
 
 /// Every setting, as `icelatte://bob@db.example.com:5432/demo?…` reads it.

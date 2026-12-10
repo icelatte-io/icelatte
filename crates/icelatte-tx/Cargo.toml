@@ -14,6 +14,8 @@ icelatte-engine = { path = "../icelatte-engine" }
 icelatte-validate = { path = "../icelatte-validate" }
 
 [dev-dependencies]
+# A test's scratch directory (TASKS.md T-525).
+icelatte-tests = { path = "../../tests" }
 tracing-subscriber = { version = "0.3", features = ["json", "registry"] }
 
 [lints]

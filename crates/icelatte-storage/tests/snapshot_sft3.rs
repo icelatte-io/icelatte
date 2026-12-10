@@ -14,18 +14,15 @@ use icelatte_schema::opslog::{
 };
 use icelatte_schema::txn::{SchemaOp, SchemaState};
 use icelatte_storage::snapshot::{SnapshotError, encode_snapshot, read_snapshot, write_snapshot};
-use std::fs;
-use std::path::PathBuf;
 
 fn key(s: &str) -> Key {
     Key::parse(s).unwrap()
 }
 
-fn tmpdir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("icelatte-snapshot-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
+/// A scratch directory (TASKS.md T-525): never a name that exists,
+/// removed when the test that owns it passes, kept when it fails.
+fn tmpdir(name: &str) -> icelatte_tests::scratch::Scratch {
+    icelatte_tests::scratch::Scratch::made(&format!("snapshot-{name}"))
 }
 
 /// Fixture: a populated catalog (via committed schema txns) + a structural

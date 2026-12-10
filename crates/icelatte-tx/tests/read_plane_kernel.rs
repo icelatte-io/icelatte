@@ -17,7 +17,7 @@ use icelatte_tx::{Command, Kernel, Subject};
 use icelatte_validate::RequiredScope;
 use std::sync::Arc;
 
-fn a_kernel(name: &str) -> (std::path::PathBuf, Kernel, NodeId) {
+fn a_kernel(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel, NodeId) {
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel

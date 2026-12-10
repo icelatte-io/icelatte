@@ -24,7 +24,7 @@ use icelatte_storage::journal::{JournalWriter, RecordKind, recover};
 use icelatte_storage::manifest::Manifest;
 use icelatte_storage::part::{Part, PartBuilder, PartCell, PartValueType, merge};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Deterministic xorshift64* — the fuzz seed.
 struct Rng(u64);
@@ -46,11 +46,10 @@ impl Rng {
     }
 }
 
-fn tmpdir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("icelatte-oracle-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
+/// A scratch directory (TASKS.md T-525): never a name that exists,
+/// removed when the test that owns it passes, kept when it fails.
+fn tmpdir(name: &str) -> icelatte_tests::scratch::Scratch {
+    icelatte_tests::scratch::Scratch::made(&format!("oracle-{name}"))
 }
 
 /// SFT-1.2: 10k random cells per scalar type — value-codec double-encode

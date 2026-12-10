@@ -187,10 +187,8 @@ fn restart_verify(dir: &Path, snapshot_expected: &[u8], part_expected: &[u8], la
 
 #[test]
 fn sft_1_1_seed_two_databases_byte_identical_and_restart_verified() {
-    let dir_a = std::env::temp_dir().join(format!("icelatte-smoke-a-{}", std::process::id()));
-    let dir_b = std::env::temp_dir().join(format!("icelatte-smoke-b-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
+    let dir_a = icelatte_tests::scratch::Scratch::new("smoke-a");
+    let dir_b = icelatte_tests::scratch::Scratch::new("smoke-b");
 
     let (snap_a, part_a, lsn_a) = run_workload(&dir_a);
     let (snap_b, part_b, lsn_b) = run_workload(&dir_b);

@@ -836,6 +836,7 @@ dependencies = [
  "icelatte-core",
  "icelatte-schema",
  "icelatte-wire",
+ "icelatte-tests",
  "rustls",
  "rustls-pemfile",
 ]
@@ -887,6 +888,7 @@ version = "0.1.0-alpha.2"
 dependencies = [
  "icelatte-core",
  "icelatte-schema",
+ "icelatte-tests",
  "toml",
  "tracing",
  "zstd",
@@ -901,6 +903,7 @@ dependencies = [
  "icelatte-schema",
  "icelatte-storage",
  "icelatte-validate",
+ "icelatte-tests",
  "tracing",
  "tracing-subscriber",
 ]
@@ -924,6 +927,7 @@ dependencies = [
  "icelatte-engine",
  "icelatte-schema",
  "icelatte-tx",
+ "icelatte-tests",
  "libc",
  "rcgen",
  "rustls",
@@ -991,6 +995,7 @@ dependencies = [
 name = "icelatte-tests"
 version = "0.1.0-alpha.2"
 dependencies = [
+ "libc",
  "serde_json",
  "toml",
 ]

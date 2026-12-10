@@ -264,8 +264,7 @@ mod tests {
     /// overrides it, and is said to.
     #[test]
     fn the_configuration_names_its_data_and_the_flag_overrides_it() {
-        let scratch = std::env::temp_dir().join(format!("icelatte-locate-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&scratch);
+        let scratch = icelatte_tests::scratch::Scratch::new("locate");
         let base = scratch.join("etc/icelatte");
         std::fs::create_dir_all(&base).expect("the base");
         let text = crate::config::profiles::DEV_TOML.replace(

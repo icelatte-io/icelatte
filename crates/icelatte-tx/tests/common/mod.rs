@@ -12,23 +12,18 @@ use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::{SchemaOp, SchemaState};
 use icelatte_tx::{Command, EngineState, Kernel, KernelLimits, KernelOptions, Reply, Subject};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 pub fn key(s: &str) -> Key {
     Key::parse(s).unwrap()
 }
 
-static DIR_SEQ: AtomicU64 = AtomicU64::new(0);
-
-/// A fresh, private database directory.
-pub fn test_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "icelatte-kernel-{name}-{}-{}",
-        std::process::id(),
-        DIR_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+/// A fresh, private database directory (TASKS.md T-525): never a name
+/// that exists, removed when the test that owns it passes and kept when it
+/// fails. Keep the `Scratch` alive for as long as the database is: a
+/// helper that drops it on its way out removes the directory under a live
+/// kernel.
+pub fn test_dir(name: &str) -> icelatte_tests::scratch::Scratch {
+    icelatte_tests::scratch::Scratch::new(&format!("kernel-{name}"))
 }
 
 /// Explicit limits — nothing hidden in a default.
@@ -361,15 +356,17 @@ pub fn schema_ops() -> Vec<SchemaOp> {
     ]
 }
 
-/// A fresh database with the fixture catalog installed (one schema txn).
-pub fn kernel(name: &str) -> Kernel {
+/// A fresh database with the fixture catalog installed (one schema txn),
+/// and the directory it lives in — the caller keeps that for as long as
+/// the kernel.
+pub fn kernel(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel) {
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     let reply = kernel
         .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install fixture schema");
     assert_eq!(reply, Reply::Schema { epoch: 1 });
-    kernel
+    (dir, kernel)
 }
 
 /// The database directory of a kernel made by [`kernel`] is the caller's:

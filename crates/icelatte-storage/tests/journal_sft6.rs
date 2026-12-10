@@ -4,13 +4,11 @@
 
 use icelatte_storage::journal::{JournalError, JournalWriter, RecordKind, RecoveryInfo, recover};
 use std::fs;
-use std::path::PathBuf;
 
-fn tmpdir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("icelatte-journal-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
+/// A scratch directory (TASKS.md T-525): never a name that exists,
+/// removed when the test that owns it passes, kept when it fails.
+fn tmpdir(name: &str) -> icelatte_tests::scratch::Scratch {
+    icelatte_tests::scratch::Scratch::made(&format!("journal-{name}"))
 }
 
 fn write_txn(w: &mut JournalWriter, txn_id: u64, payloads: &[&[u8]]) -> (u64, u64) {
