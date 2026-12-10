@@ -80,6 +80,7 @@ E2E_FILES = {
     ("icelatte-cli", "database_cli"),
     ("icelatte-cli", "export_import_cli"),
     ("icelatte-cli", "user_cli"),
+    ("icelatte-cli", "wire_parity"),
     ("icelatte", "host_serve"),
     ("icelatte-pooler", "binary"),
 }
@@ -99,6 +100,7 @@ LIVE_SOCKETS = {
     ("icelatte", "admin"),
     ("icelatte", "schema_plane"),
     ("icelatte", "event_references"),
+    ("icelatte", "operator_block"),
     ("icelatte-pooler", "pooler"),
 }
 LEVEL_ORDER = {"unit": 1, "integration": 2, "e2e": 3, "smoke": 4, "fuzz": 5}

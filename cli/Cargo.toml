@@ -22,6 +22,8 @@ libc = "0.2"
 
 [dev-dependencies]
 icelatte-tests = { path = "../tests" }
+# The typed reads of `icelatte-client` hand out Arrow batches: a test reads them.
+arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }
 
 [lints]
 workspace = true
