@@ -10,6 +10,22 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
+- **Server Docker image and client/server Compose stack (T-518; ARCHITECTURE
+  §2; DEC-49; `docs/INSTALLATION.md` §5.5).** Replaced the embedded-only
+  `icelatte-cli` image in `tools/test-evidence/kit/docker/` with a full
+  `icelatte` server + CLI image (`debian:trixie-slim`, non-root service user
+  `icelatte`, FHS layout `/etc/icelatte`, `/var/lib/icelatte`,
+  `/run/icelatte`, socket+pid `HEALTHCHECK`). The entrypoint initializes empty
+  volumes via `icelatte init --system` using `ICELATTE_INIT_PASSWORD` or
+  `ICELATTE_INIT_PASSWORD_FILE` (refusing exit 2 if unset — no default
+  password), validates the configuration, clears the bootstrap password from
+  the environment, and `exec`s `icelatte serve` as PID 1. `docker-compose.yml`
+  runs the `icelatte` server on persistent volumes beside a separate `client`
+  container connecting over TCP + STARTTLS (`tls=require`, with `hostname:
+  icelatte` in the generated certificate SAN for `tls=verify_full`). Added
+  end-to-end Docker verification (`tools/test-evidence/verify-docker.sh`) and
+  static manifest/shell validation in `crates/icelatte/tests/ci_workflow.rs`.
+
 - **Interactive shell (`icelatte-cli shell`, T-519; SPEC-02 §5, §6, §9;
   BACKLOG ED-77, ED-97).** `icelatte-cli [GLOBAL] shell` holds one session
   open over `--connect` / `ICELATTE_URL` or an embedded `--dir` / `--db`

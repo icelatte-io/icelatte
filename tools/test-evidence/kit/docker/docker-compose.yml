@@ -1,23 +1,57 @@
-# IcelatteDB command-line tool, {{VERSION}}.
+# IcelatteDB client/server stack, {{VERSION}} (ARCHITECTURE §2; DEC-49; T-518).
 #
-#   docker compose build                                        once
-#   docker compose run --rm icelatte database create demo
-#   docker compose run --rm icelatte --db demo schema apply /work/schema.txt
-#   docker compose run --rm icelatte --db demo script /work/tour.txt
+# Launch the server (initializes an empty volume automatically on first boot):
+#   export ICELATTE_INIT_PASSWORD=change-me
+#   docker compose up -d --wait
 #
-# The database persists in the volume `icelatte-data`.
-# `docker compose down -v` deletes it.
+# Connect from a SEPARATE client container over TCP + STARTTLS:
+#   docker compose run --rm client status
+#   docker compose run --rm client schema apply /work/schema.txt
+#   docker compose run --rm client script /work/tour.txt
+#   docker compose run --rm client read-node 1
+#   docker compose run --rm client shell
+#
+# Data persists across `docker compose down` / `docker compose up` in the named
+# volumes `icelatte-data` and `icelatte-config`. `docker compose down -v`
+# deletes them.
 services:
   icelatte:
-    image: icelatte-cli:{{VERSION}}
+    image: icelatte:{{VERSION}}
     build:
       context: ..
       dockerfile: docker/Dockerfile
+    hostname: icelatte
+    environment:
+      ICELATTE_INIT_PASSWORD: ${ICELATTE_INIT_PASSWORD:?set ICELATTE_INIT_PASSWORD before starting}
+      ICELATTE_PROFILE: ${ICELATTE_PROFILE:-dev}
+      ICELATTE_DATABASE: ${ICELATTE_DATABASE:-demo}
+      ICELATTE_SUBJECT: ${ICELATTE_SUBJECT:-admin}
+      ICELATTE_TCP_PORT: ${ICELATTE_TCP_PORT:-7432}
+    ports:
+      - "127.0.0.1:${ICELATTE_TCP_PORT:-7432}:${ICELATTE_TCP_PORT:-7432}"
     volumes:
-      - icelatte-data:/data
+      - icelatte-data:/var/lib/icelatte
+      - icelatte-config:/etc/icelatte
+      - icelatte-run:/run/icelatte
+
+  client:
+    image: icelatte:{{VERSION}}
+    profiles:
+      - client
+    entrypoint: ["/usr/bin/icelatte-cli"]
+    depends_on:
+      icelatte:
+        condition: service_healthy
+    environment:
+      ICELATTE_URL: icelatte://${ICELATTE_SUBJECT:-admin}@icelatte:${ICELATTE_TCP_PORT:-7432}/${ICELATTE_DATABASE:-demo}?tls=require
+      ICELATTE_PASSWORD: ${ICELATTE_PASSWORD:-${ICELATTE_INIT_PASSWORD:-}}
+    volumes:
       - ../examples:/work:ro
+    working_dir: /work
     stdin_open: true
     tty: true
 
 volumes:
   icelatte-data:
+  icelatte-config:
+  icelatte-run:
