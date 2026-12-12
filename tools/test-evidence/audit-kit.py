@@ -31,6 +31,9 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 KIT = HERE / "kit"
+# Internal evidence reports live inside the repo (`.reports/`, gitignored);
+# `DEFAULT_OUT` is the external auditor mailbox — only black-box kits go there.
+DEFAULT_REPORTS = HERE.parent.parent / ".reports"
 DEFAULT_OUT = pathlib.Path.home() / "dev" / "isolated" / "icelatte-reports"
 
 # Client-facing release test sets packaged into the audit kit.
@@ -181,7 +184,7 @@ def main():
     args = parser.parse_args()
 
     out = pathlib.Path(args.out)
-    report = pathlib.Path(args.report) if args.report else latest_release_report(out)
+    report = pathlib.Path(args.report) if args.report else latest_release_report(DEFAULT_REPORTS)
     if "Build profile: **release**" not in (report / "README.md").read_text():
         sys.exit(f"{report} is not a release-binary report — run `run.py --release` first")
 

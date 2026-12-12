@@ -227,23 +227,30 @@ compliance time-travel (epoch reads + audit).
   behind the library-mode API (write path, recovery), full CLI in library mode, UDS + TCP
   listeners: framing, handshake, pipelining, cancel, keepalive, resume; concurrent
   subtree-locked writers + sequencer; socket-level protocol acceptance.
-- **M4 — The client/server product** (re-cut 2026-12-08, §10). The database reached the
-  way a client reaches any database: a client library for the wire, the full CLI as a
-  client — by a connection string; the same tool embedded, by a data directory — an
-  interactive session, a Host that starts from generated files, the server as an image.
-  With it: the gRPC admin plane, TLS-at-origin, PROXY v2, first-party pooler prototype,
-  Arrow bulk reads. (Until 2026-12-08 this read "External surfaces … protocol clients
-  only", the SDKs included; they are M7's.)
-- **M5 — Hardening.** Kernel completion, audit export, compaction under load, fuzz suite,
-  index-module seam validated (ANN/BM25 post-beta).
-- **M6 — Sharding and replication (planned, not scheduled).** Replica sets per shard
-  group; sibling segments for long vectors; graph / domain shards; horizontal, vertical
-  and subtree-cut sharding. Opens only when scale targets demand it. Design:
-  `docs/SHARDING.md`.
-- **M7 — SDKs and gateways** (2026-12-08; after the second external audit of V1). The
-  first SDK for Java/Kotlin, then Rust, Python, Node.js, C++ and others; the MCP server,
-  the REST/WS gateway and the SPA read views follow the first SDK. None starts before V1
-  is complete and the second audit has passed.
+- **M4 — The client/server product, SDKs and gateways** (aligned 2026-12-12 into
+  three strict sub-stages, §10):
+  - **M4.1 — Client/server database, CLI, shell, Docker & second audit kit:** the
+    gRPC admin plane, TLS-at-origin, PROXY v2, first-party pooler, Arrow bulk reads,
+    `icelatte-client`, `icelatte init`, the full CLI as network client and embedded
+    tool, streaming scripts, interactive shell, Docker server + client stack, and
+    release-binary test evidence (`004-2026-12-12-second-audit-kit`).
+  - **M4.2 — Second-audit operational fixes:** hot reload of `secrets.toml`,
+    missing-secrets refusal, `--lag` vs `--deadline` docs/hints, uniform non-oracle
+    `AUTH_FAILED` hint, demand-driven journal clock, derived guard/mirror `HISTORY`,
+    and persisted shell evidence transcripts.
+  - **M4.3 — SDKs and gateways (before M5):** Java/Kotlin SDK first, then MCP
+    gateway, REST/WS gateway, SPA read views, and Rust, Python, Node.js, C++ SDKs.
+    Executing M4.3 before M5 closes every `MCT-*` and JVM `WPT-8.3` test ID so M5's
+    Supervisor gate (`T-505`) can close V1.0.0 whole.
+- **M5 — Hardening & V1 Supervisor gate.** Scale/performance targets (`T-500`),
+  compaction under load + soak/crash matrix (`T-501`), full audit & segment
+  retention (`T-503`), index-module seam (`T-504`), optional in-process logs /
+  fuzz campaign (`T-504.1`–`T-504.2`), and full Supervisor sign-off (`T-505`) →
+  **V1.0.0** (includes server, CLI, first SDK and gateways).
+- **M6 — Sharding and replication (planned, post-V1).** Replica sets per shard
+  group; sibling segments for long vectors; graph / domain shards; horizontal,
+  vertical and subtree-cut sharding. Opens only when scale targets demand it.
+  Design: `docs/SHARDING.md`.
 
 ## 9. Open questions
 
@@ -333,6 +340,17 @@ compliance time-travel (epoch reads + audit).
   `reindex`. D8 — the reply fields the wire lacked are added now. The audit's advice to
   stop widening the schema and data model for a release or two is adopted. The plan is
   TASKS.md's ("The client/server plan"): T-513…T-523.
+- **Milestone sequence alignment & numbering law (2026-12-12, owner — after the second
+  external audit):** numbers are a strict 1-to-1 execution sequence (AGENTS rule 16),
+  never arbitrary labels — no `M5 → M7 → M6` and no scrambled task jumps. **`M7` is
+  removed**; M4 is structured in strict order as **`M4.1`** (client/server core, CLI,
+  shell, Docker, second audit — complete), **`M4.2`** (second-audit operational fixes
+  `T-421`–`T-426`), and **`M4.3`** (SDKs & gateways `T-431`–`T-439`, starting with
+  Java/Kotlin before M5 — unblocking `MCT-*` and JVM `WPT-8.3` so V1.0.0 at the end of
+  **M5** includes server, CLI, first SDK and gateways), followed by **M5** (hardening &
+  Supervisor gate, `T-500 → T-501 → T-503 → T-504 → T-505`) and **M6** (sharding &
+  replication, post-V1). Unplanned inserted steps use dot sub-numbering (`M4.2`,
+  `T-421.1`).
 - **Logging (2026-11-28, owner):** structured events (`tracing`), JSON lines by default,
   channel per concern, a `security` audit channel with an `info` floor that the global
   level cannot silence, and a strict no-secrets law. The design — ARCHITECTURE §12.1 —

@@ -24,7 +24,7 @@ import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-DEFAULT_OUT = pathlib.Path.home() / "dev" / "isolated" / "icelatte-reports"
+DEFAULT_OUT = HERE.parent.parent / ".reports"
 
 
 def runner():

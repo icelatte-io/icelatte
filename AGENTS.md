@@ -142,7 +142,21 @@ v1, no multi-master distribution, no manual state management. Full list: MANIFES
     <slice-seconds>` shows it, and `tools/mutation/stress.sh <runs>` runs the whole
     suite N times the same way. The scripts live in the repository since 2026-12-08 —
     the copies in `/tmp` died with the power-off (BACKLOG ED-71); only their scratch
-    (the copy, the build directory, the status files) is under `/tmp/opencode`. The
+    (    the copy, the build directory, the status files) is under `/tmp/opencode`. The
     `timeout` on such a run is a cap of last resort against a hanging mutant, never
     the plan.
+
+16. **Numbering is a strict 1-to-1 execution sequence (owner-mandated, 2026-12-12).**
+    Milestone numbers (`M0 → M1 → M2 → …`) and task numbers inside each milestone
+    (`T-421 → T-422 → …`) are NOT opaque identifiers — they encode exact execution
+    order. A higher-numbered milestone MUST NEVER execute before a lower-numbered
+    one (no `M5 → M7 → M6`), and tasks inside a stage MUST execute in ascending
+    numerical order (no `T-521 → T-517 → T-529 → T-516`). When a new sub-stage or
+    task is inserted between existing numbered items, use dot sub-numbering
+    (`M4.1`, `M4.2`, `M4.3`; `T-421.1`, `T-421.2`) at its exact execution point.
+    Unscheduled future ideas stay in `BACKLOG.md` (`BL-NN`) without a milestone
+    number until scheduled into an exact slot. Historical task IDs already in git
+    commits/tags are never rewritten, but every active and future stage strictly
+    obeys this rule.
+
 

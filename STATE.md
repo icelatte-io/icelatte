@@ -1,6 +1,6 @@
 # STATE — session handoff (volatile; durable rules live in AGENTS.md)
 
-> Updated: 2026-12-12 (**ALL client/server plan tasks T-521..T-523 are DONE and in `review`!** T-520 `t520-streaming-script` → T-519 `t519-interactive-shell` → T-518 `t518-docker-image` → T-522 `t522-release-evidence` → **T-523** `t523-second-audit-kit`; second audit kit ready and verified at `~/dev/isolated/icelatte-reports/006-2026-12-12-second-audit-kit`; awaiting the owner's second external audit / M5 direction) · Read this first after any restart: the first entry is where to start.
+> Updated: 2026-12-12 (**M4.1 complete + second external audit received + milestone sequence aligned per AGENTS rule 16!** Strict sequence: `M0 → M1 → M2 → M3 → M4.1 (done) → M4.2 (T-421..T-426, audit-2 fixes) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500..T-505, hardening & Supervisor V1.0.0 gate) → M6 (T-601..T-606, sharding, post-V1)`. `M7` removed. Next: owner repo inventorization + git inspection + DEC confirmation on `SQ-85`/`SQ-86`, then start `M4.2`.) · Read this first after any restart: the first entry is where to start.
 
 > **READ FIRST — ENGLISH ONLY (AGENTS.md rule 8, owner-mandated, strict, whole project).**
 > Every reply to the owner is in English, ALWAYS — even when the owner writes in Russian.
@@ -25,18 +25,24 @@
       capture `examples/quickstart.out` against the kit binaries, enforce zero
       internal vocabulary across all kit docs and `--help`, write `SHA256SUMS`,
       and run `--verify-docker` directly against the assembled kit.
-    - Fresh release evidence report:
-      `~/dev/isolated/icelatte-reports/005-2026-12-11-release-full-00a6ddf`
+    - Fresh internal release evidence report:
+      `.reports/005-2026-12-11-release-full-00a6ddf` (internal reports now live
+      in gitignored `.reports/`, keeping `~/dev/isolated/icelatte-reports/`
+      strictly as the external auditor mailbox)
       — **929/929 tests passed in 124 sets, 879 pairs (0 unpaired, 0 unmet,
       0 mismatched, 0 secret hits), all 4 CI gates exit 0, whole**.
     - Second external audit kit:
-      `~/dev/isolated/icelatte-reports/006-2026-12-12-second-audit-kit`
+      `~/dev/isolated/icelatte-reports/004-2026-12-12-second-audit-kit`
       — verified **from the kit alone**: 1,925 files checked by
       `sha256sum -c SHA256SUMS`, `examples/quickstart.out` green, zero internal
       vocabulary, and all 8 live Docker Compose stages (launch, non-root PID 1,
       separate client container over TCP+STARTTLS `require` & `verify_full`,
       guide sequence, streaming `script -`, interactive `shell`, wire `database
       create`, and volume persistence across `down && up`) green!
+    - **Owner formatting preference (2026-12-12):** use well-structured
+      Markdown reports with headings, tables, highlights, current project
+      position, execution notes, and upcoming tasks — NOT flat unformatted
+      paragraphs.
   - **Decisions made under AGENTS rule 14 to report to the owner:**
     1. **T-520:** `script -` streams line-by-line and flushes stdout after each
        command in both modes, while `script <file>` retains whole-file

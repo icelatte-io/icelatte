@@ -5,7 +5,9 @@
 > `icelatte_tests::evidence`. The procedure, written to be reused in other
 > projects, is the `test-evidence-report` skill.
 
-A report is a numbered, named directory under `~/dev/isolated/icelatte-reports/`:
+A report is a numbered, named directory under `.reports/` inside the repository
+(gitignored — kept separate from the external auditor mailbox at
+`~/dev/isolated/icelatte-reports/`, which receives black-box audit kits only):
 
 ```
 001-2026-12-08-full-suite-<commit>/

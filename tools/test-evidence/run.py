@@ -52,7 +52,9 @@ import time
 import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
-DEFAULT_OUT = pathlib.Path.home() / "dev" / "isolated" / "icelatte-reports"
+# Internal evidence reports stay inside the project (gitignored), separate from
+# the external auditor mailbox (`~/dev/isolated/icelatte-reports/`).
+DEFAULT_OUT = HERE.parent.parent / ".reports"
 EVIDENCE = "ICELATTE_EVIDENCE_DIR"
 TEST_TIMEOUT_S = 900
 GATE_TIMEOUT_S = 3600

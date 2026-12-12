@@ -18,8 +18,10 @@ and, where a contract decision is involved, its DEC.
   Docker image and Compose stack, a full launch-and-connect guide and
   `quickstart.sh` transcript, and 14 client-facing release test sets (97 tests,
   859 paired launches), with automatic internal-vocabulary scanning and
-  `--verify-docker` verification from the kit alone. Assembled and verified
-  `006-2026-12-12-second-audit-kit` (1,925 files verified by `SHA256SUMS`, 8/8
+  `--verify-docker` verification from the kit alone. Separated internal
+  evidence reports (`.reports/`, gitignored) from the external audit mailbox
+  (`~/dev/isolated/icelatte-reports/`). Assembled and verified
+  `004-2026-12-12-second-audit-kit` (1,925 files verified by `SHA256SUMS`, 8/8
   live Docker Compose stages green).
 
 - **Release-binary test evidence and full client/server + four-profile

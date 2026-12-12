@@ -7,18 +7,20 @@
 > By [Emergenta](https://emergenta.dev)
 
 [![CI](https://github.com/icelatte-io/icelatte/actions/workflows/ci.yml/badge.svg)](https://github.com/icelatte-io/icelatte/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.1.0--alpha.1-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.1.0--alpha.2-blue)](CHANGELOG.md)
 [![Stage](https://img.shields.io/badge/stage-alpha-orange)](docs/VERSIONING.md)
 [![Spec](https://img.shields.io/badge/spec-v1.0%20frozen-blueviolet)](MANIFEST.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
-**Status: `0.1.0-alpha.1` — alpha; M0–M2 delivered, M3 in progress.** The constitution
+**Status: `0.1.0-alpha.2` — alpha; M0–M3 and M4.1 (client/server product + second external audit kit) delivered; M4.2 (audit-2 fixes) and M4.3 (SDKs & gateways) next, followed by M5 (hardening & Supervisor V1 gate).** The constitution
 (`MANIFEST.md` v0.3), architecture, and all four specs are frozen (v1.0); changes go
-through decision entries. The kernel is assembled: a working database behind a full CLI,
-with the wire listeners and every external surface still to come (MANIFEST §10, sequence
-re-cut 2026-11-28). "Alpha" means the storage formats may still change between cuts — see
-[`docs/VERSIONING.md`](docs/VERSIONING.md) for what each stage promises. Progress is
-tracked in [`TASKS.md`](TASKS.md); what changed is in [`CHANGELOG.md`](CHANGELOG.md).
+through decision entries. The standalone server (`icelatte init` / `serve`), network
+client library (`icelatte-client`), dual-mode CLI + interactive shell (`icelatte-cli`),
+TLS/STARTTLS, pooler, admin gRPC plane, and Docker Compose stack are working and
+verified against release binaries. "Alpha" means storage formats may still change
+between cuts — see [`docs/VERSIONING.md`](docs/VERSIONING.md) for what each stage
+promises. Progress is tracked in [`TASKS.md`](TASKS.md); what changed is in
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## What it is
 
@@ -72,7 +74,7 @@ no ANN/BM25 in core, no multi-master distribution. Full list: `MANIFEST.md` §4.
 | [`docs/SHARDING.md`](docs/SHARDING.md) | Sharding and replication (M6, planned): proposals, prior art, phases, readiness seams |
 | [`docs/MODEL.md`](docs/MODEL.md) | The one reading of the contract — every statement labelled stated / derived / open; required reading before any task |
 | [`docs/CLI.md`](docs/CLI.md) | `icelatte-cli`: addressing, every command, the host config and a file of one's own, values, output, exit statuses, the textual grammar |
-| [`docs/INSTALLATION.md`](docs/INSTALLATION.md) | Where IcelatteDB lives on a file system — install, configure, run (a proposal: FHS, XDG, what PostgreSQL and the others do; decisions pending) |
+| [`docs/INSTALLATION.md`](docs/INSTALLATION.md) | Where IcelatteDB lives on a file system — install, configure, run (FHS, XDG, portable and container layouts — decided in DEC-49) |
 | [`examples/audit-log.toml`](examples/audit-log.toml) | An annotated host configuration: the `dev` profile with its log as JSON in a file — the start of a `--config` file |
 | [`docs/VERSIONING.md`](docs/VERSIONING.md) | Versioning and releases: stages (alpha → beta → rc → 1.0), what each version axis promises, the 1.0 gates |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed, per release |
@@ -87,20 +89,23 @@ no ANN/BM25 in core, no multi-master distribution. Full list: `MANIFEST.md` §4.
 | **M0** | Bootstrap: repo skeleton, CI, config subsystem | delivered | pre-alpha |
 | **M1** | Graph core + storage + schema graph; CLI smoke test | delivered | pre-alpha |
 | **M2** | Semantics engine: full algebra, FSMs, timer wheel, R1–R13, determinism fuzz | delivered | pre-alpha |
-| **M3** | Working database core: kernel assembly behind the library-mode API, full CLI, native wire listeners (UDS/TCP); concurrent writers; the comprehensive wire-protocol test pass | **in progress** — kernel + CLI delivered, listeners next | **alpha** (`0.1.0-alpha.N`) |
-| **M4** | External surfaces (protocol clients only): gRPC admin plane, Kotlin SDK, MCP gateway, REST/WS gateway, SPA read views, pooler, Arrow bulk reads | pending | alpha → **beta** once an outsider can install and use it |
-| **M5** | Hardening (Supervisor-gated): compaction, fuzz expansion, audit export; the full acceptance gate — every test id in the specs | pending | **rc** |
+| **M3** | Working database core: kernel assembly, library-mode API, full CLI, native wire listeners (UDS/TCP), concurrent writers | delivered (in Supervisor review) | **alpha** (`0.1.0-alpha.N`) |
+| **M4.1** | Client/server product: `icelatte-client`, `icelatte init`, network CLI, streaming scripts, interactive shell, Docker stack, gRPC admin, TLS/STARTTLS, PROXY v2, pooler, Arrow reads, release evidence & second audit kit | delivered (second audit complete) | **alpha** |
+| **M4.2** | Second-audit operational fixes (`T-421`–`T-426`): hot `secrets.toml` reload, missing-secrets guard, `--lag`/`--deadline` docs & tests, uniform `AUTH_FAILED` hint, demand-driven journal clock, derived `HISTORY`, shell transcripts | next | **beta** |
+| **M4.3** | SDKs & gateways (`T-431`–`T-439`): Java/Kotlin SDK, MCP gateway, REST/WS gateway, SPA read views, Rust/Python/Node/C++ SDKs | pending | **beta** |
+| **M5** | Hardening & Supervisor gate (`T-500`–`T-505`): scale targets, compaction under load, audit retention, index seam, full acceptance sign-off | pending | **rc** |
 | — | First stable release: the four gates of `docs/VERSIONING.md` §7 | — | **1.0.0** |
-| **M6** | Sharding and replication (planned): [`docs/SHARDING.md`](docs/SHARDING.md) | planned | after 1.0 |
+| **M6** | Sharding and replication (planned, post-V1): [`docs/SHARDING.md`](docs/SHARDING.md) | planned | after 1.0 |
 
 ## Repository layout
 
 Rust workspace per `ARCHITECTURE.md` §3: `crates/icelatte-core` (pure in-memory
 kernel, zero I/O), `icelatte-schema`, `icelatte-storage`, `icelatte-engine`,
 `icelatte-validate`, `icelatte-tx`, `icelatte-wire`, `icelatte-admin`,
-`icelatte-pooler`, and the `icelatte` Host binary; `cli/`, `fuzz/`, `tests/`,
-and `examples/` (an annotated host configuration to start a `--config` file from).
-Kotlin SDK and gateways live in separate repos, speaking the wire protocol only.
+`icelatte-client`, `icelatte-pooler`, and the `icelatte` Host binary; `cli/`,
+`fuzz/`, `tests/`, and `examples/` (an annotated host configuration to start a
+`--config` file from). Non-Rust SDKs and gateways live in separate repos,
+speaking the wire protocol only.
 
 ## Development process
 
