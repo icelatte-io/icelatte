@@ -1,4 +1,4 @@
-# IcelatteDB client/server stack, {{VERSION}} (ARCHITECTURE §2; DEC-49; T-518).
+# IcelatteDB client/server stack, {{VERSION}}.
 #
 # Launch the server (initializes an empty volume automatically on first boot):
 #   export ICELATTE_INIT_PASSWORD=change-me

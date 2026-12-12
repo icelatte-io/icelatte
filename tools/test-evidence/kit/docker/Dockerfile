@@ -1,7 +1,6 @@
-# IcelatteDB server and client image, {{VERSION}} (ARCHITECTURE §2; DEC-49;
-# docs/INSTALLATION.md §5.5).
+# IcelatteDB server and client image, {{VERSION}}.
 #
-# Layout inside the container (FHS / DEC-49):
+# Layout inside the container:
 #   /usr/bin/icelatte       the Host server binary
 #   /usr/bin/icelatte-cli   the client and embedded CLI tool
 #   /etc/icelatte           host configuration (config.toml, policies.toml, identity.toml)

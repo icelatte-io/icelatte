@@ -1,5 +1,5 @@
 #!/bin/sh
-# IcelatteDB container entrypoint (DEC-49; docs/INSTALLATION.md §5.5; T-518).
+# IcelatteDB container entrypoint.
 #
 # Runs as the non-root `icelatte` service user. On an empty data + config
 # volume, runs `icelatte init --system` with the password supplied via
