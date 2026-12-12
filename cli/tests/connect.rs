@@ -13,7 +13,10 @@ fn scratch(name: &str) -> icelatte_tests::scratch::Scratch {
 }
 
 /// The tool with `args`, run in `dir` under `env` alone, through the
-/// evidence recorder (TASKS.md T-509).
+/// evidence recorder (TASKS.md T-509). The environment is cleared, so the
+/// runtime directory the recorder keeps hermetic is named first: a string
+/// that names no host looks for the layout's socket there, never in a
+/// replacement directory under the temp directory (TASKS.md T-525).
 fn tool_in(env: &[(&str, &str)], dir: &Path, args: &[&str]) -> (i32, String, String) {
     let mut argv = vec![env!("CARGO_BIN_EXE_icelatte-cli").to_string()];
     argv.extend(args.iter().map(|s| (*s).to_string()));
@@ -24,6 +27,7 @@ fn tool_in(env: &[(&str, &str)], dir: &Path, args: &[&str]) -> (i32, String, Str
     } = evidence::output(&argv, |command: &mut Command| {
         command
             .env_clear()
+            .env("XDG_RUNTIME_DIR", evidence::runtime_dir())
             .envs(env.iter().map(|(k, v)| (*k, *v)))
             .current_dir(dir)
             .stdin(Stdio::null())

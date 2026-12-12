@@ -1,6 +1,6 @@
 //! Test evidence: what a test launched, and what the product logged while
-//! it ran — saved as a pair that can be matched one-to-one (owner request
-//! 2026-12-08; TASKS.md T-509; ARCHITECTURE §12.1 for the log lines).
+//! it ran — saved as a pair that can be matched one-to-one (TASKS.md T-509;
+//! ARCHITECTURE §12.1 for the log lines).
 //!
 //! A test that launches a product binary runs it through this module. When
 //! `ICELATTE_EVIDENCE_DIR` is unset — every ordinary `cargo test` run —
@@ -31,6 +31,13 @@
 //!
 //! Evidence never fails a test: a record that cannot be written is reported
 //! on the test's stderr and the launch's result is returned as it was.
+//!
+//! **A launched product never sees the installation of whoever runs the
+//! suite** ([`hermetic_environment`]). The search order of SPEC-02 §12.49
+//! reads `ICELATTE_CONFIG`, `/etc/icelatte`, and the user's directories
+//! under `HOME` and the `XDG_*` variables: on a machine that hosts a real
+//! IcelatteDB, a test that named none of them took the real configuration and
+//! opened — or tried to open — the real database (BACKLOG ED-104).
 
 use serde_json::json;
 use std::collections::HashMap;
@@ -38,7 +45,7 @@ use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::ops::{Deref, DerefMut};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
@@ -289,6 +296,69 @@ fn command<S: AsRef<OsStr>>(argv: &[S]) -> Command {
     command
 }
 
+/// The environment a launched product starts from: a scratch [`home`] that
+/// holds nothing and a scratch [`runtime_dir`] for its socket, and neither
+/// the variable that names a configuration nor the `XDG_*` bases that would
+/// lead under an installation — whatever the environment of whoever runs
+/// the suite holds. It is applied before the launch is prepared, so a
+/// variable the test itself sets, or removes, on its command is the test's
+/// and wins.
+fn hermetic_environment(command: &mut Command) {
+    command.env("HOME", home());
+    command.env("XDG_RUNTIME_DIR", runtime_dir());
+    for key in [
+        "ICELATTE_CONFIG",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+    ] {
+        command.env_remove(key);
+    }
+}
+
+/// The scratch runtime directory of this test process: where a launched
+/// product puts a socket the test did not place. Unset, the product makes a
+/// replacement under the system temp directory, named after the uid
+/// (`icelatte::layout::user_runtime_dir`) — a directory of whoever runs
+/// the suite, left behind by the run. Private to this user (mode 0700), as
+/// the specification asks of a runtime directory; made once, removed when
+/// the process ends. A test that clears its launch's environment
+/// (`Command::env_clear`) names it first, before what it sets itself.
+pub fn runtime_dir() -> &'static Path {
+    static RUN: OnceLock<crate::scratch::Scratch> = OnceLock::new();
+    RUN.get_or_init(|| {
+        let run = crate::scratch::Scratch::made("tests-run");
+        let run = set_private(run);
+        crate::scratch::outlives(run.clone());
+        run
+    })
+}
+
+/// Make a scratch directory this user's alone, in place.
+fn set_private(scratch: crate::scratch::Scratch) -> crate::scratch::Scratch {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(scratch.path(), std::fs::Permissions::from_mode(0o700))
+            .unwrap_or_else(|e| panic!("{}: {e}", scratch.path().display()));
+    }
+    #[cfg(not(unix))]
+    let _ = &scratch;
+    scratch
+}
+
+/// The scratch `HOME` of this test process, for the products it launches:
+/// made once, empty, removed when the process ends.
+fn home() -> &'static Path {
+    static HOME: OnceLock<crate::scratch::Scratch> = OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = crate::scratch::Scratch::made("tests-home");
+        crate::scratch::outlives(home.clone());
+        home
+    })
+}
+
 /// Run a product binary to completion — `argv[0]` is the program — and
 /// record it: `run` gets the command prepared and executes it.
 pub fn output<S: AsRef<OsStr>, F>(argv: &[S], run: F) -> io::Result<Output>
@@ -296,6 +366,7 @@ where
     F: FnOnce(&mut Command) -> io::Result<Output>,
 {
     let mut prepared = command(argv);
+    hermetic_environment(&mut prepared);
     let Some(pending) = begin(argv, &mut prepared) else {
         return run(&mut prepared);
     };
@@ -419,6 +490,7 @@ where
     F: FnOnce(&mut Command) -> io::Result<Child>,
 {
     let mut prepared = command(argv);
+    hermetic_environment(&mut prepared);
     let pending = begin(argv, &mut prepared);
     let child = run(&mut prepared)?;
     let pid = child.id();
@@ -453,6 +525,151 @@ mod tests {
     fn product() -> bool {
         std::env::var_os(PRODUCT).is_some()
     }
+
+    /// What a launched process saw of the environment this module keeps
+    /// hermetic: its `HOME`, then each variable — `NAME=value`, or
+    /// `NAME=<unset>`.
+    const SEEN: &str = "printf '%s|%s\\n' \"$HOME\" \"$XDG_RUNTIME_DIR\"; for v in \
+                     ICELATTE_CONFIG XDG_CONFIG_HOME XDG_DATA_HOME; do \
+                     if printenv \"$v\" >/dev/null 2>&1; then printf '%s=value\\n' \"$v\"; \
+                     else printf '%s=<unset>\\n' \"$v\"; fi; done";
+
+    fn seen(envs: &[(&str, &str)]) -> String {
+        let out = output(&["sh", "-c", SEEN], |command| {
+            command
+                .envs(envs.iter().copied())
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .output()
+        })
+        .expect("the shell runs");
+        assert!(
+            out.status.success(),
+            "the shell's status {:?}",
+            out.status.code()
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// Whether a configuration sits where the product's search order looks
+    /// under the launched process's `HOME` (SPEC-02 §12.49: the user's
+    /// layout is `$HOME/.config/icelatte/config.toml`).
+    fn configuration_under_home(envs: &[(&str, &str)]) -> bool {
+        let out = output(
+            &[
+                "sh",
+                "-c",
+                "test -f \"$HOME/.config/icelatte/config.toml\"",
+            ],
+            |command| {
+                command
+                    .envs(envs.iter().copied())
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .output()
+            },
+        )
+        .expect("the shell runs");
+        out.status.success()
+    }
+
+    /// Whether a directory is this user's alone: owned by this uid, mode 0700.
+    fn private(path: &Path) -> bool {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        std::fs::metadata(path)
+            .map(|meta| {
+                // SAFETY: `getuid` has no preconditions.
+                meta.uid() == unsafe { libc::getuid() }
+                    && meta.permissions().mode() & 0o777 == 0o700
+            })
+            .unwrap_or(false)
+    }
+
+    /// A product launched by a test that names nothing sees no installation
+    /// of whoever runs the suite (BACKLOG ED-104): its `HOME` is a scratch
+    /// directory that exists and holds nothing, its runtime directory is a
+    /// scratch directory private to this user, and no variable names a
+    /// place of an installation — whatever the test process inherited.
+    #[test]
+    fn a_launched_product_sees_no_installation_of_whoever_runs_the_suite() {
+        if product() {
+            return;
+        }
+        let observed = seen(&[]);
+        let mut lines = observed.lines();
+        let (home, runtime) = lines
+            .next()
+            .expect("HOME and the runtime directory")
+            .split_once('|')
+            .expect("|");
+        let (home, runtime) = (PathBuf::from(home), PathBuf::from(runtime));
+        assert!(
+            home.is_dir(),
+            "the launched product's `HOME` is a directory that exists: {}",
+            home.display()
+        );
+        assert_eq!(
+            std::fs::read_dir(&home).expect("the scratch HOME").count(),
+            0,
+            "and it holds nothing"
+        );
+        assert!(
+            runtime.is_dir() && private(&runtime),
+            "the launched product's runtime directory exists and is this user's alone: {}",
+            runtime.display()
+        );
+        assert_ne!(home, runtime, "two directories, as the layout asks");
+        assert_eq!(
+            lines.collect::<Vec<&str>>(),
+            [
+                "ICELATTE_CONFIG=<unset>",
+                "XDG_CONFIG_HOME=<unset>",
+                "XDG_DATA_HOME=<unset>",
+            ],
+            "no variable names a place of an installation"
+        );
+        assert!(
+            !configuration_under_home(&[]),
+            "the search order finds nothing under the HOME a product is given"
+        );
+
+        // The hazard, on the same path the search order takes: a `HOME`
+        // that holds a configuration is one the product would take.
+        let base = crate::scratch::Scratch::made("evidence-installation");
+        let config = base.join(".config/icelatte");
+        std::fs::create_dir_all(&config).expect("the user's configuration directory");
+        std::fs::write(
+            config.join("config.toml"),
+            "# a configuration that is there\n",
+        )
+        .expect("a configuration that is there");
+        let there = base.path().to_str().expect("utf8");
+        assert!(
+            configuration_under_home(&[("HOME", there)]),
+            "under a HOME that holds one, the configuration is where the product looks"
+        );
+
+        // What the test names on its launch is the test's: it wins.
+        let named = seen(&[("HOME", there), ("ICELATTE_CONFIG", "/nowhere/a.toml")]);
+        let named_home = named
+            .lines()
+            .next()
+            .expect("HOME and the runtime directory")
+            .split_once('|')
+            .expect("HOME|runtime")
+            .0;
+        assert_eq!(
+            named_home,
+            base.path().display().to_string(),
+            "a `HOME` the test names is kept: {named}"
+        );
+        assert!(
+            named.lines().any(|line| line == "ICELATTE_CONFIG=value"),
+            "so is a variable it sets: {named}"
+        );
+        drop(base);
+    }
+
     const CASE: &str = "evidence::tests::a_launch_is_recorded_as_a_pair";
 
     #[test]

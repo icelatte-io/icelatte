@@ -133,6 +133,14 @@ pub struct ServeCommand {
 
 /// Parse the command line after `serve`.
 pub fn parse_args(args: &[String]) -> Result<ServeCommand, HostServeError> {
+    parse_args_in(args, &locate::Search::from_env())
+}
+
+/// [`parse_args`] against an explicit search — the embedder's and the tests'.
+pub fn parse_args_in(
+    args: &[String],
+    search: &locate::Search,
+) -> Result<ServeCommand, HostServeError> {
     let usage = |text: String| HostServeError::Usage(format!("{text}\n{SERVE_USAGE}"));
     let mut dir = None;
     let mut profile = None;
@@ -162,11 +170,14 @@ pub fn parse_args(args: &[String]) -> Result<ServeCommand, HostServeError> {
         }
         i += 2;
     }
-    let located = locate::locate(&locate::Request {
-        config: config_file,
-        profile,
-        dir,
-    })
+    let located = locate::locate_in(
+        &locate::Request {
+            config: config_file,
+            profile,
+            dir,
+        },
+        search,
+    )
     .map_err(|e| HostServeError::Usage(e.to_string()))?;
     Ok(ServeCommand { located, databases })
 }

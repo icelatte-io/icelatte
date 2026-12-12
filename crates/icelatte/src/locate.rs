@@ -99,8 +99,33 @@ pub fn candidates() -> Vec<(ConfigSource, PathBuf)> {
     out
 }
 
+/// Where the search order looks when no flag names a file: the variable,
+/// then the system layout's file and the user's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Search {
+    /// `ICELATTE_CONFIG`, when it is set.
+    pub env_config: Option<PathBuf>,
+    /// The system layout's file, then the user's.
+    pub candidates: Vec<(ConfigSource, PathBuf)>,
+}
+
+impl Search {
+    /// The search as this process's environment gives it.
+    pub fn from_env() -> Self {
+        Self {
+            env_config: std::env::var_os(CONFIG_ENV).map(PathBuf::from),
+            candidates: candidates(),
+        }
+    }
+}
+
 /// Take a configuration by the search order, and find the data through it.
 pub fn locate(request: &Request) -> Result<Located, LocateError> {
+    locate_in(request, &Search::from_env())
+}
+
+/// [`locate`] against an explicit search: the embedder's and the tests'.
+pub fn locate_in(request: &Request, search: &Search) -> Result<Located, LocateError> {
     if request.config.is_some() && request.profile.is_some() {
         return Err(LocateError::BothGiven);
     }
@@ -122,11 +147,11 @@ pub fn locate(request: &Request) -> Result<Located, LocateError> {
             } else {
                 // Nothing beside the data: the search order, and `--dir`
                 // still names the data.
-                let search = Request {
+                let without_dir = Request {
                     dir: None,
                     ..request.clone()
                 };
-                let mut found = locate(&search)?;
+                let mut found = locate_in(&without_dir, search)?;
                 found.data_dir = request.dir.clone().unwrap_or_default();
                 found.data_source = DataSource::Flag;
                 return Ok(found);
@@ -134,16 +159,15 @@ pub fn locate(request: &Request) -> Result<Located, LocateError> {
         }
         (None, None) => {
             let mut tried = Vec::new();
-            if let Some(value) = std::env::var_os(CONFIG_ENV) {
-                let path = PathBuf::from(value);
+            if let Some(path) = &search.env_config {
                 tried.push(format!("{}={}", CONFIG_ENV, path.display()));
-                parse_config_file(&path, ConfigSource::Environment(path.clone()))?
+                parse_config_file(path, ConfigSource::Environment(path.clone()))?
             } else {
                 tried.push(format!("{} (not set)", CONFIG_ENV));
                 let mut taken = None;
-                for (source, path) in candidates() {
+                for (source, path) in &search.candidates {
                     if path.is_file() {
-                        taken = Some(parse_config_file(&path, source)?);
+                        taken = Some(parse_config_file(path, source.clone())?);
                         break;
                     }
                     tried.push(path.display().to_string());
@@ -231,32 +255,103 @@ mod tests {
         }
     }
 
+    /// A search whose two places are under a scratch directory: the
+    /// machine's own configuration can never be taken through it.
+    fn scratch_search(scratch: &icelatte_tests::scratch::Scratch) -> Search {
+        let system = scratch.join("etc/icelatte/config.toml");
+        let user = scratch.join("xdg/icelatte/config.toml");
+        Search {
+            env_config: None,
+            candidates: vec![
+                (ConfigSource::System(system.clone()), system),
+                (ConfigSource::User(user.clone()), user),
+            ],
+        }
+    }
+
     /// `--profile` and `--config` are alternatives; with neither, nothing
     /// found names every place tried and the way out.
     #[test]
     fn nothing_found_names_every_place_and_the_way_out() {
-        // SAFETY: this test is the only one in its binary touching the variable.
-        unsafe { std::env::remove_var(CONFIG_ENV) };
-        let both = locate(&Request {
-            config: Some(PathBuf::from("/nowhere/a.toml")),
-            profile: Some("dev".into()),
-            dir: None,
-        })
+        let scratch = icelatte_tests::scratch::Scratch::new("locate-none");
+        let search = scratch_search(&scratch);
+        let both = locate_in(
+            &Request {
+                config: Some(PathBuf::from("/nowhere/a.toml")),
+                profile: Some("dev".into()),
+                dir: None,
+            },
+            &search,
+        )
         .expect_err("not a pair");
         assert_eq!(
             both.to_string(),
             "--profile and --config are alternatives, not a pair"
         );
-        let found = std::env::var("HOME").is_ok();
-        if Path::new("/etc/icelatte/config.toml").exists() || !found {
-            return;
-        }
-        let none = locate(&Request::default()).expect_err("nothing to take");
+        let none = locate_in(&Request::default(), &search).expect_err("nothing to take");
         let shown = none.to_string();
         assert!(shown.contains("ICELATTE_CONFIG (not set)"), "{shown}");
-        assert!(shown.contains("/etc/icelatte/config.toml"), "{shown}");
-        assert!(shown.contains(".config/icelatte/config.toml"), "{shown}");
+        assert!(
+            shown.contains(&search.candidates[0].1.display().to_string()),
+            "the system place, first: {shown}"
+        );
+        assert!(
+            shown.contains(&search.candidates[1].1.display().to_string()),
+            "then the user's: {shown}"
+        );
+        assert!(
+            shown.find(&search.candidates[0].1.display().to_string())
+                < shown.find(&search.candidates[1].1.display().to_string()),
+            "in the search order: {shown}"
+        );
         assert!(shown.contains("icelatte init"), "{shown}");
+    }
+
+    /// The first place that holds a file is taken, with its source; the
+    /// variable comes before both; a missing file it names is the file's
+    /// own error.
+    #[test]
+    fn the_first_place_holding_a_file_is_taken_with_its_source() {
+        let scratch = icelatte_tests::scratch::Scratch::new("locate-first");
+        let search = scratch_search(&scratch);
+        let user_file = &search.candidates[1].1;
+        std::fs::create_dir_all(user_file.parent().expect("the user's directory"))
+            .expect("the user's directory");
+        let text = crate::config::profiles::DEV_TOML
+            .replace("data_dir = \"/var/lib/icelatte\"", "data_dir = \"./data\"");
+        std::fs::write(user_file, &text).expect("the user's file");
+        let taken = locate_in(&Request::default(), &search).expect("the user's file");
+        assert_eq!(
+            taken.source().to_string(),
+            format!("{} (the user's layout)", user_file.display())
+        );
+        assert_eq!(
+            taken.data_dir,
+            user_file.parent().expect("the directory").join("./data"),
+            "relative to the file's directory"
+        );
+
+        let system_file = &search.candidates[0].1;
+        std::fs::create_dir_all(system_file.parent().expect("the system directory"))
+            .expect("the system directory");
+        std::fs::write(system_file, &text).expect("the system's file");
+        let taken = locate_in(&Request::default(), &search).expect("the system's file");
+        assert_eq!(
+            taken.source().to_string(),
+            format!("{} (the system layout)", system_file.display()),
+            "the system layout comes first"
+        );
+
+        let from_env = locate_in(
+            &Request::default(),
+            &Search {
+                env_config: Some(scratch.join("nowhere.toml")),
+                ..search
+            },
+        )
+        .expect_err("the variable names a file that is not there");
+        assert!(matches!(from_env, LocateError::Config(_)), "{from_env}");
+        drop(scratch);
     }
 
     /// A file names its data directory by the one rule: a relative

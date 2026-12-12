@@ -68,7 +68,10 @@ fn run_cli(env: &[(&str, &str)], args: &[String]) -> (i32, String, String) {
         stdout,
         stderr,
     } = evidence::output(&argv, |cmd: &mut Command| {
+        // The environment is cleared: the recorder's hermetic runtime
+        // directory is named first, so what the test sets wins (T-525).
         cmd.env_clear()
+            .env("XDG_RUNTIME_DIR", evidence::runtime_dir())
             .envs(env.iter().map(|(k, v)| (*k, *v)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

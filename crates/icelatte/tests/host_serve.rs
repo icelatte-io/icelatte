@@ -611,10 +611,25 @@ fn the_command_line_is_strict() {
         Err(HostServeError::Usage(text)) => text,
         other => panic!("a usage error, got {other:?}"),
     };
-    // With no flag and no variable, the search order finds nothing here:
+    // A search whose places are under a scratch directory: the machine's
+    // own configuration — a real installation on the machine that runs the
+    // suite — is never taken through it.
+    let scratch = icelatte_tests::scratch::Scratch::new("host-serve-search");
+    let search = icelatte::locate::Search {
+        env_config: None,
+        candidates: vec![(
+            icelatte::config::ConfigSource::System(scratch.join("etc/icelatte/config.toml")),
+            scratch.join("etc/icelatte/config.toml"),
+        )],
+    };
+    let parse = |args: &[String]| icelatte::host_serve::parse_args_in(args, &search);
+    // With no flag and no variable, the search order finds nothing there:
     // every place tried is named, with the way out.
-    assert!(usage(parse_args(&[])).contains("no configuration found"));
-    assert!(usage(parse_args(&[a("--host"), a("/h")])).contains("icelatte init"));
+    assert!(
+        usage(parse(&[])).contains("no configuration found"),
+        "nothing to take through a search that holds nothing"
+    );
+    assert!(usage(parse(&[a("--host"), a("/h")])).contains("icelatte init"));
     assert!(
         usage(parse_args(&[
             a("--host"),
