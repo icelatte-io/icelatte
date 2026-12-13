@@ -31,6 +31,11 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 KIT = HERE / "kit"
+ROOT = HERE.parent.parent
+# The canonical Docker files and the quickstart examples live at the repository
+# root (`docker/`, `examples/quickstart/`); the kit copies them into its own layout.
+DOCKER = ROOT / "docker"
+QUICKSTART = ROOT / "examples" / "quickstart"
 # Internal evidence reports live inside the repo (`.reports/`, gitignored);
 # `DEFAULT_OUT` is the external auditor mailbox — only black-box kits go there.
 DEFAULT_REPORTS = HERE.parent.parent / ".reports"
@@ -188,9 +193,8 @@ def main():
     if "Build profile: **release**" not in (report / "README.md").read_text():
         sys.exit(f"{report} is not a release-binary report — run `run.py --release` first")
 
-    root = HERE.parent.parent
-    server_bin = root / "target" / "release" / "icelatte"
-    cli_bin = root / "target" / "release" / "icelatte-cli"
+    server_bin = ROOT / "target" / "release" / "icelatte"
+    cli_bin = ROOT / "target" / "release" / "icelatte-cli"
     for b, pkg in ((server_bin, "icelatte"), (cli_bin, "icelatte-cli")):
         if not b.exists():
             sys.exit(f"build the release binary first: cargo build --release -p {pkg}")
@@ -210,13 +214,13 @@ def main():
     shutil.copy2(server_bin, kit_dir / "icelatte")
     shutil.copy2(cli_bin, kit_dir / "icelatte-cli")
     for name in ("Dockerfile", "entrypoint.sh", "docker-compose.yml"):
-        text = (KIT / "docker" / name).read_text().replace("{{VERSION}}", version)
+        text = (DOCKER / name).read_text().replace("{{VERSION}}", version)
         (kit_dir / "docker" / name).write_text(text)
     (kit_dir / "docker" / "entrypoint.sh").chmod(0o755)
     for name in ("schema.txt", "tour.txt", "quickstart.sh"):
-        shutil.copy2(KIT / "examples" / name, kit_dir / "examples" / name)
-    shutil.copy2(root / "examples" / "audit-log.toml", kit_dir / "examples" / "audit-log.toml")
-    shutil.copy2(KIT / ".dockerignore", kit_dir / ".dockerignore")
+        shutil.copy2(QUICKSTART / name, kit_dir / "examples" / name)
+    shutil.copy2(ROOT / "examples" / "audit-log.toml", kit_dir / "examples" / "audit-log.toml")
+    shutil.copy2(DOCKER / ".dockerignore", kit_dir / ".dockerignore")
     (kit_dir / "examples" / "quickstart.sh").chmod(0o755)
 
     # Run the guide's sequence against the kit's own binaries and keep the transcript.

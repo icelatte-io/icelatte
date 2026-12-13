@@ -3,7 +3,7 @@
 > **Status:** Research & Design Plan (2026-11-28). Excluded from v1 scope (MANIFEST §4:
 > single-shard, no distributed multi-master). Target milestone: **M6** (post-V1, triggered
 > by scale requirements in `SQ-43`). Supporting material: the research survey
-> `research/sharding-survey.md` and `docs/MODEL.md`.
+> `engineering/research/sharding-survey.md` and `engineering/MODEL.md`.
 >
 > **Note on references:** General sharding definitions (§2a) reference standard distributed
 > database literature and Wikipedia ("Shard (database architecture)"). Per-system matrix
@@ -84,8 +84,8 @@ IcelatteDB model is a node type — not splitting columns.
 A shard should be **a cut in the composition forest**: the set of nodes below a cut node.
 A whole graph is the cut above its root. One mechanism, two policies (placement at graph
 creation vs measured heat). The unification is the research survey's
-(`research/sharding-survey.md` §4.1), and it fits the model: composition is a forest
-(`docs/MODEL.md` §2) and every node has exactly one parent.
+(`engineering/research/sharding-survey.md` §4.1), and it fits the model: composition is a forest
+(`engineering/MODEL.md` §2) and every node has exactly one parent.
 
 **The rule that makes it safe (phase 1):** cut only where no dependency edge crosses.
 A shard is then *self-contained*: every action, derivation and watch of its nodes is
@@ -279,7 +279,7 @@ The single-attribute cursor of T-314 is its one-column case.
 
 **Delivered (T-315, `icelatte_tx::Read::SharedCursorOpen`, tests `shared_key_cursor.rs`).**
 One reader per (attribute, graph), merged per node on `k`; the shape above, with the
-readings labelled [D] in `docs/MODEL.md` §5. The segment-chain read (`shared_key` across
+readings labelled [D] in `engineering/MODEL.md` §5. The segment-chain read (`shared_key` across
 a chain of sibling segments) is this cursor with `key_type` over the chain's nodes —
 nothing in it assumes one node.
 

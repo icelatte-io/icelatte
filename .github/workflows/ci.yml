@@ -30,7 +30,7 @@ jobs:
       - name: cargo test
         run: cargo test --workspace
 
-  # docs/VERSIONING.md §9 step 4 — a tag names its own commit's version. On
+  # engineering/VERSIONING.md §9 step 4 — a tag names its own commit's version. On
   # every `v…` tag: the binary's version and the tag agree, and the release
   # check derives that very version from the changelog and the previous tag.
   release-tag:

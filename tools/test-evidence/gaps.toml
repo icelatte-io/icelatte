@@ -177,7 +177,7 @@ notes = [
 
 [set."icelatte.release_check"]
 notes = [
-  "It runs `icelatte release` against a temporary git repository. It does not cut or push a real tag: the first real cut (`v0.1.0-alpha.2`, `docs/VERSIONING.md` §9) is a manual release action.",
+  "It runs `icelatte release` against a temporary git repository. It does not cut or push a real tag: the first real cut (`v0.1.0-alpha.2`, `engineering/VERSIONING.md` §9) is a manual release action.",
 ]
 
 [set."icelatte.logging"]

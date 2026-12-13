@@ -1,5 +1,5 @@
 //! Where IcelatteDB lives on a file system (SPEC-02 §12.49 — DEC-49;
-//! `docs/INSTALLATION.md`): the lifecycle install → configure → run, by the
+//! `engineering/INSTALLATION.md`): the lifecycle install → configure → run, by the
 //! FHS. A Host has three roots, never one directory:
 //!
 //! | root | a system install | a user's install | a portable one |

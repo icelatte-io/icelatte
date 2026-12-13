@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts `icelatte-evidence` on PATH (~/.local/bin) for the checkout this file
-# is in (TASKS.md T-509; docs/TEST-EVIDENCE.md).
+# is in (TASKS.md T-509; engineering/TEST-EVIDENCE.md).
 #   tools/test-evidence/install.sh [--dir <bin-dir>]
 set -euo pipefail
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"

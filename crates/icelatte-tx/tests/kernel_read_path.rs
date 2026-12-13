@@ -1420,7 +1420,7 @@ fn selectors_and_filters_refuse_what_they_cannot_mean() {
         select(&mut kernel, Selector::AttrPresence { attr: key("title") }),
         tasks.iter().map(|t| t.0).collect()
     );
-    // `shared_key` is not a node-set selector (docs/MODEL.md §5, SQ-13): the
+    // `shared_key` is not a node-set selector (engineering/MODEL.md §5, SQ-13): the
     // kernel has no such Selector variant — it is `Read::SharedCursorOpen`
     // (T-315, `shared_key_cursor.rs`).
     let root = tasks[0];

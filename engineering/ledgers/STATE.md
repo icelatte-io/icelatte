@@ -2,7 +2,7 @@
 
 > Updated: 2026-12-12 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `TASKS.md` and `CHANGELOG.md`, resolved questions and defects in
-> `docs/archive/DECISION-AND-DEFECT-REGISTER.md`).
+> `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
 ## Current Position
 

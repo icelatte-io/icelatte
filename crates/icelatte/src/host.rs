@@ -401,7 +401,7 @@ impl From<HostError> for crate::serve::Refusal {
     }
 }
 
-/// The first grant, as the trusted host makes it (`docs/ACCESS-CONTROL.md`
+/// The first grant, as the trusted host makes it (`engineering/ACCESS-CONTROL.md`
 /// §5.2): the role [`OWNER_ROLE`], holding every scope, granted to
 /// `subject` on the whole database — `init`'s first database (SPEC-02
 /// §12.46) and one created over the wire (§12.56) are born owned by it.

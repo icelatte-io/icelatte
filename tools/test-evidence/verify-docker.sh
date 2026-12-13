@@ -8,7 +8,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-KIT_SRC="$ROOT/tools/test-evidence/kit"
+DOCKER="$ROOT/docker"
+QUICKSTART="$ROOT/examples/quickstart"
 PROJECT="icelatte-verify-$$"
 STAGE=""
 KIT_DIR=""
@@ -46,11 +47,11 @@ else
     cp "$SERVER_BIN" "$KIT_DIR/icelatte"
     cp "$CLI_BIN" "$KIT_DIR/icelatte-cli"
     for f in Dockerfile entrypoint.sh docker-compose.yml; do
-        sed "s|{{VERSION}}|$VERSION|g" "$KIT_SRC/docker/$f" > "$KIT_DIR/docker/$f"
+        sed "s|{{VERSION}}|$VERSION|g" "$DOCKER/$f" > "$KIT_DIR/docker/$f"
     done
     chmod 0755 "$KIT_DIR/docker/entrypoint.sh"
-    cp "$KIT_SRC/.dockerignore" "$KIT_DIR/.dockerignore"
-    cp "$KIT_SRC/examples/schema.txt" "$KIT_SRC/examples/tour.txt" "$KIT_DIR/examples/"
+    cp "$DOCKER/.dockerignore" "$KIT_DIR/.dockerignore"
+    cp "$QUICKSTART/schema.txt" "$QUICKSTART/tour.txt" "$KIT_DIR/examples/"
 fi
 
 BUILT_TAG="icelatte:${VERSION}"

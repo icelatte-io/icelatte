@@ -1,5 +1,5 @@
 //! Finding the configuration, and through it the data (SPEC-02 §12.49 —
-//! DEC-49 D3, D5; `docs/INSTALLATION.md` §5.3). One function for `serve`
+//! DEC-49 D3, D5; `engineering/INSTALLATION.md` §5.3). One function for `serve`
 //! and for the tool.
 //!
 //! *The search order* — the first found is taken, and nothing is merged

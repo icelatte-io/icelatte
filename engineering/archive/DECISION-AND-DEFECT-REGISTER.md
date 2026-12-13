@@ -3,7 +3,7 @@
 > **Scope:** One line per resolved specification question (`SQ-*`) and engineering defect
 > (`ED-*`) raised during `M0–M4.1`. Each entry names where its resolution is recorded — a
 > decision entry (`DEC-*`), a specification section, or the task that implemented it. Open
-> items live in [`BACKLOG.md`](../../BACKLOG.md) and are not repeated here. The narrative
+> items live in [`BACKLOG.md`](../ledgers/BACKLOG.md) and are not repeated here. The narrative
 > history of an entry is the Git history of this repository.
 
 ## Specification questions (`SQ-*`)
@@ -55,8 +55,8 @@
 | SQ-53 | SGT-12.2 corrupts "index bytes" — SPEC-03 has no index artifact | Decided | 2026-11-29 | DEC-09, BL-03, T-315 |
 | SQ-54 | The kernels `aggregate`, `latest-per-node`, `top-k` have no task and no request surface | Decided | 2026-11-30 | SPEC-02 §12.14, T-321 |
 | SQ-55 | The CLI's textual grammar (value literals, rows, schema-op lines) has no definition | Decided | 2026-11-29 | SPEC-02 §12.16 |
-| SQ-56 | `schema plan` numbers planned steps — a set is two — not file lines | Decided | 2026-11-30 | `docs/CLI.md` |
-| SQ-57 | The grant model over the containment tree — graph, subtree, node — and its edge cases are not written down | Decided | 2026-12-01 | T-318, `docs/ACCESS-CONTROL.md`, DEC-16, SPEC-02 §12.18, SPEC-03 §9.12a |
+| SQ-56 | `schema plan` numbers planned steps — a set is two — not file lines | Decided | 2026-11-30 | `docs/reference/cli.md` |
+| SQ-57 | The grant model over the containment tree — graph, subtree, node — and its edge cases are not written down | Decided | 2026-12-01 | T-318, `engineering/ACCESS-CONTROL.md`, DEC-16, SPEC-02 §12.18, SPEC-03 §9.12a |
 | SQ-58 | No op edits a set's members, and no command deletes a cell — so an attribute that ever joined a set can never be removed | Decided | 2026-11-30 | SPEC-01 §19, DEC-15 |
 | SQ-59 | SGT-13.1 names a code the §7 registry does not have (`NON_MONOTONE_PREDICATE`) | Decided | 2026-11-30 | SPEC-01 §19, DEC-14, SGT-13.1 |
 | SQ-60 | Engine-fired transitions execute no effects — state motion only | Decided | 2026-11-30 | SPEC-01 §19, DEC-11, T-324 |

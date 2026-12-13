@@ -450,7 +450,7 @@ impl EngineState {
     /// Validate a command against the current state and produce the records
     /// it would journal. Read-only: a refused command changes nothing.
     /// The authorization decision for a command (SPEC-01 §19 DEC-16–18;
-    /// SPEC-02 §12.18; `docs/ACCESS-CONTROL.md` §5.3–5.4). A trusted subject
+    /// SPEC-02 §12.18; `engineering/ACCESS-CONTROL.md` §5.3–5.4). A trusted subject
     /// is never checked; a grant-checked one is, before anything is planned.
     /// The allow record rides with the command's records; a deny is the
     /// unit of its own that the kernel journals.

@@ -87,7 +87,7 @@ fn every_run_step_is_shell_the_shell_accepts() {
     assert!(checked >= 3, "the commands were checked: {checked}");
 }
 
-/// docs/VERSIONING.md §9 step 4: the tag job verifies the tag with the
+/// engineering/VERSIONING.md §9 step 4: the tag job verifies the tag with the
 /// release check, built from this commit.
 #[test]
 fn the_tag_job_runs_the_release_check_with_the_tag_name() {
@@ -108,12 +108,12 @@ fn the_tag_job_runs_the_release_check_with_the_tag_name() {
 }
 
 /// T-518: the shipped Docker image and compose stack follow DEC-49 /
-/// docs/INSTALLATION.md §5.5 (FHS layout, non-root `icelatte`, both binaries,
+/// engineering/INSTALLATION.md §5.5 (FHS layout, non-root `icelatte`, both binaries,
 /// healthcheck, valid YAML, valid shell scripts).
 #[test]
 fn the_docker_kit_files_are_valid_and_follow_fhs_layout() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let docker = root.join("tools/test-evidence/kit/docker");
+    let docker = root.join("docker");
 
     let dockerfile = std::fs::read_to_string(docker.join("Dockerfile")).expect("kit Dockerfile");
     for required in [
@@ -154,8 +154,8 @@ fn the_docker_kit_files_are_valid_and_follow_fhs_layout() {
 
     // Every shipped container/verification script parses cleanly under its shell.
     for (shell, rel) in [
-        ("sh", "tools/test-evidence/kit/docker/entrypoint.sh"),
-        ("bash", "tools/test-evidence/kit/examples/quickstart.sh"),
+        ("sh", "docker/entrypoint.sh"),
+        ("bash", "examples/quickstart/quickstart.sh"),
         ("bash", "tools/test-evidence/verify-docker.sh"),
     ] {
         let path = root.join(rel);

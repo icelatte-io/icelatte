@@ -2,7 +2,7 @@
 
 > **Status:** Research report (surveyed 2026-11-28, formalized 2026-12-12). This report is
 > the point of truth for the sharding research; the design plan, the M6 phases and the
-> research tasks derived from it are `docs/SHARDING.md`. Sharding and replication are
+> research tasks derived from it are `engineering/SHARDING.md`. Sharding and replication are
 > excluded from V1 scope (`MANIFEST.md §4`) and are planned for M6.
 >
 > **Provenance and verification.** The survey was produced with the assistance of an AI
@@ -149,7 +149,7 @@ segments and never re-hashes.
 An attribute's cells are stored apart from every other attribute inside one shard already,
 so vertical sharding means placing attribute groups on other shards. Two shapes exist:
 node types that share a KeyType and hold one attribute group each, and the attribute sets
-of a node type. The analysis of `docs/SHARDING.md §3.4` recommends attribute sets as the
+of a node type. The analysis of `engineering/SHARDING.md §3.4` recommends attribute sets as the
 unit.
 
 ### 4.5 Domain sharding
@@ -157,7 +157,7 @@ unit.
 An OLTP graph with scalar attributes and an OLAP graph that holds the same attributes as
 long vectors is a derived graph — a materialized view whose shape is a graph. A Database
 whose graphs live on different shard groups becomes a logical name over several journals;
-`docs/SHARDING.md §3.5` records it as the largest structural change of the plan.
+`engineering/SHARDING.md §3.5` records it as the largest structural change of the plan.
 
 ## 5. Prior art on hierarchical sharding
 
@@ -275,7 +275,7 @@ materializes its state or derives it lazily is a choice per level.
    journal-first state machine, self-describing records, confluent propagation, acyclic
    dependencies and one sequencer per journal.
 3. V1 stays single-shard; the accepted scale targets, the cuts-on-the-composition-axis
-   rule and the six research tasks due before M6 are `docs/SHARDING.md §7`.
+   rule and the six research tasks due before M6 are `engineering/SHARDING.md §7`.
 
 ## 9. Sources
 

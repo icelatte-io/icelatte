@@ -2564,7 +2564,7 @@ impl Kernel {
         }
     }
 
-    /// Open the key-aligned cursor (SPEC-02 §12.12; `docs/MODEL.md` §5): the
+    /// Open the key-aligned cursor (SPEC-02 §12.12; `engineering/MODEL.md` §5): the
     /// cells of several vector attributes that share a node key, per node
     /// aligned on `k`. One reader per (column, graph); merged per node.
     fn shared_cursor_open(

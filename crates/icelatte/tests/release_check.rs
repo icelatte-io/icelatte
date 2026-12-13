@@ -1,5 +1,5 @@
 //! T-319 (the piece that waits on nothing) — the release check of
-//! `docs/VERSIONING.md` §9: the version is derived from the changelog and
+//! `engineering/VERSIONING.md` §9: the version is derived from the changelog and
 //! the previous tag, never chosen. Every rule of §2a as a test, the refusals
 //! named, and one run over a real temporary git repository.
 

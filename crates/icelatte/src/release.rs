@@ -1,4 +1,4 @@
-//! The release check (`docs/VERSIONING.md` §9): the version is DERIVED, never
+//! The release check (`engineering/VERSIONING.md` §9): the version is DERIVED, never
 //! chosen. One command reads `CHANGELOG.md`'s *Unreleased* section and the
 //! previous `v…` tag, computes the next version by the rules of §2a, and
 //! refuses to tag anything else — including a silent change to a golden
@@ -19,7 +19,7 @@ use semver::{BuildMetadata, Prerelease, Version};
 use std::cmp::Ordering;
 use std::fmt;
 
-/// The stages of `docs/VERSIONING.md` §2, in order.
+/// The stages of `engineering/VERSIONING.md` §2, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
     Alpha,
@@ -50,7 +50,7 @@ impl Stage {
 
     /// The stage a version's pre-release label names; `Stable` for none —
     /// from 1.0.0 on. A `0.x` version without a label is off the line: before
-    /// 1.0.0 every cut carries its stage (`docs/VERSIONING.md` §2).
+    /// 1.0.0 every cut carries its stage (`engineering/VERSIONING.md` §2).
     pub fn of(version: &Version) -> Result<Self, ReleaseError> {
         if version.pre.is_empty() {
             if version.major == 0 {
@@ -66,7 +66,7 @@ impl Stage {
             .ok_or_else(|| ReleaseError::Version(format!("`{label}` has no cut number")))?;
         let stage = Stage::parse(name).ok_or_else(|| {
             ReleaseError::Version(format!(
-                "`{label}` is not a stage of docs/VERSIONING.md §2 (alpha | beta | rc)"
+                "`{label}` is not a stage of engineering/VERSIONING.md §2 (alpha | beta | rc)"
             ))
         })?;
         if cut.is_empty() || !cut.chars().all(|c| c.is_ascii_digit()) {
@@ -185,7 +185,7 @@ pub fn version_of_tag(tag: &str) -> Result<Version, ReleaseError> {
     Ok(version)
 }
 
-/// The next version by `docs/VERSIONING.md` §2a.
+/// The next version by `engineering/VERSIONING.md` §2a.
 ///
 /// `previous` is the last tag's version (`None`: the first cut). `stage` is
 /// the stage to cut in; when it is `None` the previous tag's stage is kept
@@ -204,7 +204,7 @@ pub fn next_version(
         let stage = stage.unwrap_or(Stage::Alpha);
         if stage == Stage::Stable {
             return Err(ReleaseError::Refused(
-                "the first cut of the product is not 1.0.0 — the gates of docs/VERSIONING.md §7 are not met".into(),
+                "the first cut of the product is not 1.0.0 — the gates of engineering/VERSIONING.md §7 are not met".into(),
             ));
         }
         return staged(0, 1, 0, stage, 1);
@@ -222,7 +222,7 @@ pub fn next_version(
         // Before 1.0.0 the line stays 0.1.0: only the stage and the cut move.
         if previous.minor != 1 || previous.patch != 0 {
             return Err(ReleaseError::Refused(format!(
-                "before 1.0.0 the line is 0.1.0 (docs/VERSIONING.md §2), not {previous}"
+                "before 1.0.0 the line is 0.1.0 (engineering/VERSIONING.md §2), not {previous}"
             )));
         }
         if stage == Stage::Stable {
@@ -308,7 +308,7 @@ pub fn check(
     let next = next_version(previous, unreleased, stage)?;
     if next.pre.is_empty() && !gates_confirmed {
         return Err(ReleaseError::Refused(
-            "a stable cut needs the four 1.0.0 gates of docs/VERSIONING.md §7 confirmed with `--gates-confirmed`"
+            "a stable cut needs the four 1.0.0 gates of engineering/VERSIONING.md §7 confirmed with `--gates-confirmed`"
                 .into(),
         ));
     }
@@ -316,7 +316,7 @@ pub fn check(
         .map_err(|e| ReleaseError::Version(format!("Cargo.toml says `{cargo_version}`: {e}")))?;
     if cargo != next {
         return Err(ReleaseError::Refused(format!(
-            "Cargo.toml says {cargo}, the changelog and the previous tag ask for {next} — main carries the version being cut (docs/VERSIONING.md §2a)"
+            "Cargo.toml says {cargo}, the changelog and the previous tag ask for {next} — main carries the version being cut (engineering/VERSIONING.md §2a)"
         )));
     }
     if golden_changed && unreleased.breaking == 0 {
@@ -384,7 +384,7 @@ pub fn previous_tag(
 }
 
 /// Did any golden test change between `tag` and `HEAD`? A golden file is a
-/// compatibility contract (`docs/VERSIONING.md` §9 step 3).
+/// compatibility contract (`engineering/VERSIONING.md` §9 step 3).
 pub fn golden_changed_since(dir: &Path, tag: &str) -> Result<bool, ReleaseError> {
     let changed = git(dir, &["diff", "--name-only", &format!("{tag}..HEAD")])?;
     Ok(changed
@@ -408,7 +408,7 @@ pub fn cargo_version(dir: &Path) -> Result<String, ReleaseError> {
 }
 
 /// Every crate inherits the workspace version — the "one number, one place"
-/// rule as a check (`docs/VERSIONING.md` §9 step 1).
+/// rule as a check (`engineering/VERSIONING.md` §9 step 1).
 pub fn every_crate_inherits(dir: &Path) -> Result<(), ReleaseError> {
     let mut offenders = Vec::new();
     for manifest in crate_manifests(dir)? {
@@ -503,7 +503,7 @@ pub struct Options<'a> {
 }
 
 /// The whole check over the repository at `dir`, returning the report to
-/// print. Every step is one of `docs/VERSIONING.md` §9's; a refusal says
+/// print. Every step is one of `engineering/VERSIONING.md` §9's; a refusal says
 /// which and what to do.
 pub fn run(dir: &Path, options: Options<'_>) -> Result<String, ReleaseError> {
     let mut report = String::new();
@@ -598,7 +598,7 @@ pub fn run(dir: &Path, options: Options<'_>) -> Result<String, ReleaseError> {
             report.push_str(&format!("push it with: git push origin {tag}\n"));
         }
         report.push_str(&format!(
-            "then (docs/VERSIONING.md §6): open the GitHub Release with the same notes; rename *Unreleased* to [{0}] in CHANGELOG.md, bump Cargo.toml to the next version and start a new *Unreleased* section\n",
+            "then (engineering/VERSIONING.md §6): open the GitHub Release with the same notes; rename *Unreleased* to [{0}] in CHANGELOG.md, bump Cargo.toml to the next version and start a new *Unreleased* section\n",
             plan.next
         ));
     } else {

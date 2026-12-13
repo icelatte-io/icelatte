@@ -3,7 +3,7 @@
 All notable changes to IcelatteDB are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning 2.0.0](https://semver.org/) with the stages defined in
-[`docs/VERSIONING.md`](docs/VERSIONING.md). Each line cites its task (`TASKS.md`)
+[`engineering/VERSIONING.md`](engineering/VERSIONING.md). Each line cites its task (`TASKS.md`)
 and, where a contract decision is involved, its DEC.
 
 ## [Unreleased]
@@ -39,8 +39,8 @@ and, where a contract decision is involved, its DEC.
   `004-2026-12-11-release-full-3eaf1a2` (929/929 tests, 879 pairs, 0 unpaired).
 
 - **Server Docker image and client/server Compose stack (T-518; ARCHITECTURE
-  §2; DEC-49; `docs/INSTALLATION.md` §5.5).** Replaced the embedded-only
-  `icelatte-cli` image in `tools/test-evidence/kit/docker/` with a full
+  §2; DEC-49; `engineering/INSTALLATION.md` §5.5).** Replaced the embedded-only
+  `icelatte-cli` image in `docker/` with a full
   `icelatte` server + CLI image (`debian:trixie-slim`, non-root service user
   `icelatte`, FHS layout `/etc/icelatte`, `/var/lib/icelatte`,
   `/run/icelatte`, socket+pid `HEALTHCHECK`). The entrypoint initializes empty
@@ -223,7 +223,7 @@ and, where a contract decision is involved, its DEC.
   cell holds, a state a live node occupies cannot be removed (`R13_IN_USE`).
 - **Deprecation stops new use** and touches nothing existing — for enum values,
   node types, states and attributes (SPEC-01 §16; reading recorded in
-  `docs/MODEL.md` §6).
+  `engineering/MODEL.md` §6).
 - **DEC-07 / DEC-08 ops**: `attr deprecate`, `attr remove`, `node-type alter
   --add-set/--remove-set` (SPEC-01 §19); a set can be attached to a live type
   and its existing nodes take writes to the new attributes at once. Op-log tags
@@ -282,7 +282,7 @@ and, where a contract decision is involved, its DEC.
   `aggregate {sum | avg | min | max | count | first | latest}` — and folds each node's
   cells instead of listing them, one node at a time whatever the vector's size.
   `icelatte-cli cursor --attr a --kernel latest | top:<k>:<greatest|least> | agg:<fn>`.
-- **`icelatte release`** — the release check of `docs/VERSIONING.md` §9. The next
+- **`icelatte release`** — the release check of `engineering/VERSIONING.md` §9. The next
   version is derived from the changelog and the previous tag and anything else is
   refused: a `Cargo.toml` not at the derived version, a golden test changed with no
   `BREAKING` line, a stage going backwards, a stable cut without the 1.0.0 gates
@@ -290,9 +290,9 @@ and, where a contract decision is involved, its DEC.
   CI form (job `release-tag`, on every `v…` tag).
 - **T-323 scheduled**: the access-control research (grants on a graph, a subtree,
   a node), between T-317 and T-318.
-- **Versioning**: `docs/VERSIONING.md`, this changelog, README badges;
+- **Versioning**: `engineering/VERSIONING.md`, this changelog, README badges;
   `icelatte-cli --version`; `status` reports the binary version;
-  `docs/VERSIONING.md` §2a says what X, Y and Z mean and when each moves.
+  `engineering/VERSIONING.md` §2a says what X, Y and Z mean and when each moves.
 
 - **T-319, the listener's first slice (SPEC-02 §1–§6, §9; §12.19–12.21).**
   `icelatte::serve` listens on a UDS socket and, when asked, TCP, and hands
@@ -467,7 +467,7 @@ and, where a contract decision is involved, its DEC.
   present, and importable; the restore is opened under SPEC-03 §8 and
   verified. The retention half stays with T-503 (BACKLOG ED-16).
 - **T-509: test evidence reports** (2026-12-08; AGENTS rules
-  2, 3, 15; `docs/TEST-EVIDENCE.md`). `icelatte_tests::evidence` records
+  2, 3, 15; `engineering/TEST-EVIDENCE.md`). `icelatte_tests::evidence` records
   every launch of a product binary as a pair — the test's record and the
   application's own log — when `ICELATTE_EVIDENCE_DIR` is set, and is a
   plain passthrough otherwise; every test that launches `icelatte-cli`,
@@ -497,7 +497,7 @@ and, where a contract decision is involved, its DEC.
   `10 (the first cell of a vector of 4, k 0…3)` — a vector with no cell at
   `k = 0`, invisible before, is listed with its count. **`icelatte::logging::flush`**
   writes the log out before a process ends (below). **Said plainly**, in
-  `--help`, `docs/CLI.md` and the audit kit's guide: the embedded mode trusts
+  `--help`, `docs/reference/cli.md` and the audit kit's guide: the embedded mode trusts
   the operating-system user (`--subject` names an author and authenticates
   nobody; `user` and `grant` act on network sessions), and time travel reads
   back to the last checkpoint only. Tests: `icelatte-cli` audit_findings
@@ -610,7 +610,7 @@ and, where a contract decision is involved, its DEC.
   row is unchanged. **BREAKING for a reader that took every `kind: "scalar"`
   row of a snapshot as a scalar.**
 - **T-521: `--guard …,predicate=<key>`** (the plan's R4): `--help` and
-  `docs/CLI.md` say the predicate is the key of a rule declared in a schema
+  `docs/reference/cli.md` say the predicate is the key of a rule declared in a schema
   file; a predicate call written on the flag is refused as usage, naming the
   call and `rule create`. The grammar is unchanged.
 - **T-521: a host config error names the place of its key** (WPT-10.5): a
@@ -904,7 +904,7 @@ and, where a contract decision is involved, its DEC.
   pooler now needs one address (`upstream.resume_local_address` is optional).
   A rule with one method behaves exactly as before.
 - **The pooler — `icelatte-pooler`, the sidecar** (SPEC-02 §12.28, §12.38,
-  §12.39 — DEC-38, DEC-39; BL-04, moved from v1.x; `docs/POOLER.md`): v1's
+  §12.39 — DEC-38, DEC-39; BL-04, moved from v1.x; `docs/guides/pooler.md`): v1's
   churn absorber. Each client gets one upstream connection of its own
   subject; nothing is pooled across subjects and no client credential lives
   in it. It terminates its clients' TLS, forwards the handshake and the AUTH
@@ -962,7 +962,7 @@ and, where a contract decision is involved, its DEC.
   no sweep. A session's cursors go with it, and idle ones are swept.
 - **An edge's kind was named one off in a snapshot**: the engine's kind bytes
   are 1-based and the name was read as the byte's index. Found by the live
-  test before anything shipped (`docs/MODEL.md` §11).
+  test before anything shipped (`engineering/MODEL.md` §11).
 
 ## [0.1.0-alpha.1] — 2026-11-30
 
@@ -988,7 +988,7 @@ drives every command class on a real database. No network listener yet (T-319).
 - **`icelatte-cli`**: every SPEC-02 §7 write, every §8 read, the §9 watch,
   `schema plan|apply|bundle install|bundle list|dump`, a script mode with `txn`,
   the ops `checkpoint|reindex|status|verify` (T-316; SPEC-02 §12.16, DEC).
-  Reference: [`docs/CLI.md`](docs/CLI.md).
+  Reference: [`docs/reference/cli.md`](docs/reference/cli.md).
 - **Subjects**: `user create|passwd|drop|list`; the secrets file (TOML, mode
   0600, the PostgreSQL / libpq verifier string); three `security.*` audit events
   (SPEC-02 §12.15, DEC).

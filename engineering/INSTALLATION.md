@@ -318,7 +318,7 @@ With them: a service user `icelatte` that owns the data and nothing else; 0700 a
 - **T-517** is reworked to the three forms (the acceptance — an empty directory, the
   binaries only, `init` → `serve` → a client answered — stays); **T-513/T-514/T-516**
   take D8; **T-518** (the image) and the kit (T-523) take §5.5; a **packaging task**
-  (deb/rpm, the unit, sysusers, tmpfiles) is proposed. `docs/CLI.md`, `docs/MODEL.md`.
+  (deb/rpm, the unit, sysusers, tmpfiles) is proposed. `docs/reference/cli.md`, `engineering/MODEL.md`.
 - **A Host made by today's `init`** is a portable-layout Host (`--dir`): nothing to
   migrate in an alpha.
 

@@ -768,10 +768,12 @@ fn f4_the_help_says_the_embedded_mode_trusts_the_operating_system_user() {
 /// F4: the two guides a client reads say it too.
 #[test]
 fn f4_the_reference_and_the_guide_state_the_trust() {
-    let reference = std::fs::read_to_string(repo_root().join("docs").join("CLI.md")).expect("docs");
+    let reference =
+        std::fs::read_to_string(repo_root().join("docs").join("reference").join("cli.md"))
+            .expect("docs");
     assert!(
         reference.contains("trusts the operating-system user"),
-        "docs/CLI.md"
+        "docs/reference/cli.md"
     );
     let guide = std::fs::read_to_string(
         repo_root()
@@ -853,10 +855,12 @@ fn f6_time_travel_reaches_back_to_the_last_checkpoint_only() {
 /// F6: the bound is where a client reads.
 #[test]
 fn f6_the_reference_and_the_guide_state_the_bound() {
-    let reference = std::fs::read_to_string(repo_root().join("docs").join("CLI.md")).expect("docs");
+    let reference =
+        std::fs::read_to_string(repo_root().join("docs").join("reference").join("cli.md"))
+            .expect("docs");
     assert!(
         reference.contains("oldest readable epoch") && reference.contains("last checkpoint"),
-        "docs/CLI.md"
+        "docs/reference/cli.md"
     );
     let guide = std::fs::read_to_string(
         repo_root()

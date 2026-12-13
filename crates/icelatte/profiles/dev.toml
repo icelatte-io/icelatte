@@ -1,7 +1,7 @@
 # Profile `dev` — single laptop, fast inner loop. v2 (PROFILE_VERSION in code).
 #
 # A profile is the SYSTEM layout's configuration (SPEC-02 §12.49, DEC-49;
-# docs/INSTALLATION.md): it names the FHS's places absolutely —
+# engineering/INSTALLATION.md): it names the FHS's places absolutely —
 # /var/lib/icelatte for the data, /etc/icelatte for the policy table and
 # the identity map, /run/icelatte for the socket. `icelatte init` writes
 # a configuration file for the layout it made; a profile read directly

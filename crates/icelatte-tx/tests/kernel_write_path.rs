@@ -1128,7 +1128,7 @@ fn structure_refusals_follow_the_hint_law() {
     );
 }
 
-/// ONE key axis per node (SPEC-01 §6, §18.1; docs/MODEL.md §3): every vector
+/// ONE key axis per node (SPEC-01 §6, §18.1; engineering/MODEL.md §3): every vector
 /// of a node is a column of the same table keyed by `k`, whichever table set
 /// it belongs to. A row appended to a second table set therefore continues
 /// the node's axis — it does not start a second counter.

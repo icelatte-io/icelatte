@@ -1,6 +1,6 @@
 //! T-517 — what a Host needs to start, in the layout it is installed in
 //! (TASKS.md; SPEC-02 §12.46, §12.49 — DEC-46, DEC-49;
-//! `docs/INSTALLATION.md`). With the binaries only, no file written by hand:
+//! `engineering/INSTALLATION.md`). With the binaries only, no file written by hand:
 //!
 //! - the portable layout (`init --dir <dir>`): configuration beside the
 //!   data, the socket in the user's runtime directory;

@@ -1,6 +1,6 @@
 # An example host configuration: the `dev` profile as the SYSTEM layout
 # writes it (FHS: /etc/icelatte, /var/lib/icelatte, /run/icelatte —
-# docs/INSTALLATION.md), with its log written as JSON to a file — the form
+# engineering/INSTALLATION.md), with its log written as JSON to a file — the form
 # the audit export reads (`audit export --log <file>`).
 #
 # Use as-is, or as a starting point for a custom configuration:

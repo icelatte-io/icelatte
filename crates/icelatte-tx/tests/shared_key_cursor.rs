@@ -1,5 +1,5 @@
 //! T-315 acceptance, part 2 — the `shared_key` cursor (SPEC-02 §12.12;
-//! `docs/MODEL.md` §5; `docs/SHARDING.md` §8): the key-aligned cursor over
+//! `engineering/MODEL.md` §5; `engineering/SHARDING.md` §8): the key-aligned cursor over
 //! the vectors that share a node key — one reader per attribute, merged per
 //! node on `k`.
 //!

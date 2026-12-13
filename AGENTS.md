@@ -7,19 +7,25 @@ scalar and vector attributes and deterministic derived state. Internal codename:
 
 ## Governing Contract (Frozen; Amend Only via Formal Decision Entries)
 
-1. `MANIFEST.md` — v0.3 constitution: 16 pillars, non-goals, decision log.
-2. `ARCHITECTURE.md` — components, crate layout, data flows, concurrency, security.
-3. `docs/specs/SPEC-01-schema-graph.md` — FROZEN v1.0.
-4. `docs/specs/SPEC-02-wire-protocol.md` — FROZEN v1.0.
-5. `docs/specs/SPEC-03-storage-format.md` — FROZEN v1.0.
-6. `docs/specs/SPEC-04-mcp-surface.md` — FROZEN v1.0.
-7. `docs/MODEL.md` — unified non-normative reading of the contract, every statement
+1. `engineering/MANIFEST.md` — v0.3 constitution: 16 pillars, non-goals, decision log.
+2. `engineering/ARCHITECTURE.md` — components, crate layout, data flows, concurrency, security.
+3. `engineering/specs/SPEC-01-schema-graph.md` — FROZEN v1.0.
+4. `engineering/specs/SPEC-02-wire-protocol.md` — FROZEN v1.0.
+5. `engineering/specs/SPEC-03-storage-format.md` — FROZEN v1.0.
+6. `engineering/specs/SPEC-04-mcp-surface.md` — FROZEN v1.0.
+7. `engineering/MODEL.md` — unified non-normative reading of the contract, every statement
    labelled **[S]** stated / **[D]** derived / **[O]** open. Required reading before
    starting any task. When a concept is misread or corrected, update BOTH the code and
-   `docs/MODEL.md` §11.
+   `engineering/MODEL.md` §11.
 
 Post-freeze specification changes REQUIRE a formal Decision Entry (`DEC-NN` in the owning
 spec or `MANIFEST.md §10`) approved through project governance. **No silent spec drift.**
+
+**Repository layout.** `docs/` holds the published product documentation — the single
+source of truth per product version, written for customers. `engineering/` holds the
+contract, the design documents, the research reports and the ledgers — `TASKS.md`,
+`BACKLOG.md` and `STATE.md` under `engineering/ledgers/` — and is never published.
+`DEVELOPMENT.md` at the root is the index of the engineering documentation.
 
 ## Roles
 
@@ -44,7 +50,7 @@ spec or `MANIFEST.md §10`) approved through project governance. **No silent spe
    workspace checks green → reviewer sign-off → `TASKS.md` updated → no unplanned features.
 4. **Scope guard.** Deferred ideas go to `BACKLOG.md` (`BL-NN`) with rationale. V1 scope
    is bounded to `M1–M4` (`M4.1–M4.3`) plus `M5` hardening and full acceptance sign-off.
-5. **Pillars are invariant.** `MANIFEST.md` P1–P16 apply to every change: no hardcoded
+5. **Pillars are invariant.** `engineering/MANIFEST.md` P1–P16 apply to every change: no hardcoded
    tunables (`SPEC-02 §10`), no state-write APIs (P2), no inline schema definitions (P3),
    journal is the sole authority (P7), timer wheel is the sole clock (P8), compactness (P11).
 6. **Determinism is mandatory.** Any change that can affect replay output MUST pass the
@@ -62,14 +68,15 @@ spec or `MANIFEST.md §10`) approved through project governance. **No silent spe
    part of Definition of Done. Task checkpoints may use `t<NNN>-<slug>`. Tags define
    auditable review ranges (`git diff <prev-tag>..<tag>`) and are never retro-batched.
 10. **Contract review before every task.** Before starting any task, re-read
-    `docs/MODEL.md` (relevant sections), `MANIFEST.md §8`, `ARCHITECTURE.md §13`, and
+    `engineering/MODEL.md` (relevant sections), `engineering/MANIFEST.md` §8,
+`engineering/ARCHITECTURE.md` §13, and
     every specification section cited by the task. Verify dependency order, binding test
     level (unit vs. integration), exit criteria, and consistency of `TASKS.md`,
     `BACKLOG.md`, and `STATE.md`. Record discrepancies explicitly rather than absorbing
     them silently.
 11. **A name is not a definition.** Understand the architecture; never infer semantics
     from an identifier name. Any concept not specified or marked **[O]** in
-    `docs/MODEL.md` is an open specification question (`BACKLOG.md` `SQ-NN`) to resolve
+    `engineering/MODEL.md` is an open specification question (`BACKLOG.md` `SQ-NN`) to resolve
     before implementation, never an arbitrary guess.
 12. **Schema updates never delete data.** A schema transaction may add, deprecate,
     tighten, restructure, and remove definitions; it never deletes cells, nodes, or edges.
@@ -78,7 +85,7 @@ spec or `MANIFEST.md §10`) approved through project governance. **No silent spe
     its live-data guard.
 13. **Version discipline.** One product version lives in workspace `Cargo.toml`. Every
     user-visible change adds a Keep-a-Changelog entry under *Unreleased* in
-    `CHANGELOG.md`. `main` is always releasable. Version cuts follow `docs/VERSIONING.md`
+    `CHANGELOG.md`. `main` is always releasable. Version cuts follow `engineering/VERSIONING.md`
     as annotated, pushed `v…` tags.
 14. **Delegated implementation decisions and milestone boundaries.** Minor implementation
     options that do not alter a pillar, frozen spec body, crate layout, or milestone scope
@@ -109,9 +116,9 @@ spec or `MANIFEST.md §10`) approved through project governance. **No silent spe
     raw notes, unreviewed drafts, non-English text, binary documents — lives ONLY in the
     gitignored `.local-research/` directory and is never committed, quoted, or copied into
     a tracked file. A tracked research report (`research/<topic>-survey.md`, indexed in
-    `research/README.md`) is written from that material in formal English on explicit
+    `engineering/research/README.md`) is written from that material in formal English on explicit
     request, cites public sources, states its conclusions and their consequences for
-    IcelatteDB, and is the single source of truth for its topic. `research/` holds formal
+    IcelatteDB, and is the single source of truth for its topic. `engineering/research/` holds formal
     reports and nothing else.
 
 ## Rust Rules

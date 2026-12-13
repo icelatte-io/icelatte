@@ -18,7 +18,7 @@
 //!   otherwise (SPEC-01 §12; [`crate::index`]). Both give the same nodes.
 //! - The `shared_key` cursor (SPEC-02 §12.12) is not a node-set selector: it
 //!   is the key-aligned cursor over the vectors that share a node key
-//!   (`docs/MODEL.md` §5) — one reader per attribute, merged per node on `k`.
+//!   (`engineering/MODEL.md` §5) — one reader per attribute, merged per node on `k`.
 //!
 //! Codes: the closed registry (SPEC-02 §7) has no cursor codes. An expired
 //! or unknown cursor is `NOT_FOUND` with a telling hint, a malformed cursor
@@ -42,7 +42,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map};
 /// Which nodes a cursor covers. Every selector picks a NODE SET. The
 /// `shared_key` cursor of SPEC-02 §8 is not here: it is not a node-set
 /// selector but the key-aligned cursor over vectors that share a node's key
-/// (`docs/MODEL.md` §5, BACKLOG SQ-13) — see [`Read::SharedCursorOpen`].
+/// (`engineering/MODEL.md` §5, BACKLOG SQ-13) — see [`Read::SharedCursorOpen`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum Selector {
     All,
@@ -183,7 +183,7 @@ pub enum Read {
     },
     /// `CURSOR_OPEN {index: shared_key, params}` — the key-aligned cursor
     /// over the vectors that share a node key (SPEC-02 §12.12;
-    /// `docs/MODEL.md` §5). `key_type` selects every live node whose type
+    /// `engineering/MODEL.md` §5). `key_type` selects every live node whose type
     /// declares it; `scope` narrows; `attrs` is the attribute list (`None` =
     /// every vector attribute effective for the selected nodes' types).
     SharedCursorOpen {
@@ -509,7 +509,7 @@ pub struct AlignedCell {
 
 /// One aligned row: the cells of several of a node's vectors AT THE SAME
 /// `k`, in the schema's column order. `None` where a vector has no cell
-/// there (`docs/MODEL.md` §3, "aligned cells") — never a default, never a
+/// there (`engineering/MODEL.md` §3, "aligned cells") — never a default, never a
 /// NULL that was stored.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AlignedRow {

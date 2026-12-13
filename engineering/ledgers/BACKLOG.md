@@ -1,7 +1,7 @@
 # BACKLOG — Active Open Decisions, Defects, and Post-V1 Proposals
 
 > **Scope:** Active unresolved items only. Resolved historical items from `M0–M4.1` are
-> indexed in [`docs/archive/DECISION-AND-DEFECT-REGISTER.md`](docs/archive/DECISION-AND-DEFECT-REGISTER.md).
+> indexed in [`engineering/archive/DECISION-AND-DEFECT-REGISTER.md`](../archive/DECISION-AND-DEFECT-REGISTER.md).
 > Anything parked under `BL-NN` MUST NOT enter V1 scope without a formal Decision Entry
 > (`DEC-NN` in the owning specification and `MANIFEST.md §10`).
 
@@ -10,7 +10,7 @@
 ## 1. Parked Post-V1 Architecture Items (`BL-NN`)
 
 ### BL-01 — Replication Seam (Post-V1 / M6)
-- **Date:** 2026-11-27 | **Target:** M6 (`docs/SHARDING.md`)
+- **Date:** 2026-11-27 | **Target:** M6 (`engineering/SHARDING.md`)
 - **Summary:** V1 excludes distributed multi-master replication (`MANIFEST.md §4`), while
   preserving the replication seam by construction: replicas act as deterministic journal
   followers (LSN = replication offset; failover = promote latest durable LSN), watches
@@ -18,7 +18,7 @@
   process-local state from entering kernel crates.
 
 ### BL-02 — Sharding and Replication (M6, Planned)
-- **Date:** 2026-11-28 | **Target:** M6 (`T-601`–`T-606`, `docs/SHARDING.md`)
+- **Date:** 2026-11-28 | **Target:** M6 (`T-601`–`T-606`, `engineering/SHARDING.md`)
 - **Summary:** Shards are cuts in the composition forest; long vectors split into sibling
   nodes of the same type (never a second key axis); horizontal sharding = sibling segments,
   vertical = co-keyed attribute groups, domain = graph-to-shard placement; derived OLAP
@@ -62,9 +62,9 @@
 | **SQ-86** | `M4.2` (`T-425`) | **Derived guard/mirror transitions in `HISTORY` and `advance-time` reporting (`ED-103`).** Options: (a) derive on demand during `HISTORY` via replay/derivation trace, or (b) maintain an in-memory rebuildable derived-history projection per node; also report guard firings beside deadline firings on `advance-time` | **OPEN** — awaits formal DEC approval before `T-425` |
 | **SQ-43** | `M5` (`T-500`) | **Scale and performance targets refined.** Measure finished `M3`/`M4` implementation (including per-database multi-writer wire evaluation) to establish binding `M5` hardening gates | **SCHEDULED** — `M5` entry task `T-500` |
 | **SQ-84** | `M5` (`T-503`) | **Journal cost of authorization denials (deferred from `SQ-83` / `DEC-55`).** Every denial currently writes and syncs a single-record `AUTHZ` journal unit (`SPEC-03 §9.12a`). Evaluate moving denials to a durable non-lossy security audit stream after `ED-82` is resolved | **OPEN** — deferred to `M5` with measurements |
-| **SQ-44, SQ-45** | `M6` (`T-602`) | **Segment chains: ordering and append routing** (`docs/SHARDING.md §7.2` R-1, R-2) | **RESEARCH (M6)** |
-| **SQ-46, SQ-48, SQ-52** | `M6` (`T-605`, `T-606`) | **Cross-shard effects, vertical co-keyed reads, derived OLAP graphs** (`docs/SHARDING.md §7.2` R-3, R-4; cuts on composition axis only) | **RESEARCH (M6)** |
-| **SQ-47, SQ-49, SQ-50, SQ-51** | `M6` (`T-601`, `T-603`) | **LSN scope, replication protocol, placement metadata, shard-scoped ID allocation** (`docs/SHARDING.md §7.2` R-5, R-6) | **RESEARCH (M6)** |
+| **SQ-44, SQ-45** | `M6` (`T-602`) | **Segment chains: ordering and append routing** (`engineering/SHARDING.md §7.2` R-1, R-2) | **RESEARCH (M6)** |
+| **SQ-46, SQ-48, SQ-52** | `M6` (`T-605`, `T-606`) | **Cross-shard effects, vertical co-keyed reads, derived OLAP graphs** (`engineering/SHARDING.md §7.2` R-3, R-4; cuts on composition axis only) | **RESEARCH (M6)** |
+| **SQ-47, SQ-49, SQ-50, SQ-51** | `M6` (`T-601`, `T-603`) | **LSN scope, replication protocol, placement metadata, shard-scoped ID allocation** (`engineering/SHARDING.md §7.2` R-5, R-6) | **RESEARCH (M6)** |
 
 ---
 
@@ -75,7 +75,7 @@
 | **ED-98** | `M4.2` (`T-421`) | **Running server does not reload `secrets.toml` (+ `identity.toml`).** `host_serve.rs` loads verifiers once at startup; subject additions/password changes require restart until hot reload is wired on mtime/inode change and admin `ReloadPolicyTable` | **OPEN** — scheduled in `M4.2` `T-421` |
 | **ED-99** | `M4.2` (`T-422`) | **Missing `secrets.toml` silently loads as empty (`SecretsFile::load` on `NotFound`).** Keeping `DEC-49 D4`'s relative-path rule intact, `serve` and `user list\|passwd\|drop` must fail loudly when the configured verifier file is absent instead of returning an empty subject set or creating a split-brain file | **OPEN** — scheduled in `M4.2` `T-422` |
 | **ED-100** | `M4.2` (`T-422`) | **`AUTH_FAILED: ` emits an empty hint.** Preserving `WPT-4.5` (no user-existence oracle), emit one uniform constant hint (`"authentication failed"`) on every `AUTH_FAILED` refusal | **OPEN** — scheduled in `M4.2` `T-422` |
-| **ED-101** | `M4.2` (`T-423`) | **Documentation conflated `--lag` with `--deadline --on-deadline` and engine-only actor refusal hint is empty.** Preserve `SPEC-01 §9` semantics (`lag_ms` = cooling-off gate; `deadline_ms + on_deadline` = auto-fire), fix `docs/CLI.md` and `kit/README.md` examples, improve refusal hint, and add CLI deadline + lag e2e test | **OPEN** — scheduled in `M4.2` `T-423` |
+| **ED-101** | `M4.2` (`T-423`) | **Documentation conflated `--lag` with `--deadline --on-deadline` and engine-only actor refusal hint is empty.** Preserve `SPEC-01 §9` semantics (`lag_ms` = cooling-off gate; `deadline_ms + on_deadline` = auto-fire), fix `docs/reference/cli.md` and `kit/README.md` examples, improve refusal hint, and add CLI deadline + lag e2e test | **OPEN** — scheduled in `M4.2` `T-423` |
 | **ED-102** | `M4.2` (`T-424`) | **Idle journal-clock churn.** `host_serve.rs` `clock_loop` commits `ADVANCE_TIME` every `timer_wheel_tick_ms` (`10 ms` dev = 300 LSNs/s; `1 ms` server = 3,000 LSNs/s) even with zero armed timers and zero writes, inflating backups and cold-start replay | **OPEN** — scheduled in `M4.2` `T-424` (gated on `SQ-85`) |
 | **ED-103** | `M4.2` (`T-425`) | **Guard-fired and mirror-copied transitions leave no `HISTORY` row and are omitted from `advance-time` `fired` count.** `history_events` scans raw journal records only, leaving derived epoch jumps unexplained in `HISTORY` | **OPEN** — scheduled in `M4.2` `T-425` (gated on `SQ-86`) |
 | **ED-16** | `M5` (`T-503`) | **Journal horizon cannot advance past LSN 1.** Required for retiring sealed journal segments under `audit_retain` (`SFT-6.3` retention half) | **OPEN** — scheduled in `M5` `T-503` |

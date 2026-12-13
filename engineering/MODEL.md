@@ -110,7 +110,7 @@ T-202 had derived it from the key's trailing digits — fixed).
 - Attribute data lives in immutable **columnar parts, one per `(graph, attribute)`**,
   cells sorted by `(node_id, k)`, with CSR node-run offsets (SPEC-03 §4, D-10.1). The
   key order `(node_id, k)` is itself the key: dense keys make offsets arithmetic, not
-  searches (`research/column-store-comparison.md` §2.2).
+  searches (`engineering/research/column-store-comparison.md` §2.2).
 - So each attribute's cells are stored separately from every other attribute's. Cells of
   different vectors that share a `k` are not stored together: they are assembled by
   ALIGNING the attributes on the key `(node_id, k)`.
@@ -374,7 +374,7 @@ checkpoint makes a stream seek again.
   creates, deletes, links, unlinks; `write_attribute` writes cells; `invoke_action`
   acts; `administer` — at the `Database` target only — changes the schema and grants
   (DEC-17). An attribute's `write_scope` is a second scope on the same node.
-- **The boundaries** (`docs/ACCESS-CONTROL.md` §5.4, DEC-18): an edge is written at
+- **The boundaries** (`engineering/ACCESS-CONTROL.md` §5.4, DEC-18): an edge is written at
   both ends; derived effects and spawns are the engine's — authorized where they were
   defined, never re-checked per firing; a cascade may take edges touching the outside,
   never an outside node's own data; a revoke applies to the next sequenced command.
@@ -524,7 +524,7 @@ checkpoint makes a stream seek again.
 ## 8a. The wire session — the listener (T-319) [S]
 
 - **[S] The layout** (SPEC-02 §12.49 — DEC-49, D1–D8;
-  `docs/INSTALLATION.md`): a Host has three roots — **configuration** (`config.toml`,
+  `engineering/INSTALLATION.md`): a Host has three roots — **configuration** (`config.toml`,
   the policy table, the identity map), **data** (the registry, the databases, the
   secrets file, the TLS files) and **runtime** (the socket, the pid file). System:
   `/etc/icelatte`, `/var/lib/icelatte`, `/run/icelatte`; a user's: the XDG
@@ -984,7 +984,7 @@ with zstd on (SPEC-03 §9.14); who creates subjects and the secrets-file form (S
 §12.15); the CLI's verbs, script mode and output forms — its textual grammar is
 code-owned, golden-tested (SPEC-02 §12.16; BACKLOG SQ-55).
 
-## 10a. Sharding vocabulary (M6, planned — `docs/SHARDING.md`)
+## 10a. Sharding vocabulary (M6, planned — `engineering/SHARDING.md`)
 
 Not in v1; words only, so they are not guessed later. **Shard** = a cut in the
 composition forest (a whole graph is the cut above its root). **Shard group** = one
@@ -1070,7 +1070,7 @@ Concepts implemented or described from their NAME instead of from the contract:
 | T-401 tests | "no refused connection authenticated" asserted on a count over the process-wide log | tests in one binary share one process and one log; the count moved under other tests, and the admin's own certificate is an authentication too | dropped for the structural fact: each refused connection ended before AUTH (closed after the ERROR frame) |
 | T-401 spec | §7's closed code list lacked `NO_OPEN_TXN 0x031A` | §12.19 and §12.23 added it to the registry; the list never followed | the list names it, and `WRONG_PLANE 0x031B` (DEC-41) |
 | T-401 admin | the admin rule's `administer` taken for the right to plan a schema txn — the kernel answered `may not administer` | §4/§12.18: the rule's bound is a ceiling; an in-Database check is R11 against the catalog's grants, on every path | stated in DEC-41 and §8a: the grant is made out of band; the test makes it as an operator would |
-| T-407 row | "audit export seed" read from its title as one thing | DEC-28 makes it two: the backup ("segment export → reimport verify", SFT-6.3 in its reading) and the audit export (the `security` channel as JSON Lines); `docs/MODEL.md` carried neither | DEC-42; both readings in §8a — resolved during pre-implementation contract review |
+| T-407 row | "audit export seed" read from its title as one thing | DEC-28 makes it two: the backup ("segment export → reimport verify", SFT-6.3 in its reading) and the audit export (the `security` channel as JSON Lines); `engineering/MODEL.md` carried neither | DEC-42; both readings in §8a — resolved during pre-implementation contract review |
 | T-407 row | SFT-6.3 taken as closed since T-109 | the binding row's level is integration and its target is "checkpoint with audit_retain": a storage function's unit test is not that, and the kernel never calls the function | T-407 closes the export's half at integration level; the retention half is ED-16's, T-503's (DEC-42 (5)) |
 | T-407 kernel | the export's destination was checked inside the copy — after the checkpoint | a refused export had spent a checkpoint: the generation moved for nothing | `backup::check_destination` before `run_checkpoint`; `the_export_is_the_one_writer_s_…` — found by the test |
 | T-407 tests | serde_json's own wording for "not JSON" pinned as an exact string | it is the library's, and it moves with the input ("expected value" for `hello`, "trailing characters" for a timestamped text line) | the file, the line and the law are pinned; the library's wording by its ends |

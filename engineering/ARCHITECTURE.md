@@ -115,7 +115,7 @@ icelatte/                    (github.com/icelatte-io/icelatte)
 │   │                         health, audit export.                 depends: tx, storage
 │   ├── icelatte-pooler/       the sidecar: v1's churn absorber (SPEC-02 §12.28, §12.38 —
 │   │                         one upstream connection a client, resumed by the host-issued
-│   │                         credential; `docs/POOLER.md`).       depends: wire
+│   │                         credential; `docs/guides/pooler.md`).       depends: wire
 │   ├── icelatte-client/      the CLIENT of the wire: connect, handshake, STARTTLS,
 │   │                         authentication, credit, typed requests and replies, the
 │   │                         connection string.  (2026-12-08; opened by T-513 with the connection
@@ -200,7 +200,7 @@ while a connected session holds the database. A database the *embedded tool* reg
 under a serving Host is not served until a restart — the registry reload trigger is
 BACKLOG ED-52's remainder.
 
-**The Host's three roots (SPEC-02 §12.49, DEC-49; `docs/INSTALLATION.md`).** A Host is
+**The Host's three roots (SPEC-02 §12.49, DEC-49; `engineering/INSTALLATION.md`).** A Host is
 not one directory: its **configuration** (`config.toml` — a profile as a file, naming its
 data directory, `policies.toml`, `identity.toml`), its **data** (the registry above,
 every `<key>/`, `secrets.toml` — the SCRAM verifiers, mode 0600 — and, for TCP, the
@@ -373,7 +373,7 @@ journal facts; re-derivable at replay; wall-clock never enters predicates.
 - Phase v1: SCRAM-SHA-256 · client-cert (CN→subject map) · UDS peer-cred map · TLS
   require/verify-ca/verify-full · admin listener with dedicated subjects + mTLS.
   Phases v1.x (OIDC/LDAP gateway federation, short-lived pooler tokens) and v2 (SPIFFE,
-  IAM) per `research/identity-auth-survey.md`.
+  IAM) per `engineering/research/identity-auth-survey.md`.
 - Authn failures → security log; in-DB allow/deny → journal. TLS terminates at the DB
   process; handshake tolerates PROXY v2.
 - **TLS at origin (T-402, SPEC-02 §12.25, §12.31):** rustls over the `ring` provider —
@@ -390,7 +390,7 @@ journal facts; re-derivable at replay; wall-clock never enters predicates.
 
 ## 10. Deployment topologies
 
-**The lifecycle (SPEC-02 §12.49, DEC-49; `docs/INSTALLATION.md`).** *Install* puts the
+**The lifecycle (SPEC-02 §12.49, DEC-49; `engineering/INSTALLATION.md`).** *Install* puts the
 commands where a shell finds them (`/usr/bin/` for a system package, `~/.local/bin/` for
 a user) and the architecture-independent resources under `/usr/share/icelatte/`
 (the profiles as files, the examples, the documentation; pristine defaults under
@@ -488,9 +488,9 @@ rotated files, size-based rotation, and OpenTelemetry export are post-v1 (ED-31)
 | M4.2 | second-audit operational polish (`T-421`–`T-426`): hot `secrets.toml` reload, missing-secrets guard, `--lag`/`--deadline` docs + tests, uniform `AUTH_FAILED` hint, demand-driven journal clock, derived guard/mirror `HISTORY`, shell evidence transcripts | every operational finding S1–S7 from the second audit closed with regression tests |
 | M4.3 | SDKs & gateways (`T-431`–`T-439`, before M5): Java/Kotlin SDK first, MCP gateway, REST/WS gateway, SPA read views, then Rust, Python, Node.js, C++ SDKs | each SDK mirrors the tool's acceptance from its platform; JVM WPT-8.3 and every MCT ID green |
 | M5 | hardening & V1 Supervisor gate (`T-500`–`T-505`): scale targets, compaction under load + crash/soak tests, audit retention, index-module seam, Supervisor full sign-off | load + crash + fuzz gates; seam documented for ANN/BM25; every SGT/WPT/SFT/MCT ID signed by Supervisor → **V1.0.0** |
-| M6 (planned, post-V1) | sharding and replication (`T-601`–`T-606`): replica sets per shard group, segment chains, graph/domain/horizontal/vertical/subtree sharding — `docs/SHARDING.md` | opens only when scale targets (BACKLOG SQ-43) demand it |
+| M6 (planned, post-V1) | sharding and replication (`T-601`–`T-606`): replica sets per shard group, segment chains, graph/domain/horizontal/vertical/subtree sharding — `engineering/SHARDING.md` | opens only when scale targets (BACKLOG SQ-43) demand it |
 
-Sharding (M6, planned) has its own design outline in `docs/SHARDING.md` — phases,
+Sharding (M6, planned) has its own design outline in `engineering/SHARDING.md` — phases,
 the rules that keep a shard deterministic, and the readiness seams for M1–M5.
 
 Re-cut 2026-11-28 (MANIFEST §10, "Sequence re-cut"): kernel assembly, the kernel read

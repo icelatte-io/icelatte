@@ -8,7 +8,7 @@
 
 ## Addressing
 
-A Host has three roots (SPEC-02 §12.49; `docs/INSTALLATION.md`): a **data
+A Host has three roots (SPEC-02 §12.49; `engineering/INSTALLATION.md`): a **data
 directory** — one database directory per key and its registry `databases.toml`
 (ARCHITECTURE §4), the secrets file and the TLS files; a **configuration
 directory** — `config.toml`, which names the data directory (`host.data_dir`),

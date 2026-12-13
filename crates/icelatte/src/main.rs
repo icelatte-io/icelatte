@@ -6,7 +6,7 @@
 //! directory (SPEC-02 §12.46); `config validate <file>`, `config show
 //! <profile>` and `config autodetect` (SPEC-02 §10 names the verb form;
 //! §12.47 `show`); `--smoke <dir>` / `--verify <dir>` — T-111's M1 exit
-//! smoke; `release` — the release check of `docs/VERSIONING.md` §9, run from
+//! smoke; `release` — the release check of `engineering/VERSIONING.md` §9, run from
 //! the repository root; `serve` — the Host over its registry (T-319).
 
 use std::fs;
@@ -105,7 +105,7 @@ fn main() -> ExitCode {
                                             (/var/lib/icelatte), the first database and subject (run `init --help`)
   icelatte --smoke <dir>                   run the M1 exit-criteria workload twice and verify\n  icelatte --verify <dir>                  re-open a smoke database and verify consistency\n  icelatte serve [--dir <dir>] [--profile <name> | --config <file.toml>]
                                             the Host: every registered database, the listeners, the journal clock;
-                                            the configuration is found by the search order (`serve --help`)\n  icelatte release [--cut [--push]]        the release check (docs/VERSIONING.md §9): derive the next version, refuse anything else\n      [--stage alpha|beta|rc|stable] [--gates-confirmed] [--verify-tag <v…>]",
+                                            the configuration is found by the search order (`serve --help`)\n  icelatte release [--cut [--push]]        the release check (engineering/VERSIONING.md §9): derive the next version, refuse anything else\n      [--stage alpha|beta|rc|stable] [--gates-confirmed] [--verify-tag <v…>]",
                 env!("CARGO_PKG_VERSION")
             );
             ExitCode::SUCCESS
@@ -180,7 +180,7 @@ fn init_command(args: &[&str]) -> ExitCode {
 }
 
 /// `icelatte release …` — the release check, from the repository root
-/// (`docs/VERSIONING.md` §9). `--check` (the default) derives the next
+/// (`engineering/VERSIONING.md` §9). `--check` (the default) derives the next
 /// version and verifies the repository; `--cut` tags `HEAD` with it;
 /// `--push` pushes the tag; `--verify-tag <v…>` is the CI form — the tag
 /// names this commit's version.

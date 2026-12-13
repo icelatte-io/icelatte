@@ -2,7 +2,7 @@
 
 > Codename: `uvdb` · Product: **IcelatteDB** · Company: **Emergenta** · Version **0.3** · 2026-11-26
 > Status: **FROZEN** — all architectural discussions closed (Q10 closed 2026-11-27).
-> Supporting research in `research/`.
+> Supporting research in `engineering/research/`.
 
 ---
 
@@ -48,10 +48,10 @@ products endorsed "*… by Emergenta*". Domains: `emergenta.dev` (canonical) +
    constitution, `ARCHITECTURE.md` and the four specifications.
 3. **Work-Graph research** — agent-first coordination demand; shapes *sufficiency
    requirements*, not shipped features.
-4. **In-project research** (formal reports under `research/`, indexed in
-   `research/README.md`) — `column-store-comparison.md` (storage: D-10.x),
+4. **In-project research** (formal reports under `engineering/research/`, indexed in
+   `engineering/research/README.md`) — `column-store-comparison.md` (storage: D-10.x),
    `schema-evolution-survey.md` (evolution: D-4.x), `identity-auth-survey.md` (identity:
-   Q10), `sharding-survey.md` (sharding: M6, `docs/SHARDING.md`).
+   Q10), `sharding-survey.md` (sharding: M6, `engineering/SHARDING.md`).
 
 ## 3. Pillars
 
@@ -201,7 +201,7 @@ tokens integrated with epochs · cursor fetch payloads = Arrow IPC chunks.
 **Deployment shape:** app → UDS → sidecar pooler (first-party component: identity
 translation, churn absorption, credential mapping) → mTLS → L4 LB (dumb pipes, NLB /
 Gateway API TLSRoute) → IcelatteDB. **Identity is phased** (see
-`research/identity-auth-survey.md`): fixed kernel contract = subjects {user | agent |
+`engineering/research/identity-auth-survey.md`): fixed kernel contract = subjects {user | agent |
 service} × scope sets bound to Database/Graph/subtree, host-level pg_hba-style policy
 table (listener × subject × source × tls-state → method); **v1** = SCRAM-SHA-256 +
 client-cert (subject in CN, pg_ident-style map) + UDS peer-cred map + TLS
@@ -253,7 +253,7 @@ compliance time-travel (epoch reads + audit).
 - **M6 — Sharding and replication (planned, post-V1).** Replica sets per shard
   group; sibling segments for long vectors; graph / domain shards; horizontal,
   vertical and subtree-cut sharding. Opens only when scale targets demand it.
-  Design: `docs/SHARDING.md`.
+  Design: `engineering/SHARDING.md`.
 
 ## 9. Open questions
 
@@ -261,7 +261,7 @@ compliance time-travel (epoch reads + audit).
   (namespace) → forest → node. Cross-schema E_D allowed within a Database; acyclic per
   Database; no cross-Database references.
 - **Q10 — CLOSED (2026-11-27).** v1 identity method set confirmed (per
-  `research/identity-auth-survey.md` §4, SPEC-02 §4): SCRAM-SHA-256 (+ `scram_plus`
+  `engineering/research/identity-auth-survey.md` §4, SPEC-02 §4): SCRAM-SHA-256 (+ `scram_plus`
   channel binding on TLS) · client-cert (CN/SAN URI → subject map) · UDS peer-cred ·
   TLS require/verify-ca/verify-full · trust (library mode only). Host-level subjects
   (PG cluster-role precedent); policy table = host config, hot-reloadable, evaluated
@@ -336,7 +336,7 @@ compliance time-travel (epoch reads + audit).
   levels cannot silence, and a strict no-secrets rule (ARCHITECTURE §12.1; modeled on
   PostgreSQL 16 `jsonlog` + pgAudit, CockroachDB, and ClickHouse). `observability.log_level`
   is the single level knob.
-- **Sharding architecture (2026-11-28):** design plan for post-V1 M6 (`docs/SHARDING.md`);
+- **Sharding architecture (2026-11-28):** design plan for post-V1 M6 (`engineering/SHARDING.md`);
   v1 remains single-shard. Shards are cuts in the composition forest; long vectors split
   into sibling nodes of the same type (never a second key axis); horizontal sharding =
   sibling segments, vertical = co-keyed attribute groups, domain = graph-to-shard
@@ -351,7 +351,7 @@ compliance time-travel (epoch reads + audit).
   `emergenta.dev` (canonical) / `emergenta.io` (alias) / `icelatte.io`; GitHub
   `icelatte-io`; containment hierarchy Host → Database → Graph schema → forest → node
   (Q4); phased identity model v1/v1.x/v2 (Q10).
-- **Canonical model reference (2026-11-28):** `docs/MODEL.md` is the unified non-normative
+- **Canonical model reference (2026-11-28):** `engineering/MODEL.md` is the unified non-normative
   reading of the constitution, architecture, and specifications (every statement labelled
   stated `[S]`, derived `[D]`, or open `[O]`). Specifications take precedence on any
   conflict; undefined concepts must be formalized via a Decision entry rather than

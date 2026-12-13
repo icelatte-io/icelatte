@@ -1,6 +1,6 @@
 //! `icelatte init` — what a Host needs to start, by the layout it is
 //! installed in (SPEC-02 §12.46, §12.49 — DEC-46, DEC-49;
-//! `docs/INSTALLATION.md`). Three forms:
+//! `engineering/INSTALLATION.md`). Three forms:
 //!
 //! - `icelatte init` — the system layout: configuration in `/etc/icelatte`,
 //!   data in `/var/lib/icelatte`, the socket in `/run/icelatte`;

@@ -1,5 +1,5 @@
 //! T-318, the authorization half — SPEC-01 §14 and §19 DEC-16–18, SPEC-02
-//! §12.18, SPEC-03 §9.12a; the case table of `docs/ACCESS-CONTROL.md` §6,
+//! §12.18, SPEC-03 §9.12a; the case table of `engineering/ACCESS-CONTROL.md` §6,
 //! every row a test. A grant covers its target and everything below it; a
 //! trusted subject is never checked; a grant-checked one is, before anything
 //! is planned; every decision is journaled.

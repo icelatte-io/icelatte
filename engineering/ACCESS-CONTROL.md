@@ -1,7 +1,7 @@
 # Access Control — Grant Model Specification
 
 > **Status:** Accepted (2026-12-01). Codified in `SPEC-01 §19` (DEC-16 through DEC-18),
-> `SPEC-02 §12.18`, `SPEC-03 §9.12a`, and summarized in `docs/MODEL.md §6a`.
+> `SPEC-02 §12.18`, `SPEC-03 §9.12a`, and summarized in `engineering/MODEL.md §6a`.
 > **Contract references:** SPEC-01 §11, §14; SPEC-02 §4, §7, §8, §9; MANIFEST P9; ARCHITECTURE §9.
 
 ## Objective

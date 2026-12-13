@@ -265,7 +265,7 @@ pub struct HostConfig {
     pub observability: ObservabilityConfig,
 }
 
-/// Where the Host lives (SPEC-02 §12.49, DEC-49; `docs/INSTALLATION.md`).
+/// Where the Host lives (SPEC-02 §12.49, DEC-49; `engineering/INSTALLATION.md`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostGroup {

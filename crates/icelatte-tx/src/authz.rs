@@ -1,5 +1,5 @@
 //! Authorization (SPEC-01 §14, §19 DEC-16–18; SPEC-02 §4, §12.18;
-//! `docs/ACCESS-CONTROL.md`). A grant covers its target and everything
+//! `engineering/ACCESS-CONTROL.md`). A grant covers its target and everything
 //! structurally below it — a node's grant covers its subtree, a graph's grant
 //! every node of the graph — so "is this node covered" is an ancestor walk.
 //! A trusted subject (the library-mode host) holds every scope and is never
