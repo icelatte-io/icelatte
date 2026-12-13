@@ -1,0 +1,59 @@
+name: Scoped change proposal
+description: Track a concrete, scoped change or an idea already discussed in GitHub Discussions.
+labels: ["feature", "status:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Open-ended ideas and design exploration belong in GitHub Discussions (**Ideas**).
+        Use this form for a concrete, scoped proposal — or to track an idea accepted in Discussions.
+        Review the settled non-goals in `README.md` and the governance model in `GOVERNANCE.md` first.
+
+  - type: input
+    id: discussion
+    attributes:
+      label: Related Discussion
+      description: Link to the Discussions thread, if applicable.
+      placeholder: "https://github.com/icelatte-io/icelatte/discussions/..."
+    validations:
+      required: false
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Problem and use case
+      description: Describe the concrete problem that cannot be solved with the current model or surface.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: State the proposed change concisely, including error conditions and edge cases.
+    validations:
+      required: true
+
+  - type: textarea
+    id: contract
+    attributes:
+      label: Contract impact
+      description: Note any affected specification (schema graph, wire protocol, storage format, MCP surface), configuration key, or compatibility constraint.
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Approaches considered within the existing primitives and why they fall short.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Scope check
+      options:
+        - label: Verified that this proposal does not conflict with the settled non-goals in README.md.
+          required: true

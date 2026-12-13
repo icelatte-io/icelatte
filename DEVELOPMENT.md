@@ -14,7 +14,7 @@ IcelatteDB is developed against a written contract. This page indexes the contra
 | [`engineering/specs/SPEC-04-mcp-surface.md`](engineering/specs/SPEC-04-mcp-surface.md) | The tool surface for AI agents — frozen v1.0 |
 | [`engineering/MODEL.md`](engineering/MODEL.md) | The unified non-normative reading of the contract: every statement labelled stated, derived or open; required reading before any task |
 
-The four specifications are frozen. A change to one is a formal decision entry (`DEC-NN` in the owning specification, or the decision log of the manifest) approved through governance; nothing drifts silently.
+The four specifications are frozen. A change to one is a formal decision entry (`DEC-NN` in the owning specification, or the decision log of the manifest) approved through [governance](GOVERNANCE.md); nothing drifts silently.
 
 ### For SDK and gateway authors
 
@@ -56,7 +56,7 @@ A client of IcelatteDB is written against three of these documents: the wire pro
 ## Repository layout
 
 ```text
-README.md · CONTRIBUTING.md · DEVELOPMENT.md · SECURITY.md · AGENTS.md · CHANGELOG.md · LICENSE
+README.md · CONTRIBUTING.md · GOVERNANCE.md · DEVELOPMENT.md · SECURITY.md · CODE_OF_CONDUCT.md · AGENTS.md · CHANGELOG.md · LICENSE
 docs/                 the published product documentation — the single source of truth per version
 examples/             the quickstart and the tutorial files, run by examples/run.sh
 docker/               the server image and the Compose stack

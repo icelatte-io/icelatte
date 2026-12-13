@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/icelatte-io/icelatte/security/advisories/new
+    about: Report a security issue privately through GitHub private vulnerability reporting. Do not open a public issue.
+  - name: Questions and help
+    url: https://github.com/icelatte-io/icelatte/discussions
+    about: Ask usage, configuration, or contribution questions in GitHub Discussions (Q&A).
+  - name: Feature ideas and design proposals
+    url: https://github.com/icelatte-io/icelatte/discussions
+    about: Propose new features or contract changes in GitHub Discussions (Ideas) before opening an issue.

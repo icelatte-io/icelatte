@@ -1,12 +1,13 @@
 # Contributing to IcelatteDB
 
-Thank you for considering a contribution. This page is the entry point: what can be contributed, how the repository is built and tested, and how a change is proposed and reviewed. The engineering documentation behind the process is indexed in [DEVELOPMENT.md](DEVELOPMENT.md).
+Thank you for considering a contribution. This page is the entry point: what can be contributed, how the repository is built and tested, and how a change is proposed and reviewed. Project governance, decision authority, and commit access rules live in [GOVERNANCE.md](GOVERNANCE.md); the engineering documentation behind the process is indexed in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## What can be contributed
 
-- **Issues** — a defect, a documentation error, a question about behavior. A defect report says what was run, what was expected and what happened, with the version (`icelatte --version`) and the platform.
+- **Bug reports and documentation errors** — opened through GitHub Issues using the structured issue forms. A defect report states what was run, what was expected, and what happened, with the version (`icelatte --version`) and the platform.
+- **Feature ideas and design proposals** — opened in GitHub Discussions (*Ideas* category) before an issue or pull request is submitted. The maintainer records each proposal as accepted (promoted to an issue and milestone), parked, or declined.
 - **Documentation** — every page under [`docs/`](docs/README.md) is in this repository and changes like code: a correction is a pull request. A page that does not match the behavior of the version it ships with is a defect.
-- **Code** — a fix, a test, a performance improvement. A new behavior starts with an issue that states the use case: IcelatteDB is developed against a written contract, and a change in what the database does is a change to that contract first.
+- **Code** — a fix, a test, a performance improvement, or an accepted milestone issue. Unscheduled feature pull requests are not merged: IcelatteDB is developed against a written contract, and a change in what the database does starts with an accepted proposal and a contract amendment first.
 
 The [non-goals](README.md#status) are settled: SQL, a query planner, a JSON type, a document store, a state-write API, arbitrary user code inside the database and multi-master distribution are not being built, and a pull request adding one will be declined.
 
@@ -52,10 +53,14 @@ The documentation is tested the same way:
 
 ## How a change is proposed and reviewed
 
-1. **An issue first** for anything larger than a correction: what is wrong or missing, and what the result should be. Discussion there settles the approach before code is written.
-2. **A branch and a pull request** against `main`, naming the issue. The pull request says what changed and why, and lists how it was verified.
-3. **Review** by a maintainer: the contract is checked (a behavior change cites where the contract says so), the tests are read, the change is run. A change in what the database does — the model, the wire protocol, the storage format — is recorded as a decision entry in the owning specification before or with the pull request; a maintainer guides that step.
-4. **Merge** once the checks are green and a maintainer has approved.
+1. **Discussion and issue first** for anything larger than a small fix: open-ended ideas start in GitHub Discussions (*Ideas*); accepted work and bug reports live in GitHub Issues with acceptance criteria before code is written.
+2. **A fork, a branch, and a pull request** against `main`, citing the issue and filling out the pull request template. History on `main` is linear.
+3. **CI and review** by the maintainer (`.github/CODEOWNERS`): the `fmt`, `clippy-test`, and `docs` checks must pass on an up-to-date branch, the contract is checked (a behavior change cites where the contract says so), the tests are read, and the change is verified. A change in what the database does — the model, the wire protocol, the storage format — is recorded as a decision entry in the owning specification before or with the pull request.
+4. **Merge** once the checks are green, conversations are resolved, and the maintainer has approved. See [GOVERNANCE.md](GOVERNANCE.md) for commit access and revocation rules.
+
+## AI-assisted contributions
+
+AI-assisted contributions are allowed only when the contributor understands every changed line, has personally built and functionally tested the change, takes full accountability for correctness and licensing, and discloses AI assistance in the pull request description. Unreviewed or unverified generated pull requests may be closed without review. See [GOVERNANCE.md](GOVERNANCE.md).
 
 ## What every change carries
 
@@ -74,4 +79,4 @@ The documentation is tested the same way:
 
 ## Asking for help
 
-A question about using IcelatteDB, building it or contributing is welcome as a GitHub issue.
+Questions about using IcelatteDB, building it, or contributing belong in GitHub Discussions (*Q&A* category). Report security vulnerabilities privately; see [SECURITY.md](SECURITY.md).

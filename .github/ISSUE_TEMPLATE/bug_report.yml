@@ -1,0 +1,69 @@
+name: Bug report
+description: Report a defect, crash, incorrect behavior, or replay discrepancy.
+labels: ["bug", "status:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report security vulnerabilities privately via the repository **Security** tab (see `SECURITY.md`).
+        Please search existing issues before opening a new report.
+
+  - type: input
+    id: version
+    attributes:
+      label: IcelatteDB version
+      description: Output of `icelatte --version` (and `icelatte-cli --version`), or the git commit SHA.
+      placeholder: "icelatte 0.1.0-alpha.2"
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Operating system, architecture, and Rust toolchain version if built from source.
+      placeholder: "Linux x86_64 (Ubuntu 24.04), rustc 1.85.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - icelatte (server)
+        - icelatte-cli
+        - icelatte-client
+        - icelatte-pooler
+        - admin plane (gRPC)
+        - schema / engine
+        - storage / replay
+        - docker
+        - other
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Actual vs. expected behavior
+      description: State clearly what happened and what was expected.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal schema, commands, and configuration needed to reproduce the issue.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and output
+      description: Relevant error messages, stack traces, or configuration (redact passwords, keys, and tokens).
+      render: text
+    validations:
+      required: false

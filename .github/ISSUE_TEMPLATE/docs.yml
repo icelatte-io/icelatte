@@ -1,0 +1,37 @@
+name: Documentation issue
+description: Report an error, broken example, or missing detail in docs/ or README.md.
+labels: ["docs", "status:triage"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page path or URL
+      description: Repository path or documentation URL where the issue appears.
+      placeholder: "docs/guides/configuration.md"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: IcelatteDB version
+      description: Output of `icelatte --version`, if reporting a mismatch with observed behavior.
+      placeholder: "icelatte 0.1.0-alpha.2"
+    validations:
+      required: false
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+      description: Describe the error, ambiguity, broken example, or mismatch against actual behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested correction
+      description: Optional wording or example fix.
+    validations:
+      required: false
