@@ -6,7 +6,7 @@
 
 ## 1. Scope
 
-Our containment hierarchy: **Host → Database → Graph schema → forest → node**. Identity
+IcelatteDB containment hierarchy: **Host → Database → Graph schema → forest → node**. Identity
 must work at Host level (listeners, subjects), authorization at Database/Graph/subtree
 level (kernel scopes, P9), with gateways (pooler, MCP, REST) doing federation. Question:
 what do production systems actually do, which mechanisms compose into a future-proof
@@ -50,7 +50,7 @@ vector, and what is the minimal-but-correct v1?
 - Multiple users; per-user: passwords, **command categories** (allow/deny), **key
   patterns** (read/write per glob), channels; TLS; optional client certs.
 - Lesson: **fine-grained operation/pattern ACLs enforced in the kernel** — the closest
-  existing cousin of our scope model (read-subtree / write-structure / write-attribute /
+  existing cousin of IcelatteDB's scope model (read-subtree / write-structure / write-attribute /
   invoke-action / administer).
 
 ### 2.6 CockroachDB
@@ -63,7 +63,7 @@ vector, and what is the minimal-but-correct v1?
   SASL mechanisms: PLAIN, SCRAM-SHA-256/512, GSSAPI (Kerberos), **OAUTHBEARER** (broker
   validates JWTs issued by an external IdP); ACLs over (principal, operation, resource
   pattern).
-- Lesson: **per-listener auth mapping** — directly our UDS / TCP / gRPC triple — and
+- Lesson: **per-listener auth mapping** — directly matching the UDS / TCP / gRPC triple — and
   broker-side OIDC token validation is a proven pattern for gateway federation.
 
 ### 2.8 SPIFFE / SPIRE
@@ -77,22 +77,22 @@ vector, and what is the minimal-but-correct v1?
   SCRAM passthrough requires the proxy to know the password (or fetch a SCRAM secret via
   `auth_query`); robust setups terminate TLS at the proxy and re-authenticate upstream
   with proxy-owned credentials, or re-sign certificates.
-- Lesson: **identity translation at the pooler is unavoidable** — which is exactly the
-  design we froze (pooler = first-party identity gateway, P9/§6).
+- Lesson: **identity translation at the pooler is unavoidable** — matching the frozen
+  design (pooler = first-party identity gateway, P9/§6).
 
 ## 3. Themes
 
 1. **Auth = policy table, not code.** pg_hba/Kafka-listener model: (listener, transport
    security state, subject, target, source) → (method, restrictions). First match wins.
-2. **Methods are pluggable behind one negotiation point** (MySQL plugins; our handshake
+2. **Methods are pluggable behind one negotiation point** (MySQL plugins; the handshake
    already negotiates capabilities).
 3. **Cert-as-identity is legitimate but limited**: CockroachDB (CN=user) and MongoDB
-   (x509) prove it; PgBouncer proves certs don't survive proxies — translation required.
+   (x509) prove it; PgBouncer proves certificates do not survive proxies — translation required.
 4. **Federation without wire changes**: short-lived tokens riding the legacy password
    field (Aurora/Entra) — identity moves at the edge; the kernel stays boring.
 5. **Authorization granularity spectrum**: cluster roles + per-DB grants (PG) → DB-scoped
-   roles (Mongo, MSSQL contained users) → operation/pattern ACLs (Redis). Ours (scope sets
-   bound to graphs/subtrees, journaled allow/deny) sits at the Redis end — the most
+   roles (Mongo, MSSQL contained users) → operation/pattern ACLs (Redis). IcelatteDB's model
+   (scope sets bound to graphs/subtrees, journaled allow/deny) sits at the Redis end — the most
    rigorous, and required by semi-autonomous agents.
 6. **Service identity ≠ user identity**: SPIFFE for workload hops; SCRAM/scopes for
    database principals; the pooler translates between the two planes.
@@ -139,7 +139,7 @@ vector, and what is the minimal-but-correct v1?
 | Admin | dedicated subjects + mTLS | + OIDC | + IAM |
 | Rotation | manual certs | gateway-issued short tokens | automatic (SPIRE) |
 
-## 5. Sub-decisions pending owner confirmation
+## 5. Sub-decisions pending governance confirmation
 
 - V1 method set = SCRAM + client-cert + UDS peer-cred + policy table — confirm.
 - Host-level subjects vs DB-scoped contained subjects — host-level assumed (PG precedent).

@@ -3,7 +3,7 @@
 # docs/INSTALLATION.md), with its log written as JSON to a file — the form
 # the audit export reads (`audit export --log <file>`).
 #
-# Use it as it is, or as the start of your own:
+# Use as-is, or as a starting point for a custom configuration:
 #
 #   icelatte config validate examples/audit-log.toml       check a file first
 #   icelatte serve --config examples/audit-log.toml        serve by it

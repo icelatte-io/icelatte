@@ -6,7 +6,7 @@
 
 ## 1. Scope
 
-Our context: schema-as-graph (all schema is data), journal-replay determinism, live nodes
+Context: schema-as-graph (all schema is data), journal-replay determinism, live nodes
 occupying states and holding cells written under earlier schema epochs, no inline
 definitions, kernel-enforced validation. Question: what have production systems learned
 about changing schemas under live data, and what should IcelatteDB adopt vs reject?
@@ -43,14 +43,14 @@ about changing schemas under live data, and what should IcelatteDB adopt vs reje
   chunked in the background; concurrent traffic valid against both versions.
 - Newer declarative schema changer plans changes as job DAGs.
 - Lesson: never a global "upgrade moment"; transitions are states with data backfilled
-  incrementally. We do not need the machinery in-kernel (our facts pin to epochs), but the
-  *discipline* is ours too.
+  incrementally. IcelatteDB does not need the machinery in-kernel (facts pin to epochs),
+  but adopts the same *discipline*.
 
 ### 2.5 Cassandra / DynamoDB (wide-column, schema-light)
 - `ALTER TABLE … ADD` is pure metadata; missing = absent. Dropped columns tombstoned,
   physically purged by compaction later. No backfill concept.
 - Lesson: **absence semantics kill most migration problems at the root** — the direct
-  ancestor of our "added record fields read as absent".
+  ancestor of IcelatteDB's "added record fields read as absent".
 
 ### 2.6 MongoDB
 - Soft schema: optional JSON-Schema **validators** (strict/moderate; error/warn); moderate
@@ -74,7 +74,7 @@ about changing schemas under live data, and what should IcelatteDB adopt vs reje
   batches → switch readers → contract. The dominant zero-downtime discipline; lives in
   application deploy flow, not the kernel.
 - Lesson: safety today is enforced *above* kernels by convention and review. Nobody
-  enforces it kernel-side. That is the gap we can close: **our R13 guarded-evolution rule
+  enforces it kernel-side. That is the gap IcelatteDB closes: **the R13 guarded-evolution rule
   is the lint gate made unbypassable**.
 
 ## 4. Graph & typed-schema family
@@ -83,29 +83,29 @@ about changing schemas under live data, and what should IcelatteDB adopt vs reje
   properties unvalidated centrally); schema objects = constraints (uniqueness/existence/
   type) + indexes, created/destroyed **online** with background population; data-model
   migration = versioned Cypher script tools or batched APOC rewrites. Lesson: they dodge
-  the problem by not typing the data plane — we deliberately take the opposite bet, but
-  steal the online lifecycle of constraints/indexes.
+  the problem by not typing the data plane — IcelatteDB deliberately takes the opposite bet,
+  while adopting the online lifecycle of constraints/indexes.
 - **Kùzu**: typed node/rel tables (columnar); ALTER ADD/DROP property DDL; single-writer
   OLAP orientation. Closest storage relative; schema evolution story thin — no live-graph
   safety rules.
 - **TigerGraph**: schema-first typed graph via GSQL; attribute addition easy; altering
   existing types rigid (recreate); global schema locks on change. Lesson (negative):
-  rigid global semantics punish evolution — avoid global locks; our R13 reference-counting
+  rigid global semantics punish evolution — avoid global locks; IcelatteDB's R13 reference-counting
   is per-reference, not per-universe.
 - **SurrealDB**: default schemaless; `SCHEMAFULL` tables with `DEFINE FIELD` (type
   assertions, defaults, permissions validated at write) + `DEFINE EVENT` reactive clauses.
   Lesson: field-assertion-at-write is mainstream now; events exist but are imperative —
-  we keep rules declarative and monotone.
+  IcelatteDB keeps rules declarative and monotone.
 - **TypeDB**: the philosophical sibling — **schema is a type graph**, writes validated
   against it; define/undefine transactions. Known pain: stricter schema vs older data →
   queries can hit retro-validation inconsistencies; no rigorous live-data guard.
   Lesson: validate at write, never retro-validate; guard removals with reference counts.
 - **TerminusDB**: schema stored **as a graph** with **Git-like commit graph** — schema
   updates are commits; branches, diffs, time travel; document validation at commit.
-  Lesson: schema-as-committed-data + time travel is proven; our journal+epochs is the
+  Lesson: schema-as-committed-data + time travel is proven; IcelatteDB's journal+epochs is the
   linear, deterministic version of their branching model.
 
-## 5. Schema-as-data / append-only family (closest to our journal model)
+## 5. Schema-as-data / append-only family (closest to the journal model)
 
 - **Datomic**: the pioneer — **attributes are entities in the DB** (schema-as-data).
   Evolution rules: cardinality may **loosen only** (one→many, never the reverse without
@@ -114,13 +114,13 @@ about changing schemas under live data, and what should IcelatteDB adopt vs reje
   and "deletion is logical, history keeps everything" are battle-tested disciplines.
 - **XTDB v2**: append-only bitemporal SQL; **DDL lives in the transaction log** with
   valid-time applicability — schemas are versioned by the log itself.
-  Lesson: *direct precedent* for our "schema ops are journal transactions"; they needed
-  valid-time intervals only because they expose bitemporal SQL — our linear epochs are
+  Lesson: *direct precedent* for "schema ops are journal transactions"; XTDB needed
+  valid-time intervals only because it exposes bitemporal SQL — linear epochs are
   simpler and sufficient.
 - **EventStoreDB ecosystem**: streams immutable; event-payload evolution via **upcasters**
   (read-time transforms) and copy-transform migrations — history never rewritten.
   Lesson: transform-on-read / add-new-event-type beats editing history — same conclusion
-  as our "old cells keep orphaned bytes; new rules read absence".
+  as "old cells keep orphaned bytes; new rules read absence".
 
 ## 6. Synthesis — eight themes
 
@@ -132,7 +132,7 @@ about changing schemas under live data, and what should IcelatteDB adopt vs reje
 4. **Safety is lint today, enforced by tooling** (Atlas, strong_migrations) — never
    kernel-enforced anywhere.
 5. **Migrations = scripted batches + expand/contract** when reshaping is unavoidable
-   (gh-ost shadow-copy or chunked backfill — we only need the chunked script variant).
+   (gh-ost shadow-copy or chunked backfill — only the chunked script variant is needed).
 6. **History is never rewritten**: logical removals, tombstones, upcasters (Datomic,
    EventStore, Cassandra compaction purges physically later).
 7. **Graph family dodges via schema-lightness; typed graph DBs suffer evolution** (Neo4j vs
@@ -166,9 +166,9 @@ about changing schemas under live data, and what should IcelatteDB adopt vs reje
 ## 8. Schema Evolution Decisions (D-4.1–D-4.7)
 
 - **D-4.1 — Schema transactions with epochs** (kept, now precedent-backed: XTDB v2, Spanner,
-  CockroachDB). No valid-time machinery — linear epochs suffice for our semantics.
+  CockroachDB). No valid-time machinery — linear epochs suffice for IcelatteDB semantics.
 - **D-4.2 — Kernel-enforced guarded evolution (R13)** — reference-counted rejections for
-  destructive ops. *Differentiator: every surveyed system leaves this to tooling; we make it
+  destructive ops. *Differentiator: every surveyed system leaves this to tooling; IcelatteDB makes it
   unbypassable in the kernel* — required by semi-autonomous agents (same reasoning as the
   scope kernel, P9).
 - **D-4.3 — Absence semantics everywhere additive**: added record fields / attributes read
@@ -179,7 +179,7 @@ about changing schemas under live data, and what should IcelatteDB adopt vs reje
 - **D-4.5 — Schema dry-run / impact report**: `plan_schema_txn(ops)` analyzes without
   committing and returns accept/reject per op with live-reference paths and counts
   (affected nodes, requirements, indices). First-class protocol + MCP tool — the Atlas lint,
-  made queryable for agents. This answers "what breaks if I remove X?" safely.
+  made queryable for agents. This answers "what breaks if X is removed?" safely.
 - **D-4.6 — Migrations = resumable, idempotent transaction scripts** with epoch checkpoints
   (cursor-read → batched write → checkpoint), executed as ordinary transactions, fully
   audited. Expand/migrate/contract is the recommended pattern (pattern library post-beta).

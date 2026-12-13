@@ -8,7 +8,7 @@
 Question: how should IcelatteDB store vector ("column") attributes, given the Grand Index
 model (DB = forest axis + attribute columns + derived secondary indices; cursors + kernels,
 no SQL planner)? Method: survey production columnar/time-series/graph storage designs,
-extract transferable mechanisms, reject the rest, refine our architecture decisions.
+extract transferable mechanisms, reject the rest, refine IcelatteDB architecture decisions.
 
 ## 2. Systems surveyed
 
@@ -26,7 +26,7 @@ bloom, tokenbf) as optional aux structures; per-column codecs (Delta, DoubleDelt
 T64); TTL-driven part eviction.
 *Transferable:* part discipline (append-only immutable units + merges); skipping indices as
 optional secondary structures; per-column codec selection.
-*Rejected:* sparse primary-key index — our key order `(node_id, k)` *is* the key; dense keys
+*Rejected:* sparse primary-key index — the key order `(node_id, k)` *is* the key; dense keys
 make offsets arithmetic, not searches.
 
 ### 2.3 DuckDB
@@ -38,12 +38,12 @@ operators over batches); modern codec options for strings and floats.
 
 ### 2.4 Apache Arrow (+Flight)
 Standard in-memory columnar layout; zero-copy; cross-language; Flight = columnar streaming RPC.
-*Transferable:* make **Arrow-compatible batches the bulk-read payload** on our wire protocol
+*Transferable:* make **Arrow-compatible batches the bulk-read payload** on the wire protocol
 and SDKs — zero-copy for JVM/Python/Rust consumers; kernel outputs already fit.
 
 ### 2.5 LSM family (RocksDB / LevelDB)
 WAL → memtable → immutable SSTables → compaction; bloom per SST; prefix compression.
-*Transferable:* **WAL duality** — our journal is the WAL (sole authority), column parts are
+*Transferable:* **WAL duality** — the journal is the WAL (sole authority), column parts are
 the mutable-derived layer; CRC + rebuild-from-journal = self-healing storage; compaction
 triggers (part count / volume thresholds).
 
@@ -51,24 +51,24 @@ triggers (part count / volume thresholds).
 Delta-of-delta timestamp encoding; Gorilla float encoding; time-partitioned chunks;
 **continuous aggregates** (materialized rollups).
 *Transferable:* time-series codecs (into D-10.2); *parked:* materialized rollups — possible
-future "computed attribute" kind, not v1. Time partitioning unnecessary for us: per-node
+future "computed attribute" kind, not v1. Time partitioning is unnecessary: per-node
 k-runs are the partition unit.
 
 ### 2.7 Kùzu (columnar graph DB)
 Node/relationship tables stored columnar; CSR adjacency for graph traversal.
 *Transferable:* existence proof that **structural CSR + columnar properties** cohabit
-efficiently in one engine — the exact split of our Grand Index. Our delta: stateful fixpoint
+efficiently in one engine — the exact split of the Grand Index. IcelatteDB adds a stateful fixpoint
 engine + action journal on top, which Kùzu lacks entirely.
 
 ### 2.8 LMDB
 mmap B+trees, copy-on-write, **single-writer / lock-free multi-reader**, zero heap objects.
-*Transferable:* read-path discipline; with concurrent writers (refinement pt 3) we keep
+*Transferable:* read-path discipline; with concurrent writers (refinement pt 3) IcelatteDB keeps
 snapshot semantics through immutable parts + epoch reads instead of COW trees.
 
 ### 2.9 Umbra / HyPer (academic)
 LSM-tree columnar hybrid, variable-length pages, hot/cold tiering.
-*Transferable:* precedent that journal-first + columnar-co-design scales; we adopt the
-pattern, skip tiering in v1.
+*Transferable:* precedent that journal-first + columnar-co-design scales; IcelatteDB adopts the
+pattern and skips tiering in v1.
 
 ### 2.10 TigerBeetle (ethos)
 Fixed-size record encoding, deterministic replay, VOPR fuzz oracle, batching.

@@ -10,7 +10,7 @@
 | | What it is | Where | Changes |
 |---|---|---|---|
 | **Spec generation** | the contract: MANIFEST, ARCHITECTURE, the four specs — "frozen v1.0" | the documents | by a decision entry (DEC) only |
-| **Product version** | the release number of what we ship: the Host binary, `icelatte-cli`, the crates | `[workspace.package] version` in `Cargo.toml` | at every tag |
+| **Product version** | the release number of the distributed artifacts: the Host binary, `icelatte-cli`, the crates | `[workspace.package] version` in `Cargo.toml` | at every tag |
 
 Never derive one from the other. The specs' "v1" is the generation of the
 *contract*; the product version says how *ready* an implementation of it is.
@@ -144,9 +144,9 @@ Compatibility promises per stage:
    / MCT id in the four specs — and the Supervisor signed it.
 2. **Used by others:** at least one external user ran a beta on real data and
    reported no loss or corruption.
-3. **Used by us:** another project runs IcelatteDB in real work (dogfooding)
+3. **Internal production usage:** an independent project runs IcelatteDB in real workloads
    across at least one version upgrade without losing data. That project is
-   named when beta starts; what it hits is filed in `BACKLOG.md`.
+   named when beta starts; findings are filed in `BACKLOG.md`.
 4. **Promised in writing:** the 1.0 column of §3 is the policy, and every
    known limitation is in the release notes.
 
@@ -170,7 +170,7 @@ things a machine refuses to violate:
 2. **The number is derived, never chosen.** One command (`cargo run -p icelatte --
    release`, or an xtask) computes the next version from `CHANGELOG.md` *Unreleased*
    and the previous tag, and refuses to tag anything else: before 1.0.0 the line stays
-   `0.1.0`, the stage is the one §2 says we are in, the cut grows by one; from 1.0.0 on,
+   `0.1.0`, the stage follows §2, the cut grows by one; from 1.0.0 on,
    a `BREAKING` line or a *Removed* section ⇒ `X+1.0.0`, an *Added* section ⇒
    `X.Y+1.0`, otherwise ⇒ `X.Y.Z+1`.
 3. **A golden file is a compatibility contract.** Any change under a `*golden*` test

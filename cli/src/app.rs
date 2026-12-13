@@ -93,7 +93,7 @@ ICELATTE_CONFIG, then /etc/icelatte/config.toml, then
 to the directory of that file. `icelatte init` writes a config and everything
 a Host needs: `icelatte init` (system: /etc/icelatte, /var/lib/icelatte,
 /run/icelatte), `--user` (under ~/.config, ~/.local/share), or `--dir <dir>`
-(a portable one, configuration beside data). A file of your own starts from
+(a portable one, configuration beside data). A custom configuration file starts from
 `icelatte config show <profile>`; an annotated example ships with the package:
 examples/audit-log.toml.
 

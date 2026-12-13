@@ -238,7 +238,7 @@ A session holding `administer` can manage databases live:
 ### 7. Custom configurations (`--config`) and all four profiles
 
 Four profiles ship built in: `dev`, `laptop`, `server`, `analytics`. To build
-a configuration file of your own, materialize a profile, edit it, and validate
+a custom configuration file, materialize a profile, edit it, and validate
 it strictly (every key is required; unknown or missing keys are refused by name):
 
 ```sh
@@ -319,7 +319,7 @@ Three built-in schema bundles ship: `process-mgmt`, `state-driver`, `analytics`
 
 ## The test logs
 
-`tests/` holds what we ran against this **release** build: {{TESTS}} tests
+`tests/` holds the test suite executed against this **release** build: {{TESTS}} tests
 across {{SETS}} client-facing test sets — {{LAUNCHES}} real binary launches,
 each paired with its exact command line (`test.jsonl`) and application log
 (`app/`), all passing with 0 unpaired launches and 0 secret hits. Start with

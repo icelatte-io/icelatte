@@ -26,15 +26,15 @@
 
 ## 2. How modern databases shard
 
-| System | Unit of sharding | Split | Merge | Routing | Cross-shard | What it teaches us |
+| System | Unit of sharding | Split | Merge | Routing | Cross-shard | Relevance to IcelatteDB |
 |---|---|---|---|---|---|---|
 | Google Spanner | *directories*; split into *fragments* by size; "movedir" moves fragments between groups | automatic | no | hierarchical: directories may be children (interleaved tables) | 2PC + TrueTime | The closest prior art for "subtree shard": hierarchy in metadata, co-location by ancestry |
 | Bigtable / HBase | tablets = key ranges | automatic by size | adjacent ranges | META table, 2 levels | client-driven | Recursive splitting, flat metadata |
 | CockroachDB | ranges = key ranges, one Raft group each | automatic | adjacent | meta1 → meta2 → data | distributed txn | Merge only by key adjacency — meaningless for ancestry |
 | MongoDB | chunks (ranges of the shard key) per collection | automatic (balancer) | yes | config servers | no multi-doc txn across shards originally | Hash or range key; **zone sharding** = placement by domain / data residency |
-| Vitess (to be re-verified against its documentation) | keyspaces ⊃ shards ⊃ vtables (a table = a node type for us) | resharding workflow | yes | VSchema + vindexes | **vertical sharding** = moving tables to another keyspace/shard | The one common system that uses "vertical sharding" for **whole tables**, not columns |
+| Vitess (to be re-verified against its documentation) | keyspaces ⊃ shards ⊃ vtables (a table corresponds to a node type) | resharding workflow | yes | VSchema + vindexes | **vertical sharding** = moving tables to another keyspace/shard | The one common system that uses "vertical sharding" for **whole tables**, not columns |
 | PostgreSQL Citus | shards = hash buckets per distributed table; reference tables replicated everywhere | manual / rebalancer | — | router + workers | 2PC | Co-located vs reference tables; **columnar** for OLAP |
-| TimescaleDB | chunks = **time ranges of a hypertable** (a chunk is a plain table) | automatic policy | yes | constraint exclusion | none | A "chunk" is our sibling segment: one logical series, many physical pieces |
+| TimescaleDB | chunks = **time ranges of a hypertable** (a chunk is a plain table) | automatic policy | yes | constraint exclusion | none | A "chunk" corresponds to a sibling segment: one logical series, many physical pieces |
 | Apache Kafka | partitions per topic; replicas per partition | only by adding partitions (changes key mapping) | — | metadata (KRaft) | — | A partition is a log; a topic is a logical sequence. Append goes to the partition, not the topic |
 | YugabyteDB / TiDB | tablets / regions | automatic | adjacent | hierarchical meta | distributed txn | Placement rules by table / region (domain placement) |
 | Neo4j Fabric | **graphs** assigned to shards / DBs, each with its own replica set | no | no | user-managed composition | none (client-side federation) | Direct prior art for "graph-level shard": domain sharding only, no subtree splitting |
@@ -63,10 +63,10 @@
   server as well as across nodes), ShardingSphere, Spanner "across multiple Paxos state
   machines".
 
-**What this confirms for us.** Our catalog and grants are the article's "data present in
+**Architectural alignment.** The catalog and grants are the article's "data present in
 every shard": they are database-wide records that every shard group journals (§5.3 rule 3).
-Its "real-world segmentation" is our domain sharding. Its call for automatic sharding is
-our sibling segments. And its first listed cost — schema changes — is why a schema
+Its "real-world segmentation" corresponds to domain sharding. Its call for automatic sharding
+corresponds to sibling segments. And its first listed cost — schema changes — is why a schema
 transaction must reach every shard group as one unit.
 
 ### 2b. Summary of the prior art
@@ -74,8 +74,8 @@ transaction must reach every shard group as one unit.
 Everyone splits a *sorted key range* recursively and merges
 *adjacent* ranges. Hierarchy is used for co-location (Spanner) or routing (CockroachDB),
 not for merge. Graph databases place whole graphs and stop there. Nobody merges by
-ancestry. And "vertical sharding" in the literature means moving a *table* — which in our
-model is a node type — not splitting columns.
+ancestry. And "vertical sharding" in the literature means moving a *table* — which in the
+IcelatteDB model is a node type — not splitting columns.
 
 ## 3. Analysis, proposal by proposal
 
@@ -115,7 +115,7 @@ re-hashing is ever needed — rebalancing moves whole segments.
 
 ### 3.4 Vertical sharding — agreed, with a correction of scale
 
-In our model an attribute's cells are already stored apart from every other attribute
+In the IcelatteDB model an attribute's cells are already stored apart from every other attribute
 (one part per attribute, MODEL §4), so "columns" are physically separate inside one
 shard already. Vertical *sharding* therefore means placing attribute groups on other
 shards. Two shapes:
@@ -134,7 +134,7 @@ as the user-facing way to declare the split.
 
 An OLAP graph that records another graph's attributes as long vectors is a **derived
 graph**: a materialized view whose shape is a graph. It is M6 scope:
-the v1 non-goal on materialized rollups ends with M5 and does not apply. Our architecture already has the
+the v1 non-goal on materialized rollups ends with M5 and does not apply. The architecture already provides the
 pipe: the journal is the only authority, watches are the change feed, and BL-01 defines
 replicas as journal followers. One contract point, needing a DEC when M6 opens:
 
@@ -143,7 +143,7 @@ replicas as journal followers. One contract point, needing a DEC when M6 opens:
   own journal and sequencer. Today a Database has exactly one of each. This is the
   largest structural change in the whole plan and it must be settled with SQ-07.
 
-## 4. What our architecture already gives us
+## 4. Existing architectural foundations
 
 - **Determinism.** State is a pure function of the journal and replays bit-identically
   (SPEC-03 §1 D2). A shard is a deterministic state machine over its own journal;

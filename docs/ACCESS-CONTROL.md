@@ -78,7 +78,7 @@ everything below its target" safe without any bookkeeping.
 | Inheritance | structural: below the target | only by flags and wildcards | by relation rewriting |
 | Deny | none in v1 (default deny, union of allows) | first-class | by exclusion |
 | Cost per check | an ancestor walk: O(depth × grants) | O(entries) with ordering rules | a tuple traversal, usually cached |
-| Fits our forest | directly — the walk IS the containment forest | needs a flag to recover A | expressible, but the forest already lives in the kernel |
+| Fits the forest | directly — the walk IS the containment forest | needs a flag to recover A | expressible, but the forest already lives in the kernel |
 | Simple to explain | yes: "a grant on a node is a grant on its subtree" | yes per entry, no in the whole | no |
 | Where it is used | PostgreSQL (roles, object grants), MongoDB | Kafka ACLs, AWS IAM | Google Drive-style sharing; SpiceDB / OpenFGA |
 
@@ -260,19 +260,19 @@ the named resource. Every row is a test in T-318.
   superusers bypass checks; default deny; no explicit deny. A grant on a schema does
   **not** cascade to its tables. Row security policies add row-level rules.
   *Borrowed:* roles, default deny, an owner-like trusted subject, hints. *Departed
-  from:* we inherit down the tree, because our "rows" (nodes) are the tree.
+  from:* grants inherit down the tree, because nodes themselves form the tree.
 - **Neo4j.** Roles with privileges on graphs and on sub-graphs — nodes by label,
   relationships by type — with `READ`/`MATCH`, `TRAVERSE`, `WRITE`, `CREATE`,
   `DELETE`, `SET PROPERTY` and explicit `DENY`; built-in roles (reader, editor,
-  publisher, admin). *Borrowed:* a scope named after what it lets you do to a
+  publisher, admin). *Borrowed:* a scope named after the operation it authorizes on a
   sub-graph; the idea of an optional deny later (§5.5).
 - **MongoDB.** Roles are lists of privileges `{resource: {db, collection | cluster},
   actions}`; built-in and custom roles; grants per database; no deny.
   *Borrowed:* the resource-then-actions split; cluster-wide actions kept apart from
-  data actions — our `administer` at `Database`.
+  data actions — IcelatteDB's `administer` at `Database`.
 - **Apache Kafka.** ACL entries `(resource, principal, host, operation,
   ALLOW|DENY)`; a deny wins; `super.users` bypass; resources by exact or prefixed
-  name. *Borrowed:* the super-user bypass is our trusted subject; the deny-wins
+  name. *Borrowed:* the super-user bypass maps to a trusted subject; the deny-wins
   evaluation, if a deny is ever added.
 - **AWS IAM.** Identity policies of `Effect` / `Action` / `Resource` statements;
   explicit deny beats allow beats default deny; **permission boundaries** cap what a
@@ -281,7 +281,7 @@ the named resource. Every row is a test in T-318.
 - **Zanzibar** (and SpiceDB / OpenFGA). Relation tuples `object#relation@user`, where
   the right side may be another userset; union, intersection and exclusion; `check`
   per question, made consistent with per-object versions. *Borrowed:* the vocabulary
-  (a grant is a userset binding); nothing of the machinery — our hierarchy is in the
+  (a grant is a userset binding); nothing of the machinery — the hierarchy lives in the
   kernel's arrays, where a walk is cheaper than a tuple lookup.
 
 ## 8. Test plan (T-318, kernel level)

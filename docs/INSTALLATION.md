@@ -48,7 +48,7 @@ locations" and "User package variable files locations"):
 | logs | `/var/log/<package>/` (or the journal) | `$XDG_STATE_HOME/<package>/` (`~/.local/state/…`) |
 | cache | `/var/cache/<package>/` | `$XDG_CACHE_HOME/<package>/` (`~/.cache/…`) |
 
-The sentences that decide our case:
+The sentences that decide the IcelatteDB case:
 
 - `/var/lib/<package>/` — "Persistent private data of the package. This is the primary
   place to put persistent data that does not fall into the other categories. Packages

@@ -108,8 +108,9 @@ T-202 had derived it from the key's trailing digits — fixed).
 ## 4. Attribute storage: parts [S]
 
 - Attribute data lives in immutable **columnar parts, one per `(graph, attribute)`**,
-  cells sorted by `(node_id, k)`, with CSR node-run offsets (SPEC-03 §4, D-10.1). "Our
-  key order `(node_id, k)` IS the key; dense keys make offsets arithmetic, not searches."
+  cells sorted by `(node_id, k)`, with CSR node-run offsets (SPEC-03 §4, D-10.1). The
+  key order `(node_id, k)` is itself the key: dense keys make offsets arithmetic, not
+  searches (`research/column-store-comparison.md` §2.2).
 - So each attribute's cells are stored separately from every other attribute's. Cells of
   different vectors that share a `k` are not stored together: they are assembled by
   ALIGNING the attributes on the key `(node_id, k)`.
@@ -621,8 +622,8 @@ checkpoint makes a stream seek again.
   moved for T-405): `icelatte_wire::tls::{TlsMaterial, ClientMaterial, TlsStream}` —
   `TlsStream::accept` is the listener's side, `TlsStream::connect` the pooler's towards
   its upstream; the handshake completes inside its budget (a timed read under it), the
-  socket is blocking after it, and a record with no plaintext for us reads as "nothing
-  yet". `icelatte::tls` re-exports it.
+  socket is blocking after it, and a TLS record carrying no plaintext yet reads as
+  "nothing yet". `icelatte::tls` re-exports it.
 - **[S] The pooler's resumption credential** (§4, §12.38, DEC-38 — BL-04 in v1; T-405):
   `pooler_token` is an auth method like any other. The credential is the **host's** signed
   statement that a subject authenticated until T, bound (SHA-256 of its DER) to the
@@ -1061,7 +1062,7 @@ Concepts implemented or described from their NAME instead of from the contract:
 | T-410 tests | MCT-6.2's wire half was believed covered: the kernel filters the feed by grants, and a socket test showed only a refusal | the binding row says zero events from outside a granted subtree across 500 mutations — nothing showed it over a socket, and no mutant pinned the feed's filter | `mct_6_2_wire_a_granted_subtree_hears_nothing_from_outside_it`; M171 |
 | T-410 mutations | a mutant on the engine's reported `to` of a cancelled sibling survived | it equals the state the node is left in, which the emission reads anyway; only `from` is the engine's alone | retired as equivalent; the mutant asks for `from` |
 | T-409 mutations | three mutants (M22, M22b, M26) counted as killed while failing to compile | a compile failure is not a kill: no test ran, so three of §5's resume behaviors were uncovered — and one truly was (a watch that sent nothing) | re-pointed, a test written (ED-65); the script reports `BROKEN`, never `killed`, when no test ran |
-| T-409 spec draft | DEC-33's field table written from memory: choices as `u8` codes, `form` as a `u16` | the codec carries a choice as its token (`dense`, `finalizing`, `by_state`…) and `form` as a `u64` index; `created_at_us`/`age_us` are the only wide scalars beside the counts | the table re-derived from the codec before the entry landed — a name is not a definition (AGENTS rule 11) |
+| T-409 spec draft | DEC-33's field table drafted without the codec beside it: choices as `u8` codes, `form` as a `u16` | the codec carries a choice as its token (`dense`, `finalizing`, `by_state`…) and `form` as a `u64` index; `created_at_us`/`age_us` are the only wide scalars beside the counts | the table re-derived from the codec before the entry landed — a name is not a definition (AGENTS rule 11) |
 | T-314 kernel | cursors were removed only by a fetch of their own session: a session that ended with cursors open kept them forever | §8: "idle cursor TTL 60 s, server-side GC" | `forget_cursors` at session end, `gc_cursors` past the TTL |
 | T-401 listener | "compaction state" and "journal lag" taken as names to fill later | defined nowhere in the contract; a name is not a definition (rule 11) | DEC-41 defines both from the MANIFEST and the checkpoint counters; written here in §8a |
 | T-401 listener | mTLS tested as "the client's handshake fails" — and it passes: in TLS 1.3 the client completes before the server's verdict on its certificate | the refusal is the server's alert, met at the client's first byte | the tests assert the first byte or the call; the unit test says why (DEC-41 (2)) |

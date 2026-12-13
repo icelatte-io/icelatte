@@ -58,7 +58,7 @@ Global flags come **before** the command.
 | `--dir <dir>` | the Host's data directory, instead of the one the configuration names (`host.data_dir`); `--host` is its older name |
 | `--db <key>` | the database to act on |
 | `--profile <name>` | a shipped config profile: `dev`, `laptop`, `server`, `analytics` — the system layout's configuration, with its absolute paths |
-| `--config <file.toml>` | a host config file of your own (`--profile` or `--config`) |
+| `--config <file.toml>` | a custom host configuration file (`--profile` or `--config`) |
 | `--format text\|json` | `text` (default) or `json` — JSON Lines, one object per record |
 | `--subject <name>` | the author named in `ACTION` records (default `host`) — a label, not a login (below); a subject's name is a key (SPEC-01 §2) |
 | `--secrets <file>` | the secrets file (default: the config's `auth.verifier_path`) |
@@ -82,11 +82,11 @@ relative to the directory of that file — for `icelatte serve` and for the
 tool, from any working directory. The files of the data directory are named
 absolutely, except in the portable layout, where the data is beside the file.
 
-**A file of your own.** A `--config` file holds **every key** of the host
+**Custom configuration files.** A `--config` file holds **every key** of the host
 config (SPEC-02 §10), the `host` group with `data_dir` among them: nothing is
 defaulted inside a file, and a missing or misspelled key is refused by name,
 with the section it belongs to — a top-level table that is missing is said to
-be so. To write one, print a profile as a file and change what you need:
+be so. To write one, print a profile as a file and change what is needed:
 
 ```
 icelatte config show dev > host.toml      # a profile as a file: dev | laptop | server | analytics
