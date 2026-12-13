@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test evidence report (TASKS.md T-509; owner request 2026-12-08).
+"""Test evidence report (TASKS.md T-509, T-522).
 
     tools/test-evidence/run.py [--out DIR] [--name NAME] [--jobs N] [--only REGEX]
 
@@ -607,17 +607,29 @@ def read_gaps():
 
 
 def backlog_status(root):
-    """ED-n / SQ-n -> the status cell of its BACKLOG row."""
+    """ED-n / SQ-n -> the status cell of its BACKLOG row (active or archived register)."""
     status = {}
-    backlog = root / "BACKLOG.md"
-    if not backlog.exists():
-        return status
-    for line in backlog.read_text().splitlines():
-        cells = [c.strip() for c in line.split("|")]
-        if len(cells) >= 6 and re.fullmatch(r"(ED|SQ)-\d+(, SQ-\d+)*", cells[2]):
-            ids = re.findall(r"(?:ED|SQ)-\d+", cells[2])
-            for ident in ids:
-                status[ident] = cells[-2][:160]
+    for rel in ("docs/archive/DECISION-AND-DEFECT-REGISTER.md", "BACKLOG.md"):
+        backlog = root / rel
+        if not backlog.exists():
+            continue
+        for line in backlog.read_text().splitlines():
+            cells = [c.strip() for c in line.split("|")]
+            if len(cells) >= 5:
+                for col in (1, 2):
+                    if col < len(cells):
+                        cleaned = cells[col].strip("*` ")
+                        if re.fullmatch(r"(?:ED|SQ)-\d+(?:,\s*(?:ED|SQ)-\d+)*", cleaned):
+                            if rel.endswith("DECISION-AND-DEFECT-REGISTER.md") and len(cells) >= 7:
+                                state = cells[3]
+                                date = cells[4]
+                                where = cells[5]
+                                value = f"{state} ({date}) — {where}" if date and date != "—" else f"{state} — {where}"
+                            else:
+                                value = cells[-2]
+                            for ident in re.findall(r"(?:ED|SQ)-\d+", cleaned):
+                                status[ident] = value[:160]
+                            break
     return status
 
 

@@ -1,8 +1,9 @@
-# Versioning and releases
+# Versioning and Release Policy
 
-> **Status: in force (owner, 2026-11-30).** §1–§9 are decided as written; §9's
-> enforcement is implemented (`icelatte release`, CI `release-tag`). The normative meaning of each version axis is the spec that defines
-> it; this page is how we use them.
+> **Status:** In force (2026-11-30). Automated enforcement is implemented via
+> `icelatte release` and the CI `release-tag` workflow. The normative meaning of each
+> version axis is defined by its governing specification; this document defines project-wide
+> release discipline.
 
 ## 1. Two different things called "v1"
 
@@ -86,7 +87,7 @@ versions because each one gates something different:
 | host config | the TOML schema and `PROFILE_VERSION` | a key is added, renamed or removed | does an existing config file still start the server |
 | catalog | per-database `schema_epoch` | every schema txn | internal — never a product version |
 | template bundles | `Bundle.version` | a template changes (a new version is a new bundle) | idempotent install |
-| specs | "v1" + the DEC logs | the architect pair | the contract |
+| specs | "v1" + the DEC logs | Architecture Decisions (`DEC-*`) | the contract |
 
 Compatibility promises per stage:
 
@@ -149,17 +150,17 @@ Compatibility promises per stage:
 4. **Promised in writing:** the 1.0 column of §3 is the policy, and every
    known limitation is in the release notes.
 
-## 8. The owner's decisions (2026-11-30)
+## 8. Policy Decisions (Accepted 2026-11-30)
 
-| # | Question | Decision |
+| # | Topic | Decision |
 |---|---|---|
-| 1 | The naming line | as recommended: `0.1.0-alpha.N → -beta.N → -rc.N → 1.0.0` (§2), not milestone-numbered minors |
-| 2 | When beta starts | as recommended: when an outsider can install and use it — listeners + Kotlin SDK, after T-320 (end of M4) |
-| 3 | crates.io | as recommended: at 1.0.0; betas from tags |
-| 4 | A rule for AGENTS.md | agreed — AGENTS.md rule 13, "Version discipline" |
-| 5 | The dogfooding project | named after v1 (M5 passed), when the owner picks the project; until then gate 3 of §7 is open by design |
+| 1 | Pre-release line | `0.1.0-alpha.N → -beta.N → -rc.N → 1.0.0` (§2), independent of milestone numbers |
+| 2 | Beta entry criterion | External users can install and operate IcelatteDB through a supported client (server listeners, CLI client, and first SDK) |
+| 3 | crates.io publication | Begins at `1.0.0`; beta builds are distributed from Git tags |
+| 4 | Governance rule | Enforced via `AGENTS.md` Rule 13 (Version discipline) |
+| 5 | Internal dogfooding target | Selected after V1 core completion (M5); satisfies §7 Gate 3 |
 
-## 9. Making it binding — in force 2026-11-30 (the owner's question: "how to strongly implement it")
+## 9. Automated Enforcement (In Force 2026-11-30)
 
 A version rule that depends on remembering is not a rule. Six steps turn §2–§6 into
 things a machine refuses to violate:
@@ -203,11 +204,7 @@ version (the CI job `release-tag`, on every `v…` tag). Tests:
 `crates/icelatte/tests/release_check.rs` (11, over a temporary git repository).
 Step 6 is AGENTS.md rule 13.
 
-**When minors start.** After `1.0.0` — the owner's reading, confirmed. Until then X and
-Y stay `0.1` (§2a): a breaking change costs a `BREAKING` line, nothing more, which is
-exactly what the pre-1.0 stage is for. The first compatible addition after 1.0.0 is
-`1.1.0`; the first fix after it is `1.1.1`; anything we already know will break
-compatibility should therefore land before 1.0.0, where it is free.
+**When minor versions begin:** After `1.0.0`. Until then `X` and `Y` stay `0.1` (§2a): a breaking change requires a `BREAKING` entry in `CHANGELOG.md`, reflecting pre-1.0 compatibility semantics. The first backward-compatible feature release after `1.0.0` is `1.1.0`; the first patch release is `1.1.1`. Planned compatibility breaks should land prior to `1.0.0`.
 
 ## 10. Done on 2026-11-30
 

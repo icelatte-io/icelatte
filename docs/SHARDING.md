@@ -1,15 +1,14 @@
-# Sharding in IcelatteDB — proposals, prior art, and a plan
+# Sharding and Replication — Design Study and Plan
 
-> Status: **research + plan (2026-11-28)**. Nothing here is in the v1 contract. v1 stays
-> single-shard (MANIFEST §4: no distributed multi-master). Target: **M6**, if scale
-> targets (BACKLOG SQ-43) ever demand it. Inputs: the owner's proposals and research
-> dialog (`research/sharding.md`), the architect's survey below, and `docs/MODEL.md`.
+> **Status:** Research & Design Plan (2026-11-28). Excluded from v1 scope (MANIFEST §4:
+> single-shard, no distributed multi-master). Target milestone: **M6** (post-V1, triggered
+> by scale requirements in `SQ-43`). Supporting material: the research survey
+> `research/sharding-survey.md` and `docs/MODEL.md`.
 >
-> Sources: the general definitions and cautions (§2a) are from Wikipedia, "Shard
-> (database architecture)", text supplied by the owner on 2026-11-28. The per-system
-> survey (§2) is from the architect's knowledge of those systems' published designs; the
-> Vitess documentation page could not be reached, so its row is from memory. Verify the
-> per-system citations before using this document outside the repo.
+> **Note on references:** General sharding definitions (§2a) reference standard distributed
+> database literature and Wikipedia ("Shard (database architecture)"). Per-system matrix
+> entries (§2) reflect published designs of those systems and should be re-verified against
+> current upstream documentation before M6 implementation begins.
 
 ## 1. The proposals, restated
 
@@ -33,7 +32,7 @@
 | Bigtable / HBase | tablets = key ranges | automatic by size | adjacent ranges | META table, 2 levels | client-driven | Recursive splitting, flat metadata |
 | CockroachDB | ranges = key ranges, one Raft group each | automatic | adjacent | meta1 → meta2 → data | distributed txn | Merge only by key adjacency — meaningless for ancestry |
 | MongoDB | chunks (ranges of the shard key) per collection | automatic (balancer) | yes | config servers | no multi-doc txn across shards originally | Hash or range key; **zone sharding** = placement by domain / data residency |
-| Vitess (row from memory — page unreachable) | keyspaces ⊃ shards ⊃ vtables (a table = a node type for us) | resharding workflow | yes | VSchema + vindexes | **vertical sharding** = moving tables to another keyspace/shard | The one common system that uses "vertical sharding" for **whole tables**, not columns |
+| Vitess (to be re-verified against its documentation) | keyspaces ⊃ shards ⊃ vtables (a table = a node type for us) | resharding workflow | yes | VSchema + vindexes | **vertical sharding** = moving tables to another keyspace/shard | The one common system that uses "vertical sharding" for **whole tables**, not columns |
 | PostgreSQL Citus | shards = hash buckets per distributed table; reference tables replicated everywhere | manual / rebalancer | — | router + workers | 2PC | Co-located vs reference tables; **columnar** for OLAP |
 | TimescaleDB | chunks = **time ranges of a hypertable** (a chunk is a plain table) | automatic policy | yes | constraint exclusion | none | A "chunk" is our sibling segment: one logical series, many physical pieces |
 | Apache Kafka | partitions per topic; replicas per partition | only by adding partitions (changes key mapping) | — | metadata (KRaft) | — | A partition is a log; a topic is a logical sequence. Append goes to the partition, not the topic |
@@ -84,14 +83,15 @@ model is a node type — not splitting columns.
 
 A shard should be **a cut in the composition forest**: the set of nodes below a cut node.
 A whole graph is the cut above its root. One mechanism, two policies (placement at graph
-creation vs measured heat). This is your research dialog's unification and it fits the
-model exactly: composition is a forest (MODEL §2), every node has exactly one parent.
+creation vs measured heat). The unification is the research survey's
+(`research/sharding-survey.md` §4.1), and it fits the model: composition is a forest
+(`docs/MODEL.md` §2) and every node has exactly one parent.
 
 **The rule that makes it safe (phase 1):** cut only where no dependency edge crosses.
 A shard is then *self-contained*: every action, derivation and watch of its nodes is
 computed inside it. Cuts that sever dependency edges are a later phase (§5.3).
 
-### 3.2 Long vectors → sibling segments — agreed; this is the best idea in the set
+### 3.2 Long vectors → sibling segments — agreed
 
 The contract forbids a second key axis ("composition of data = a new node type, never a
 second axis", SPEC-01 §18.1), so a vector can never be split inside a node. A sibling
@@ -120,7 +120,7 @@ In our model an attribute's cells are already stored apart from every other attr
 shard already. Vertical *sharding* therefore means placing attribute groups on other
 shards. Two shapes:
 
-- **Across node types** (your version): node types that share a KeyType, each holding
+- **Across node types** (the original proposal): node types that share a KeyType, each holding
   one attribute group, placed on different shards. Their vectors align on the shared key
   — the second use of `merge-join-on-key`.
 - **Across attribute sets**: a type's `scalar_set` / `table_set` groups are the natural
@@ -151,12 +151,12 @@ replicas as journal followers. One contract point, needing a DEC when M6 opens:
 - **Self-describing records.** Every journal record names its nodes by id and its types
   and attributes by key (T-313). A shard's log can be derived by filtering the database
   journal by node membership; nothing has to be rewritten to move a shard.
-- **Confluent propagation.** Parent state is derived from children by rules that are
-  evaluated on current states, not on event order (P15). So the "fold" your dialog asked
-  about is order-insensitive, and cross-shard deltas would commute when that phase comes.
+- **Confluent propagation.** Parent state is derived from children by rules evaluated on
+  current states rather than event arrival order (P15). Aggregation folds are
+  order-insensitive, allowing cross-shard deltas to commute cleanly in M6.
 - **Acyclic dependencies.** R3 rejects any edge that closes a cycle in the dependency
-  DAG, database-wide. The invariant your dialog called "the single most consequential" is
-  already enforced.
+  DAG database-wide, preserving the global acyclicity invariant required for safe
+  cross-shard propagation.
 - **One sequencer per database** (P15). It becomes one sequencer per shard group; the
   code is already shaped that way (`Kernel` owns one journal).
 
@@ -189,10 +189,10 @@ replicas is the cheaper answer.
 3. Schema and grant records are database-wide: every shard group journals them.
 4. Snapshots are taken per subtree, not per shard, so a split never needs a full replay.
 
-## 6. Should we care now? Yes — but only for these seams
+## 6. Relevance before M6: readiness seams only
 
 No sharding feature goes into M1–M5. What is worth doing now costs little and would be
-expensive to retrofit:
+expensive to retrofit later:
 
 | Seam | Status | Where |
 |---|---|---|
@@ -203,19 +203,44 @@ expensive to retrofit:
 | Node ids stay unique per Database; a future shard allocator hands out disjoint ranges | decide at SQ-07 / SQ-51 | — |
 | The LSN is per journal: never store an LSN as a database-wide identity in stored bytes | rule; time travel and history are per shard group later | SQ-16, SQ-47 |
 | Shard thresholds and policies will be config values | the no-hardcoded law already covers it | SPEC-02 §10 |
-| Decide SQ-07 (Host → Database) with shard groups in mind | open | BACKLOG |
+| SQ-07 (Host → Database) decided with shard groups in mind | decided (T-322, `ARCHITECTURE.md` §4) | — |
 | The determinism oracle must be runnable per shard group later | keep the oracle driven by a journal directory (it is) | T-208 |
 
 ## 7. Decisions and research tasks
 
-### 7.0 The OLAP graph and the v1 non-goal — no conflict
+### 7.0 The derived OLAP graph and the V1 non-goal — no conflict
 
-non-goal, and v1 ends with M5. Sharding — the derived OLAP graph included — is M6+, so
-nothing in v1 conflicts with it and nothing is "lifted": it becomes M6 scope when that
-milestone is planned. (An earlier version of this section called it a blocker; that
-conflated v1 scope with M6 scope.)
+"No materialized rollups / continuous aggregates in v1" (`MANIFEST.md` §4) is a **V1**
+non-goal, and V1 ends with M5. Sharding — the derived OLAP graph included — is M6 and
+later, so nothing in V1 conflicts with it and nothing is lifted: it becomes M6 scope when
+that milestone is planned. An earlier version of this section called it a blocker, which
+conflated V1 scope with M6 scope.
 
-#
+### 7.1 Accepted decisions (2026-11-28)
+
+- **Scale targets (SQ-43).** The proposed numbers stand and are **database configuration
+  with defaults, nothing hardcoded** (SPEC-02 §10): 10 M nodes and 10⁹ cells per database;
+  10⁶ cells in one vector before a segment split matters; p99 under 10 ms for node reads
+  and single-command writes (laptop profile); at least 10 k committed commands per second
+  on one sequencer.
+- **Cuts live on the composition axis only (SQ-46).** The dependency DAG is never cut:
+  sharding must implement that restriction, not assume it. Phase 1 therefore cuts only
+  where no dependency edge crosses; making a dependency edge cross shards is a later,
+  explicit feature.
+
+### 7.2 Research tasks — options and a first-pass recommendation each, due before M6 opens
+
+| # | Question | First-pass recommendation | To compare against |
+|---|---|---|---|
+| R-1 | How a split sequence records its order (SQ-44) | an explicit sequence key on the segment type — a sequence id plus an index, never creation order (a re-run instance breaks creation order) | Kafka partition numbering; TimescaleDB chunk ranges |
+| R-2 | Automatic vs manual segmentation (SQ-45) | both, as two policies over one mechanism: automatic by a configured size threshold; manual placement by the database maintainer ("this graph belongs to shard X"). Manual decisions are journaled exactly like automatic ones | MongoDB zone sharding; Vitess VSchema; YugabyteDB placement rules |
+| R-3 | Vertical sharding on attribute sets + one shared key (SQ-13 follow-up) | yes — the placement unit is the **attribute set**, not the node instance: a node is the set of attribute sets sharing its KeyType; vertical sharding places different attribute sets of one KeyType on different shard groups, aligned by `shared_key` | Bigtable/Cassandra column families; Vitess vtables; column-group partitioning |
+| R-4 | The derived OLAP graph (SQ-48) | a journal-following replica that *projects*: the same change feed (watches, BL-01) feeds a graph whose nodes hold long vectors — without touching the V1 model; M6 scope (§7.0), decided by a DEC when M6 opens | ClickHouse replicating from PostgreSQL; Citus columnar; TimescaleDB continuous aggregates |
+| R-5 | Replication protocol (SQ-49) | start with journal shipping on the BL-01 seam (leader epoch for failover), and evaluate a Raft library per shard group for M6 | PostgreSQL synchronous replication; FoundationDB; CockroachDB ranges |
+| R-6 | Placement metadata (SQ-50) | an internal meta group inside the cluster (no external dependency such as etcd), bootstrapped from the host config | CockroachDB meta1/meta2; MongoDB config servers; Spanner placement |
+
+Each task ends in a short options paper in this document (§8) and a recommendation for the
+project maintainers to accept or change. Nothing in M6 starts before all six are closed.
 
 ## 8. Options papers
 

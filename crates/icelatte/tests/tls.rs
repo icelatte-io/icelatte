@@ -83,7 +83,7 @@ fn logged(marks: &[&str]) -> bool {
 // -- PROXY v2 (SPEC-02 §12.20) ------------------------------------------------------
 
 /// WPT-3.3: the PROXY v2 signature on a listener without
-/// `network.proxy_protocol` is the footgun — the connection closes at once,
+/// `network.proxy_protocol` is rejected immediately — the connection closes at once,
 /// nothing is sent first, and the log records `PROXY_V2_UNEXPECTED` for the
 /// peer. A connection that shares only the signature's first bytes is not a
 /// header: it reaches the frame parser, which answers with an ERROR.

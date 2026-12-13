@@ -2069,7 +2069,7 @@ fn address_of(peer: &str) -> &str {
 /// What precedes HELLO on a TCP connection (§12.20, §12.25). Behind a
 /// sender of PROXY v2 headers (`network.proxy_protocol`) the header comes
 /// first and the address it names is the connection's source. Elsewhere
-/// the signature is the footgun (WPT-3.3): the connection closes at once,
+/// the signature triggers the WPT-3.3 unexpected-header guard: the connection closes at once,
 /// by name, and no byte of it reaches a frame parser.
 fn proxy_head(
     stream: &mut Stream,
@@ -2124,7 +2124,7 @@ fn proxy_head(
                 address_of(&named).to_string()
             });
     }
-    // The footgun guard: the first bytes are peeked, never read — a
+    // Unexpected-header guard: the first bytes are peeked, never read — a
     // connection that is not a header proceeds untouched.
     let mut seen = 0usize;
     let mut peeked = [0u8; PROXY_V2_SIGNATURE.len()];

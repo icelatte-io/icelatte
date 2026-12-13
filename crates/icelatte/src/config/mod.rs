@@ -1,5 +1,5 @@
-//! Host configuration subsystem (SPEC-02 §10 — the "no hardcoded parameters"
-//! owner law).
+//! Host configuration subsystem (SPEC-02 §10 — no hardcoded parameters
+//! invariant).
 //!
 //! Contract points implemented here:
 //! - One host config file, TOML (SPEC-02 §12.4), six groups (§10 table).

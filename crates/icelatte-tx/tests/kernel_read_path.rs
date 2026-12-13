@@ -1676,7 +1676,7 @@ fn a_snapshot_scopes_to_a_graph_or_subtree_and_reads_your_own_txn() {
     let _ = project;
 }
 
-// -- T-521: the audit's F1 -------------------------------------------------------
+// -- T-521: SPEC-02 §12.47 vector snapshot metadata -------------------------------
 
 fn cells_append(kernel: &mut Kernel, node: NodeId, attr: &str, cells: Vec<(u64, Value)>) {
     kernel

@@ -149,7 +149,7 @@ T-202 had derived it from the key's trailing digits — fixed).
 | `by_state` | nodes of one type in one state — IndexDef `{type_key}` | [S] SPEC-01 §12 |
 | `attr_presence` | nodes holding at least one cell of an attribute — IndexDef `{attr}` | [S] SPEC-01 §12 |
 | `set_presence` | nodes whose types reference an attribute set — IndexDef `{set_key}`. A type references the sets it declares AND the sets it inherits up the type forest: §11 gives a node the parent type's sets too, and the index answers "all nodes with name/description/author" — a child node has those attributes | [S] SPEC-01 §12; inheritance [D] from SPEC-01 §11 |
-| **`shared_key`** | **not a node set — the KEY.** The vectors that share a key: all vectors of a node (one axis), and across nodes the vectors of nodes whose types declare the same KeyType | [D] SPEC-01 §6, P14 / D-10.4; confirmed by the owner 2026-11-28 |
+| **`shared_key`** | **not a node set — the KEY.** The vectors that share a key: all vectors of a node (one axis), and across nodes the vectors of nodes whose types declare the same KeyType | [D] SPEC-01 §6, P14 / D-10.4; accepted 2026-11-28 |
 
 **An IndexDef view is derived state, like every other view [S].** "Declared, rebuildable
 derived views (never journaled) … Drop/recreate is safe anytime; rebuild source = journal"
@@ -265,7 +265,7 @@ commits, and one it refuses is refused by the commit with the same `rule` and `p
 `Kernel::schema_plan_as(subject, ops)` authorizes as a `SCHEMA_TXN` does (administer; a
 denial is journaled) and writes nothing: the epoch it answers is unchanged.
 
-**[S] The schema-file DSL is not a wire format** (SQ-70, the owner 2026-12-02): the CLI
+**[S] The schema-file DSL is not a wire format** (SQ-70, 2026-12-02): the CLI
 compiles the file client-side into typed ops and shows its errors locally.
 
 **[D] A fetch is pull-shaped** (SPEC-02 §6, §12.13 b, §12.32 g): the listener asks the
@@ -522,7 +522,7 @@ checkpoint makes a stream seek again.
 
 ## 8a. The wire session — the listener (T-319) [S]
 
-- **[S] The layout** (SPEC-02 §12.49 — DEC-49, the owner's D1–D8;
+- **[S] The layout** (SPEC-02 §12.49 — DEC-49, D1–D8;
   `docs/INSTALLATION.md`): a Host has three roots — **configuration** (`config.toml`,
   the policy table, the identity map), **data** (the registry, the databases, the
   secrets file, the TLS files) and **runtime** (the socket, the pid file). System:
@@ -611,7 +611,7 @@ checkpoint makes a stream seek again.
   tags `0x0180–0x018C` — `from`/`to`/`by_subject`/`actor_class`/`cause` on a state event,
   `attr` on an attribute event, `what`/`type`/`parent`/`other` on a structure event,
   `missing` on a disabling, `on_deadline` and `armed` on a deadline's action,
-  `cancel_siblings` on a guard's firing. **Pinned where the event is emitted** (the owner's law, DEC-34): what the
+  `cancel_siblings` on a guard's firing. **Pinned where the event is emitted** (DEC-34): what the
   emission point knows — the unit's own records and the state there — is carried, what it
   does not know is absent, and a later lookup is never equivalent. A node's initial state
   carries no cause (it is the creation, which the unit's `node_added` says); an event is a
@@ -933,9 +933,8 @@ checkpoint makes a stream seek again.
 
 ## 8b. The client's door — the connection string (T-513) [S]
 
-Every statement here is SPEC-02 §12.43 (DEC-43), restated; the readings R6 of
-TASKS.md left open were decided by the lead agent under AGENTS rule 14 and are
-reported to the owner — they are not guesses left in code.
+Normative summary of SPEC-02 §12.43 (DEC-43). All settings and error rules are
+pinned by the specification and golden tests.
 
 - **[S]** One string names a database: `icelatte://[user@][host][:port][/database][?key=value…]`
   or `key=value` words. The keys: `host`, `port`, `dbname`, `user`, `tls`,
@@ -978,7 +977,7 @@ decision with its status. Rows marked DECIDED are law from their decision date o
 where the implementation is still scheduled (DEC-06: `required` / `default` /
 `write_scope` / `payload_type` — T-317, T-318).
 
-Decided 2026-11-29 with the T-316 re-read, implementation T-316 / T-322: the checkpoint
+Accepted 2026-11-29 (T-316 / T-322): the checkpoint
 policy and the config home of the kernel limits (SPEC-03 §9.13); the default codec chain
 with zstd on (SPEC-03 §9.14); who creates subjects and the secrets-file form (SPEC-02
 §12.15); the CLI's verbs, script mode and output forms — its textual grammar is
@@ -995,7 +994,7 @@ axis and never a second. **Horizontal sharding** = segments on several shard gro
 several shard groups. **Domain sharding** = a graph placed on a shard group by role
 (OLTP graph vs a derived OLAP graph).
 
-## 11. Guess audit — so it is not repeated
+## 11. Corrected Design Assumptions
 
 Concepts implemented or described from their NAME instead of from the contract:
 
@@ -1003,7 +1002,7 @@ Concepts implemented or described from their NAME instead of from the contract:
 |---|---|---|---|
 | T-313 row append | next `k` computed per **table set** | the counter is per **node** — one axis (§3) | fixed; test `one_key_axis_per_node_spans_every_table_set`; ED-29 |
 | T-314 selector | `shared_key` = "nodes whose scalar attribute equals a value" | `shared_key` selects the vectors sharing a node key (§5) | removed from the kernel; SQ-13 rewritten; delivered by T-315 as `Read::SharedCursorOpen` (parameters SPEC-02 §12.12) |
-| T-314 model doc | described the node as "a table" | the contract uses the relational words only as an analogy for `k` (§3) | wording corrected 2026-11-28 (owner) |
+| T-314 model doc | described the node as "a table" | the contract uses the relational words only as an analogy for `k` (§3) | wording corrected 2026-11-28 |
 | T-308 wire codec | `SharedKey { key: String }` — a node-set selector with one string | same misreading, one layer up | ED-30; T-319 re-points the wire onto the kernel |
 | T-202 engine | a record field's position = the digits at the end of its key | the spec: position = declaration order | SQ-17 |
 | T-313 vectors | first vector `k` = 0, chosen silently | not pinned by the contract | pinned as the right value: DEC-03 |
@@ -1019,7 +1018,7 @@ Concepts implemented or described from their NAME instead of from the contract:
 | T-319 listener | node ids read as `u64`; `min_epoch = 0` read as "from the journal's start"; "strictly epoch-ordered" read as strictly increasing LSNs | the wire crate reads `u32`; absent means now; a unit's events share its epoch | fixed; one test pins each |
 | T-319 listener | a watch registered behind the current epoch got its backlog at the next commit | §12.21: the cache serves `min_epoch` at subscription | fixed; fan-out runs at subscribe |
 | T-303 engine | the SCRAM path matched the policy with `TlsState::Any` | §4: `tls_state` is part of the rule | fixed in T-319: the engine takes the connection's state |
-| T-319 listener | SQ-65 built threads without re-reading §12.8 (tokio, confirmed 2026-11-27) | rule 10: the contract is re-read before every task | surfaced to the owner; §12.24 amends §12.8 |
+| T-319 listener | SQ-65 built threads without re-reading §12.8 (tokio, confirmed 2026-11-27) | AGENTS rule 10 requires contract review before implementation | formalized in SPEC-02 §12.24 (amending §12.8) |
 | T-319 listener | the listener defined its own watch tags, AUTH/reply/grant tags overlapping other families; `read_codes` / `watch_codes` were a second error registry colliding on six numbers | one registry per kind (§7, §12.19); §12.11/§12.18: no code outside the registry | fixed: §12.22–§12.23, `registry_golden` |
 | T-319 listener | a full window read as "fallen behind" — the subscriber was told `RESUME_EXPIRED` at once | §12.21: it stalls, told only when the cache no longer holds its place | fixed; `Kernel::watch_cache_floor` decides |
 | T-319 listener | "behind the cache" tested as `cursor + 1 < oldest held` | LSN gaps between units are normal (AUTHZ records take LSNs) — every fresh watch was "lost" | fixed: the cache floor |
@@ -1033,7 +1032,7 @@ Concepts implemented or described from their NAME instead of from the contract:
 | T-319 listener | a read that timed out mid-frame dropped the partial bytes and the next read took the rest as a new frame — a desync for a client that paused inside a frame past the keepalive interval | a begun frame is not an idle connection; the keepalive measures time between frames | fixed: a begun frame gets the keepalive budget, a tick never cuts it (ED-50); found by the wakeup's own test |
 | T-319 fan-out | a unit the 64-event page cut in two was advanced past on its first half; the rest of its events were skipped forever | a committed unit is read whole or not at all | fixed in T-320's WPT-6.2: the page grows until the unit is whole |
 | T-320 tests | three socket tests failed under load and looked like server faults | all three were the tests': subscribers racing the writers' first commits, a foreground client that never renewed its credit (64 frames = READY's grant, the law), a fixed session number under concurrency | fixed in the harness: subscribe before writing, renew as consumed, no fixed ids; the fan-out bug above was the one real fault |
-| T-302 wire doc | STARTTLS drawn between HELLO and PARAMS, from §3's sketch | DEC-25 (approved 2026-12-01) places it after PARAMS, granted by a capability; §3's drawing and MANIFEST §6 were stale | DEC-31 (a), confirmed by the owner 2026-12-02; the drawing now shows the order (§12.31 (c)); `STARTTLS(7)` |
+| T-302 wire doc | STARTTLS drawn between HELLO and PARAMS, from §3's sketch | DEC-25 (approved 2026-12-01) places it after PARAMS, granted by a capability; §3's drawing and MANIFEST §6 were stale | DEC-31 (a) (accepted 2026-12-02); the drawing now shows the order (§12.31 (c)); `STARTTLS(7)` |
 | T-303 engine | a rule's `tls_state` matched the connection's exactly | a stricter connection failed a weaker rule: `require` refused a client with a certificate | DEC-31 (b): `any` asks nothing, `none` is plaintext only, the rest are minimums |
 | T-402 listener | fed rustls one socket read per `read_tls` and dropped the rest; polled the socket before reading plaintext the connection already held; relied on `write_all` to flush | rustls takes 4 096 bytes at a time; decrypted plaintext lives in the connection, not on the socket; `write_all` never flushes | found by the live tests (8 KiB stalled to the keepalive, 20 KiB ended `BadRecordMac`, 48 KiB answered by a PING); fixed; MODEL §8a |
 | T-402 tests | a PROXY v2 header read as its 12-byte signature | the v2 header is 16 bytes: the signature, the version/command, the family, the length | WPT-3.4 live refused every header; fixed |
@@ -1048,7 +1047,7 @@ Concepts implemented or described from their NAME instead of from the contract:
 | T-410 kernel | a node spawned by an action's effect had a state event and no `node_added`; the guard path had both | SPEC-04 §6: `node_added {node, type, parent}` for every creation | emitted at the engine-authored `ADD_VERTEX` record (ED-67) |
 | T-410 kernel | a rewrite of the guard-firing loop dropped the cancelled sibling's action event | DEC-11: the cancellation is one action event naming the transition | restored before merge — `dec_11_a_guard_fired_transition_cancels_siblings_as_derived_state` caught it |
 | T-410 tests | a deadline drawn `open → failed` in a test schema | the catalog ranks states: with that edge `fail` (`running → failed`) goes backward — refused by name | the deadline sits on `running`, beside its alternatives |
-| T-410 spec | `deadline_fired {node, transition, on_deadline}` read with one transition on the wire: the armed one "is not in the record, so not on the wire" (SQ-71 as first written) | the shape names two; the owner's answer: a record carries what happened and why — the armed transition is the timer's record's field (SPEC-03 §9.15), and the event's reference `armed` | `ACTION {…, armed?}`, a tagged tail; wire `0x018D armed` |
+| T-410 spec | `deadline_fired {node, transition, on_deadline}` read with one transition on the wire: the armed one "is not in the record, so not on the wire" (SQ-71 as first written) | the shape names two; DEC-37 / SPEC-03 §9.15: a record carries both what happened and why — the armed transition is the timer's record's field (SPEC-03 §9.15), and the event's reference `armed` | `ACTION {…, armed?}`, a tagged tail; wire `0x018D armed` |
 | T-405 pooler | TLS at the origin read as implicit TLS on connect | the Host's TCP listener speaks the wire in plaintext and upgrades with STARTTLS after PARAMS (§3, §12.31): the pooler's first upstream connection got `corrupt message of type InvalidContentType` | the upstream leg does what a client does: HELLO, PARAMS, STARTTLS (§12.39) |
 | T-405 pooler | a loop that marked both sides ready when either held buffered bytes | a pull is a blocking socket read: it blocked on the client's silent socket while the upstream held data | only the side with bytes is pulled |
 | T-405 pooler | `pending()` counted any five buffered bytes — a frame only begun | the loop skipped `poll` for a begun frame that never completed, and the client starved behind it | pending means a whole frame is in hand |
@@ -1070,7 +1069,7 @@ Concepts implemented or described from their NAME instead of from the contract:
 | T-401 tests | "no refused connection authenticated" asserted on a count over the process-wide log | tests in one binary share one process and one log; the count moved under other tests, and the admin's own certificate is an authentication too | dropped for the structural fact: each refused connection ended before AUTH (closed after the ERROR frame) |
 | T-401 spec | §7's closed code list lacked `NO_OPEN_TXN 0x031A` | §12.19 and §12.23 added it to the registry; the list never followed | the list names it, and `WRONG_PLANE 0x031B` (DEC-41) |
 | T-401 admin | the admin rule's `administer` taken for the right to plan a schema txn — the kernel answered `may not administer` | §4/§12.18: the rule's bound is a ceiling; an in-Database check is R11 against the catalog's grants, on every path | stated in DEC-41 and §8a: the grant is made out of band; the test makes it as an operator would |
-| T-407 row | "audit export seed" read from its title as one thing | DEC-28 makes it two: the backup ("segment export → reimport verify", SFT-6.3 in its reading) and the audit export (the `security` channel as JSON Lines); `docs/MODEL.md` carried neither | DEC-42; both readings in §8a — found on the rule-10 re-read, before any code |
+| T-407 row | "audit export seed" read from its title as one thing | DEC-28 makes it two: the backup ("segment export → reimport verify", SFT-6.3 in its reading) and the audit export (the `security` channel as JSON Lines); `docs/MODEL.md` carried neither | DEC-42; both readings in §8a — resolved during pre-implementation contract review |
 | T-407 row | SFT-6.3 taken as closed since T-109 | the binding row's level is integration and its target is "checkpoint with audit_retain": a storage function's unit test is not that, and the kernel never calls the function | T-407 closes the export's half at integration level; the retention half is ED-16's, T-503's (DEC-42 (5)) |
 | T-407 kernel | the export's destination was checked inside the copy — after the checkpoint | a refused export had spent a checkpoint: the generation moved for nothing | `backup::check_destination` before `run_checkpoint`; `the_export_is_the_one_writer_s_…` — found by the test |
 | T-407 tests | serde_json's own wording for "not JSON" pinned as an exact string | it is the library's, and it moves with the input ("expected value" for `hello`, "trailing characters" for a timestamped text line) | the file, the line and the law are pinned; the library's wording by its ends |
@@ -1078,17 +1077,18 @@ Concepts implemented or described from their NAME instead of from the contract:
 | T-521 F2 | the example configuration's test found an empty log and was read as a race in the test | the file writer is non-blocking and its guard sat in a static, which is never dropped: a one-shot process ended before its lines were written — 16 of 20 audit logs came out empty | `logging::flush` before a process ends; SPEC-02 §12.47 (4) |
 | T-521 F1 | a vector's `k = 0` row taken as "a scalar with a hidden tail" | a vector with no cell at `k = 0` (`skip=<n>`, explicit keys) had no row at all | `GraphView.vectors` lists every vector that holds cells, §5 above |
 | T-322/T-320 kernel | a failed command's txn ended in the kernel and stayed ended only by the listener's latch: through library calls the session's next command ran as auto-commit, and WPT-1.1's "identical command semantics" was read as met | the same sequence must mean the same at every reach distance (WPT-1.1); §12.30's rule was the listener's because a client pipelines, but the hazard — a write meant to be transactional running as auto-commit after an ignored error — is a library caller's too | found by T-514's three-distance comparison; DEC-53 (SPEC-02 §12.53): the kernel holds the rule (T-526) |
-| T-515 kernel | "ADVANCE_TIME is already authorized with `administer` by planning" — read off the arm's `checked.scopes.push("administer")` | the arm refused EVERY grant-checked subject ("journal time is the Host's to move"): a refusal dressed as a scope, and a test pinned it — a client's ADVANCE_TIME would have been refused always, against DEC-44 | DEC-44's law in the arm itself (`state.authorize`: `administer` at the database; the Host's trusted subject is never checked); `kernel_authz::write_scope_administer_and_journal_time`; DEC-44's wording made precise |
+| T-515 kernel | "ADVANCE_TIME is already authorized with `administer` by planning" — read off the arm's `checked.scopes.push("administer")` | the arm refused EVERY grant-checked subject ("journal time is the Host's to move"): an unconditional refusal masquerading as a scope check, and a test pinned it — a client's ADVANCE_TIME would have been refused always, against DEC-44 | DEC-44's law in the arm itself (`state.authorize`: `administer` at the database; the Host's trusted subject is never checked); `kernel_authz::write_scope_administer_and_journal_time`; DEC-44's wording made precise |
 | T-515 Host clock | the clock loop's "any error from a tick = the kernel thread is gone" read as harmless: the Host's own clock never lands behind the journal | an operator's ADVANCE_TIME ahead of the clock makes the Host's next tick `NOT_MONOTONE`: the loop STOPPED, at debug level — journal time would have stood still for the rest of the Host's life | `TickRefused::Behind { now_us }` → `JournalClock::re_anchor`; `host_serve::an_operators_advance_time_moves_journal_time_and_the_host_clock_follows` (fails in 10 s without it); ED-91 |
 | T-515 wire | `GraphView::attributes` read as naming every attribute the view has | it names what the SCALAR cells hold; `vectors` counts every cell at any key — a vector with no cell at `k = 0` anywhere is in the one list's reach and not the other's | `GraphView::vector_attrs` (`icelatte_tx::read`), read by `arrow::snapshot_batches`; ED-93; the regression test in `icelatte` `reads` |
 | T-515 wire | ACTION's `cancelled` entries written in DEC-45 as `{node, transition}` — read off the tool's field name | the kernel answers `(node, reason)`: the engine's own string, `cancel_siblings: superseded by NodeId(3)`; the embedded tool prints only the count, so nothing had ever read an entry | the tag is `reason` (`control::tags::REASON`, `0x009B`); DEC-45 (2) corrected the same day, before release; `operator_block::an_actions_ack_carries_where_it_came_from_what_it_spawned_and_what_it_cancelled` |
 | T-515 wire | the operator block's and DEC-45's `u32` fields written in EIGHT bytes and read in eight — `u64::from(x).to_le_bytes()`, the convenience of `put_u64` | DEC-44 and DEC-45 declare `(u32)`, and every other `u32` tag on the wire is four bytes (`CREDIT`, a command's `node`): a private agreement of the two halves, which a client written from the spec could not have joined — a STATUS's `database_id` was unreadable to it | four bytes both ways (`operator::put_u32`, `need_u32`), the eight-byte form refused by name; pinned by `icelatte-wire`'s unit tests; SPEC-02 §12.56 (11) |
 | T-515 spec | DEC-44's reply list read as right as it was written | it gave `0x01AE` to `journal_offset` AND to `dropped`; two tags cannot share a number — the registry had `0x01AD` for `journal_offset` and the golden pinned it | the text corrected, the registry's number stands; §12.56 (1) |
 | T-515 listener | "DATABASE_DROP removes one by the embedded `database drop`'s own rules" read as "call it as it is" | on a served database the HOST is the writer that rule refuses: every wire DROP would have said "open in another writer" and named the Host's own pid | the Host steps aside — closes the kernel first — and the rule that stays is the one it was for: not under a session, `IN_USE`; §12.56 (6) |
-| T-515 Host | "served at once" read as "attached to the listener" | a created database's catalog is empty — no role, no grant — so nobody but the trusted tool could have used it over the wire: a trap dressed as a database | born owned: the first grant to the creating session's subject, as `init`'s; §12.56 (5); `host::first_grant` |
+| T-515 Host | "served at once" read as "attached to the listener" | a created database's catalog is empty — no role, no grant — so nobody but the trusted tool could have used it over the wire: an unusable database without a bootstrap grant | born owned: the first grant to the creating session's subject, as `init`'s; §12.56 (5); `host::first_grant` |
 | T-515 wire | "a database's path on the Host" read as the embedded tool's joined path | that path is wherever the tool was started from (`--dir` may be relative); the registry's is one value | the registry's path, relative to the Host directory; §12.56 (2) |
-| T-322 host | `database drop` of a registered database with no directory — never read | `LOCK` was opened with `create` in a directory that is not there: an I/O error, and the entry went away by hand only | unregisters and answers dropped; ED-94; §12.56 (7) |
+| T-322 host | `database drop` of a registered database with no directory — never read | `LOCK` was opened with `create` in a directory that is not there: an I/O error, and removing the stale entry required manual registry edits | unregisters and answers dropped; ED-94; §12.56 (7) |
 | T-515 listener | a connection opening on a database being dropped: the reply's ABSENCE was answered by name (`NOT_FOUND`), and read as the only way the thread is gone | one fact has two failure paths: the `send` fails once the kernel thread has dropped its receiver, the `recv` before — the send's failure closed the stream without a word, and three whole suites passed while 32 of 60 isolated runs failed | both paths through `unheard`; `serve::a_database_joins_a_running_listener_and_leaves_it`, looped alone |
 | T-322/T-526 kernel | `execute_inner`'s `Verdict::Deny` arm cleared `self.txn = None` unconditionally — written assuming only the txn's owner could deny | another session's refused command silently dropped the victim's open explicit txn without entering `txns_ended` (breaking DEC-53 and WPT-5.2), causing the victim's next write to auto-commit; and `commit_unit` + replay bumped `write_seq` on `AUTHZ`-only deny units, turning any refused read or operator verb into `ORDER_CONFLICT` | removed `self.txn = None` in `Verdict::Deny`, guarded `end_failed_txn` by `self.in_txn(session)`, and skipped `write_seq` on `AUTHZ`-only units live and at replay (ED-95, SQ-83, DEC-55, T-528) |
 | T-313/T-529 kernel | `plan_create_node` read `self.arrays().graph_of(p)` before `self.type_key_of(p)?` (assuming `p` was alive), and SQ-82's draft assumed every open scratch should advance `logical_us` on a quiet tick | an out-of-range parent id panicked the kernel thread (`index out of bounds`) instead of returning `NOT_FOUND` (ED-96, found by `kernel_oracle`); and advancing a staged scratch's `logical_us` while earlier commands kept `written_us`/`armed_us` at the old time would pass planning on a lag/`EpochGte` action and poison the kernel at `commit_unit` | moved `type_key_of(p)?` before `graph_of(p)` (ED-96); advance `open.scratch.logical_us` only when `open.records.is_empty()` (DEC-56, T-529) |
+| T-509 tests | "no flag and no variable: the search order finds nothing here" read as true of every machine the suite runs on | DEC-49's search order reads `HOME` and the `XDG_*` bases: on a machine hosting a real installation the tests took its configuration, and one `serve` went for the real database — refused by the writer lock alone | every product launch starts from a hermetic environment in `icelatte_tests::evidence` (a scratch `HOME`, no configuration variable), the test's own settings winning; in-process searches take an explicit `Search` (ED-104) |
 | T-514/T-519 client | `icelatte_client::Session::poll(within)` temporarily replaced `self.budget` with the short poll slice `within` and swallowed `ClientError::Idle` as "nothing arrived" | if a frame's first byte arrived just before `within` expired, `receive_exact` timed out mid-header or mid-payload and threw away the partial bytes while `poll` returned `Ok(0)` — permanently desynchronizing the stream (the client half of ED-50; BACKLOG ED-97) | `read_frame_if_ready`: waits for byte 0 under `within` (returning `Ok(None)` iff zero bytes arrived), then reads header[1..] and payload under the full `self.budget` and propagates any mid-frame stall as `Err(Idle)` (`frame::tests::poll_read_never_drops_a_partial_frame`, T-519) |

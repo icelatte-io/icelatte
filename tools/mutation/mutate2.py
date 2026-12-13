@@ -5,9 +5,8 @@
     setsid nohup python3 tools/mutation/mutate2.py tools/mutation/mutants_tNNN.py &
     tools/mutation/wait_on.sh mutate 60           # the wait, in slices
 
-The scripts live in the repository (they died in /tmp with the power-off of
-2026-12-04 — BACKLOG ED-71); the copy, the build directory, the status file and
-the log stay under /tmp/opencode, which is scratch.
+The runner scripts live in the repository; scratch artifacts (isolated source
+copy, build target directory, status file, and logs) stay under /tmp/opencode.
 
 Each mutant is (id, path in the copy, old, new, command). `old` must occur
 EXACTLY once in the file, or the mutant is SKIPped (never applied blind).

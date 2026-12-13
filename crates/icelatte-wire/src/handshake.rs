@@ -17,7 +17,7 @@
 //! - PROXY v2 (WPT-3.3/3.4): a listener with `proxy_protocol = true` MUST
 //!   see the 12-byte v2 signature first (stripped before HELLO, peer
 //!   address extracted for the policy table); a listener WITHOUT it closes
-//!   instantly on signature bytes (`PROXY_V2_UNEXPECTED`) — the footgun
+//!   instantly on signature bytes (`PROXY_V2_UNEXPECTED`) — unexpected-header
 //!   guard, never desync.
 
 use std::fmt;
@@ -144,7 +144,7 @@ pub struct Negotiated {
 /// PROXY v2 signature (12 bytes).
 pub const PROXY_V2_SIGNATURE: &[u8; 12] = b"\x0D\x0A\x0D\x0A\x00\x0D\x0A\x51\x55\x49\x54\x0A";
 
-/// WPT-3.3 footgun guard: does the stream START with the v2 signature?
+/// WPT-3.3 unexpected-header guard: does the stream START with the v2 signature?
 pub fn looks_like_proxy_v2(first_bytes: &[u8]) -> bool {
     first_bytes.len() >= 12 && &first_bytes[..12] == PROXY_V2_SIGNATURE
 }

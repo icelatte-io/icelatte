@@ -16,9 +16,9 @@
 notes = [
   "**Nothing here is signed.** Every test is in `review`: the Supervisor's gate has not run, so no spec test ID has a Supervisor sign-off yet — it closes with **T-505** (M5), the full acceptance run under the Supervisor.",
   "**One run, twice.** Each test ran alone in its own process, and the whole suite ran once as CI runs it (`logs/03-cargo-test-workspace.log`). A flake that needs contention would not necessarily show: the per-task habit is three runs under 3× load (STATE.md), which this report did not repeat — it belongs to **T-505**.",
-  "**No fuzz campaign over the decoders.** The specs' level \"fuzz\" is carried by the two seeded oracles (`kernel_oracle`, `determinism_oracle`): valid logs from a seed, two runs compared. `fuzz/README.md` records that a determinism target \"adds little to a two-run comparison\" and that `fuzz_targets/` would be created at T-208 — it was not. What nothing tests is the law \"refuse, never guess\" on malformed input (SPEC-03 §8): no test hands a decoder damaged or hostile bytes. Fix: **T-511**, proposed with its plan on 2026-12-08 — the owner's call.",
-  "**The JVM halves are not here.** WPT-2…5's acceptance mirrored from the JVM (**T-311**) and every MCT ID (**T-312**) are the Kotlin track (T-311 → T-312 → T-408 → T-403 → T-404), which has not started.",
-  "**In-process database tests keep no application log.** The kernel and the listener run inside the test process and emit their log events to no subscriber (three binaries carry an ad-hoc capture of their own). For those sets there is no application log to pair — see each set's first gap. **T-510**, proposed with its plan on 2026-12-08, closes it.",
+  "**No fuzz campaign over the decoders.** The specs' level \"fuzz\" is carried by the two seeded oracles (`kernel_oracle`, `determinism_oracle`): valid logs from a seed, two runs compared. `fuzz/README.md` records that a determinism target \"adds little to a two-run comparison\" and that `fuzz_targets/` would be created at T-208 — it was not. What nothing tests is the law \"refuse, never guess\" on malformed input (SPEC-03 §8): no test hands a decoder damaged or hostile bytes. Fix: **T-504.2** *(alias T-511)*, optional M5 hardening task.",
+  "**The JVM halves are not here.** WPT-2…5's acceptance mirrored from the JVM (**T-431**) and every MCT ID (**T-432**) belong to `M4.3` (SDKs and gateways), which has not started.",
+  "**In-process database tests keep no application log.** The kernel and the listener run inside the test process and emit their log events to no subscriber (three binaries carry an ad-hoc capture of their own). For those sets there is no application log to pair — see each set's first gap. **T-504.1** *(alias T-510)* closes it.",
 ]
 
 [structural]
@@ -39,7 +39,7 @@ notes = [
 
 [level.fuzz]
 notes = [
-  "A seeded oracle, not a fuzz campaign: the same seeds every run, the coverage asserted by the oracle itself (`ICELATTE_ORACLE_LOGS` overrides the count; this run used the default). A campaign over the decoders is **T-511**, proposed with its plan on 2026-12-08 (the owner's call).",
+  "A seeded oracle, not a fuzz campaign: the same seeds every run, the coverage asserted by the oracle itself (`ICELATTE_ORACLE_LOGS` overrides the count; this run used the default). A campaign over the decoders is **T-504.2** *(alias T-511)*.",
 ]
 
 # ---- unit sets -------------------------------------------------------------
@@ -177,7 +177,7 @@ notes = [
 
 [set."icelatte.release_check"]
 notes = [
-  "It runs `icelatte release` against a temporary git repository. It does not cut or push a real tag: the first real cut (`v0.1.0-alpha.2`, `docs/VERSIONING.md` §9) is the owner's.",
+  "It runs `icelatte release` against a temporary git repository. It does not cut or push a real tag: the first real cut (`v0.1.0-alpha.2`, `docs/VERSIONING.md` §9) is a manual release action.",
 ]
 
 [set."icelatte.logging"]

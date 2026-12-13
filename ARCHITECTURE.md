@@ -79,7 +79,7 @@ domain neutrality (§7) · polyglot split (P10) · timer wheel as the only time 
 
 Layering law: gateways are protocol *clients*; there is no second path into the core.
 
-**Configuration subsystem (owner law: no hardcoded parameters).** Every tunable — limits,
+**Configuration subsystem (invariant: no hardcoded parameters).** Every tunable — limits,
 flow-control windows, timer granularity, worklist depth, merge thresholds, arena budgets,
 thread pools, TTLs — is a config parameter with documented default, safety clamp, unit and
 description, held in **one host config file** together with the auth policy table.
@@ -135,7 +135,7 @@ icelatte/                    (github.com/icelatte-io/icelatte)
 **Dependency rules:** strictly downward; `wire` never touches `storage` directly; `core`
 has zero I/O (keeps library mode pure and fuzzing fast); Kotlin side lives in a separate
 repo (`sdk-kotlin`, `gateway-mcp`, `gateway-rest`) consuming the wire protocol only —
-one repository per non-Rust SDK (SQ-62, owner 2026-11-30). The contract they consume is
+one repository per non-Rust SDK (SQ-62, 2026-11-30). The contract they consume is
 produced by THIS repository: the specs, a machine-readable frame schema and the
 conformance suite. A Rust client, if ever, is a workspace crate.
 No async runtime in kernel crates — `wire`/`admin` own tokio/tonic and hand commands to
@@ -165,7 +165,7 @@ Host ─► Database (isolated: catalog, journal, node-id space)
 
 Node addressing = `(database, node_id)`; cell addressing = `(database, node_id, attr_id, k)`.
 
-**The Host directory and its registry (DEC 2026-11-29, owner — BACKLOG SQ-07).** A Host
+**The Host directory and its registry (DEC, 2026-11-29 — SQ-07).** A Host
 that hosts several Databases keeps them under ONE Host directory: `<host>/<key>/` is one
 database directory (SPEC-03 §1) and `<host>/databases.toml` is the registry — a HOST
 file, so SPEC-03 §2's "the only mutable file" stays true inside every database:

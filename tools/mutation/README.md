@@ -1,26 +1,30 @@
-# Mutation and stress runners (AGENTS.md rule 15)
+# Mutation and Stress Test Runners
 
-Test tooling, kept in the repository because `/tmp` did not survive the
-power-off of 2026-12-04 (BACKLOG ED-71). Scratch — the copy of the tree, the
-build directory, the status files — stays under `/tmp/opencode`.
+Repository-tracked test tooling supporting `AGENTS.md` Rule 15. Scratch artifacts (isolated
+source copy, Cargo target directory, status files, and logs) are stored under `/tmp` and
+never touch the working tree.
 
-| File | What it does |
+| Script | Purpose |
 |---|---|
-| `mutsync.sh` | copies the tree to `/tmp/opencode/mutcopy` by checksum, never preserving mtimes |
-| `mutate2.py <mutants.py>` | applies one mutant at a time in the copy, runs the tests each names, and reports `KILLED`, `SURVIVED`, `BROKEN` (nothing ran — not a kill), `TIMEOUT`, `SKIP` (the pattern is not found exactly once); `--check` only checks the patterns |
-| `wait_on.sh <mutate\|stress> <seconds>` | waits in slices and prints the progress line (exit 0 finished, 3 still running, 1 gone without finishing); a run in flight is the live process behind the runner's pid file (`mutate.pid`, `stress.pid`) — a name match missed a running `cargo test` once and the wait gave up early |
-| `stress.sh <runs>` | the whole workspace suite N times, with a progress line every 15 s; `finished` replaces `running` on line 1 of `stress.status` when the runs end (it was appended below it, where the wait never looked) |
-| `mutants_tNNN.py` | the mutants of one task: `(id, path in the copy, old, new, command)` |
+| `mutsync.sh` | Syncs the repository into `/tmp/opencode/mutcopy` by checksum without preserving mtimes, ensuring Cargo rebuilds modified files |
+| `mutate2.py <mutants.py>` | Applies one mutant at a time in the isolated copy, runs its targeted test binary, and classifies outcomes as `KILLED`, `SURVIVED`, `BROKEN` (compile failure — never counted as a kill), `TIMEOUT`, or `SKIP` (`--check` validates patterns only) |
+| `wait_on.sh <mutate\|stress> <seconds>` | Polls a detached run in bounded slices using its PID file (`mutate.pid`, `stress.pid`) and prints progress (exit `0` finished, `3` running, `1` terminated unexpectedly) |
+| `stress.sh <runs>` | Executes `cargo test --workspace` `N` consecutive times detached, updating `stress.status` every 15 s |
+| `mutants_<id>.py` | Per-task mutation specifications: `(id, relative_path, old_snippet, new_snippet, cargo_test_cmd)` |
 
-```
+## Usage
+
+```sh
 tools/mutation/mutsync.sh
 python3 tools/mutation/mutate2.py tools/mutation/mutants_tNNN.py --check
-(setsid nohup python3 tools/mutation/mutate2.py tools/mutation/mutants_tNNN.py > /tmp/opencode/mutate.out 2>&1 &)
+setsid nohup python3 tools/mutation/mutate2.py tools/mutation/mutants_tNNN.py > /tmp/opencode/mutate.out 2>&1 &
 tools/mutation/wait_on.sh mutate 60
 ```
 
-Laws learned the hard way (STATE.md has the stories): run every target
-unmutated in the copy before a run's verdicts count; never stop a run with
-`pkill -f <pattern>` written plainly — it kills the shell that runs it (write
-`[m]utate2\.py`); a test that launches its own test binary must carry a
-product-mode guard, or one mutant turns it into a fork bomb.
+## Operational Invariants
+
+- Run unmutated baseline tests in the isolated copy before trusting mutation verdicts.
+- Tests that spawn their own test binary must guard recursion with a dedicated environment
+  variable to prevent fork storms under mutation.
+- When stopping a background runner manually, use bracketed process patterns (e.g.,
+  `pkill -f '[m]utate2\.py'`) to avoid matching the invoking shell.

@@ -1,8 +1,8 @@
 # SPEC-04 — MCP Surface Specification
 
 > IcelatteDB v1 · Emergenta · 2026-11-26 · Status: **FROZEN v1.0 — contract**
-> All micro-decisions owner-confirmed (§9). Post-freeze changes go through the
-> decision-entry flow (architect pair), never silently.
+> All micro-decisions accepted (§9). Post-freeze changes require a formal
+> decision entry (DEC), never silent modification.
 > Constitution: MANIFEST v0.3 + ARCHITECTURE.md. Siblings: SPEC-01 (frozen), SPEC-02
 > (frozen), SPEC-03 (frozen).
 > The MCP gateway is a **wire-protocol client** (Kotlin, SPEC-02) — there is no second
@@ -186,17 +186,17 @@ concurrent subscriptions per session: 16.
 |---|---|---|---|---|
 | MCT-8.1 | cap clamp | host caps response at 16 KiB | paginated results respect clamp; assembled result byte-equal full read | unit |
 
-## 9. Micro-decisions (owner-confirmed 2026-11-26)
+## 9. Micro-Decisions Log (Accepted 2026-11-26)
 
 1. **`decide` as a distinct tool** (same wire path as `act`, select-branch specialization)
    — ACCEPTED: semantic clarity for agents; single code path.
 2. **No task-bundle tool** — APPROVED (Q14 closed: context assembly is business-layer/
    SDK; the MCP surface stays domain-neutral primitives).
-3. **Response cap 64 KiB + pagination** — APPROVED, with owner note: **the cap is a
+3. **Response cap 64 KiB + pagination** — ACCEPTED: **the cap is a
    configuration parameter** (SPEC-02 §10 law — defaults confirmed, value tunable per
    deployment).
 4. **Closed tool registry, versioned with gateway; no dynamic tools in v1** — APPROVED
-   ("for v1 is enough").
+   (sufficient for v1 scope).
 5. **`recoverable` advisory flag on errors** — ACCEPTED (feeds Supervisor
    classification).
 6. **Event payloads carry references, not values** (fetch-on-read) — APPROVED (context
@@ -204,8 +204,7 @@ concurrent subscriptions per session: 16.
 7. **`query` takes the optional `kernel` parameter — DEC (2026-11-29, SPEC-02 §12.14):**
    `latest_per_node` | `top_k` | `aggregate`, additive; `cells_head` is `latest_per_node`.
    Implementation: T-321.
-8. **§6's shapes over the wire — DEC (2026-12-02, architect pair — T-410; SPEC-02 §12.34,
-   DEC-35; the owner's design approvals of 2026-12-01–07).** Additive, nothing removed:
+8. **§6 event shapes over the wire** *(Accepted, 2026-12-02 — SPEC-02 §12.34, DEC-35; T-410).* Additive, nothing removed:
    `state_changed.cause` gains `mirror` and `effect` (a spawn's initial state, a cancelled
    sibling); a structure event carries `what` — `node_added` | `node_removed` |
    `edge_linked` | `edge_unlinked` — with `type`, `parent` (absent for a root) and, for an
@@ -214,6 +213,6 @@ concurrent subscriptions per session: 16.
    `actor_class: timer` (no event kind is added for it: §9's bit 5 stays reserved): its
    `transition` is `armed`, the transition the timer was armed for, and its `on_deadline`
    the one that fired in its place. The armed transition is in the journal's record
-   (SPEC-03 §9.15 — SQ-71, decided by the owner) and on the wire as `armed` (SPEC-02
+   (SPEC-03 §9.15 — SQ-71) and on the wire as `armed` (SPEC-02
    §12.37). A field the gateway does not find on the wire is absent in the shape — never
    filled by a read (DEC-34). Implementation: T-410.

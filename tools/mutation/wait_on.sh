@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # AGENTS rule 15: wait for a detached run in short slices, showing its progress.
-#   /tmp/opencode/wait_on.sh <mutate|stress> [slice-seconds]
+#   tools/mutation/wait_on.sh <mutate|stress> [slice-seconds]
 # Exit: 0 = finished (the status file is printed), 3 = still running, 1 = gone without finishing.
 set -uo pipefail
 kind="${1:-mutate}"

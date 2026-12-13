@@ -1,9 +1,8 @@
-# Test evidence — a report of every test, its log, and the application's own
+# Test Evidence & Traceability Guide
 
-> Owner request 2026-12-08; TASKS.md T-509. The tooling is
-> `tools/test-evidence/` (`run.py`, `gaps.toml`) and
-> `icelatte_tests::evidence`. The procedure, written to be reused in other
-> projects, is the `test-evidence-report` skill.
+> **Scope:** Automated per-test logging and binary-to-log correlation (`TASKS.md` T-509, T-522).
+> Tooling: `tools/test-evidence/` (`run.py`, `cli.py`, `gaps.toml`, `audit-kit.py`) and
+> `icelatte_tests::evidence`.
 
 A report is a numbered, named directory under `.reports/` inside the repository
 (gitignored — kept separate from the external auditor mailbox at
@@ -106,6 +105,18 @@ let output = icelatte_tests::evidence::output(&argv, |command| command.output())
 process the test drains itself: `evidence::start(&argv, |command| command
 .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn())`, then
 `child.settle(Some(status), &drained)`.
+
+**A launched product never sees the installation of whoever runs the suite.**
+The recorder prepares every launch with a hermetic environment before the
+closure runs: `HOME` is a scratch directory that holds nothing, and
+`ICELATTE_CONFIG` and the `XDG_*` bases are unset — because the
+configuration search order (`SPEC-02 §12.49`) reads them, and on a machine
+that hosts a real IcelatteDB a test naming none of them took the real
+configuration and reached the real database (BACKLOG ED-104). A variable the
+test sets — or removes — on its own command is applied after, and wins: a
+test of the search order names its places itself. The system layout's
+`/etc/icelatte/config.toml` cannot be neutralized this way and is not: a
+machine with a system installation is not a machine to run the suite on.
 
 ## The external audit kit
 

@@ -684,7 +684,7 @@ fn observability_of(profile: &str) -> String {
     profile[start..].to_string()
 }
 
-/// T-521 (the audit's F2, BACKLOG ED-74): `icelatte config show <profile>`
+/// T-521 (SPEC-02 §12.47, ED-74): `icelatte config show <profile>`
 /// prints a profile as the TOML of a `--config` file — every key, and
 /// reading back as the same configuration — for each of the four; a name
 /// that is no profile is refused with the four that are.
@@ -725,14 +725,14 @@ fn config_show_prints_a_profile_as_a_file_that_reads_back() {
     );
 }
 
-/// T-521 (the audit's F2): an error names the place its key is in. A
+/// T-521 (SPEC-02 §12.47, ED-74): an error names the place its key is in. A
 /// top-level table that is missing was reported in the section of whatever
 /// table opened the file (WPT-10.5: the key AND its section).
 #[test]
-fn an_error_names_the_place_of_its_key() {
+fn a_missing_top_level_table_is_reported_at_the_top_level() {
     let at_top = "missing field `host` (at the top level: the file has no `[host]` table)";
-    // The audit's file: complete tables, and not `network` — the table that
-    // opens the file is not the section a top-level key belongs to.
+    // Complete tables without `[host]` or `[network]`: the table that opens
+    // the file is not the section a missing top-level key belongs to.
     let observability = observability_of(DEV_TOML);
     let auth = DEV_TOML
         [DEV_TOML.find("[auth]").expect("auth")..DEV_TOML.find("[engine]").expect("engine")]

@@ -595,7 +595,7 @@ fn a_failed_create_burns_its_id_and_leaves_no_directory() {
 /// SPEC-02 §12.56 (DEC-54), ED-94: a registered database whose directory
 /// is gone unregisters and answers dropped — nothing is there to lock or to
 /// remove. (The embedded `database drop` refused it with an I/O error, so
-/// the entry went away by hand only.) No id moves, and the key is free
+/// requiring manual registry edits to clear it.) No id moves, and the key is free
 /// again under a fresh one.
 #[test]
 fn a_registered_database_with_no_directory_unregisters() {

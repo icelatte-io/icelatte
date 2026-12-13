@@ -42,13 +42,16 @@ products endorsed "*… by Emergenta*". Domains: `emergenta.dev` (canonical) +
 1. **UVFlow Outcome** (deprecated, `../uvflow`) — mutator-centralization; "the engine
    deserves to be a real DB"; attributes/sets/groups/state-model vocabulary; origin of the
    UV naming: **U = trees (composition), V = the DAG inside/between (dependency)**.
-2. **Technical Design Report** (`research/process-dependency-graph-engine.pdf`) — base
-   specification: graph model, dependency algebra, monotone FSMs, snapshot+WAL storage,
-   R1–R12 validation, kernel/shell access control, dual surfaces.
+2. **Technical Design Report** (2026-11) — the founding design document: graph model,
+   dependency algebra, monotone FSMs, snapshot+WAL storage, R1–R12 validation,
+   kernel/shell access control, dual surfaces. Its content is carried, as decided, by this
+   constitution, `ARCHITECTURE.md` and the four specifications.
 3. **Work-Graph research** — agent-first coordination demand; shapes *sufficiency
    requirements*, not shipped features.
-4. **In-project research** — `research/column-store-comparison.md` (storage: D-10.x),
-   `research/schema-evolution-survey.md` (evolution: D-4.x).
+4. **In-project research** (formal reports under `research/`, indexed in
+   `research/README.md`) — `column-store-comparison.md` (storage: D-10.x),
+   `schema-evolution-survey.md` (evolution: D-4.x), `identity-auth-survey.md` (identity:
+   Q10), `sharding-survey.md` (sharding: M6, `docs/SHARDING.md`).
 
 ## 3. Pillars
 
@@ -269,124 +272,96 @@ compliance time-travel (epoch reads + audit).
   (canonical .dev, .io alias), icelatte.io, GitHub `icelatte-io`. emergenta.com parked
   by reseller — later negotiation target.
 
-## 10. Decision log (condensed)
+## 10. Architecture Decision Log (Summary)
 
-- **Discussion 1:** evidence reducible (attributes + rules); write domain 3 classes;
-  decisions ≡ actions (select-branch semantics); attribute locking (state↔set mapping);
-  transition requirements as first-class rules; endless state models; vectors justified
-  by wide-domain mission; sample-as-node only when samples need identity/states.
-- **Grand Index (pts 1, 2, 10, 11):** catalog→namespace→node-table model; attribute-major
-  columnar parts + codecs + zone maps + kernels (D-10.1–D-10.8); Arrow payloads; index
-  module seam (ANN/BM25 deferred); no planner.
-- **Composed writes (pt 3):** subtree-locked writers + single sequencer; node-local
+- **Write domain & state machines (2026-11-26):** evidence reduces to attributes +
+  rules; write domain is strictly three classes; decisions ≡ actions (select-branch
+  semantics); attribute locking (state↔set mapping); transition requirements as
+  first-class rules; endless state models; vectors justified by wide-domain mission;
+  sample-as-node only when samples require identity/states.
+- **Grand Index storage layout (2026-11-26, D-10.1–D-10.8):** catalog→namespace→node-table
+  model; attribute-major columnar parts + codecs + zone maps + closed kernel set; Arrow
+  payloads; pluggable index-module seam (ANN/BM25 deferred); no query planner.
+- **Composed writes (2026-11-26):** subtree-locked writers + single sequencer; node-local
   validation; confluence guarantees.
-- **Event taxonomy (pts 4, 6):** commands / derivations / watches; single emission point.
-- **Discussion 3:** closed schema inventory; JSON = string + records; Transition/ActionType
-  unified; IndexDef in schema; KeyType dense default.
-- **Discussion 4 (D-4.1–D-4.7):** schema transactions + epochs; R13 kernel-enforced
-  guarded evolution; absence semantics; loosen/tighten asymmetry; dry-run impact API;
-  resumable migration scripts; logical deletion only.
-- **Transport:** three sockets; Postgres-v3 framing; TLS-at-origin; PROXY v2; pooler =
-  first-party identity gateway.
+- **Event taxonomy (2026-11-26):** commands / derivations / watches; single emission point.
+- **Schema inventory (2026-11-26):** closed schema inventory; JSON = string + records;
+  Transition/ActionType unified; IndexDef in schema; KeyType dense default.
+- **Schema evolution (2026-11-26, D-4.1–D-4.7):** schema transactions + epochs; R13
+  kernel-enforced guarded evolution; absence semantics; loosen/tighten asymmetry; dry-run
+  impact API; resumable migration scripts; logical deletion only.
+- **Transport (2026-11-26):** three sockets; Postgres-v3 framing; TLS-at-origin; PROXY v2;
+  pooler = first-party identity gateway.
 - **Execution model (2026-11-27):** dedicated OS thread pools in all kernel crates
   (sequencer, workers, merge pool) — no async runtime in core/engine/storage/tx. One
-  process: the Host owns its listeners; there is no edge↔kernel IPC hop (forced by v1
+  process: the Host owns its listeners; there is no edge↔kernel IPC hop (required by v1
   auth — UDS peer-cred and TLS-at-origin identify the client only when the DB process
   terminates the connection — and by P12: gateways are protocol clients, no second path
-  into the core). Async session tasks submit commands to the synchronous kernel via
-  bounded queues at the sequencing point; gateways/pooler stay external protocol
-   clients. Pool sizes/budgets via SPEC-02 §10 config (profiles + autodetect).
+  into the core). Session tasks submit commands to the synchronous kernel via bounded
+  queues at the sequencing point; gateways/pooler stay external protocol clients. Pool
+  sizes and budgets live in SPEC-02 §10 configuration (profiles + autodetect).
 - **Pre-implementation decisions (2026-11-27):** wire runtime = tokio, confined to
-  `icelatte-wire`/`icelatte-admin` (SPEC-02 §12.8; amended 2026-12-01 — the data-plane
-  listener's session tasks are threads until SPEC-02 §12.24's trigger); global allocator = mimalloc default,
-  build-feature-selectable, tunables in §10 config (SPEC-02 §12.9); journal I/O =
-  buffered writes + `fdatasync` (default) at the group-commit boundary, O_DIRECT
+  `icelatte-wire`/`icelatte-admin` (SPEC-02 §12.8; amended 2026-12-01 — data-plane listener
+  session tasks are threads until SPEC-02 §12.24's trigger); global allocator = mimalloc
+  default, build-feature-selectable, tunables in §10 config (SPEC-02 §12.9); journal I/O
+  = buffered writes + `fdatasync` (default) at the group-commit boundary, `O_DIRECT`
   deferred behind an M5 evidence gate (SPEC-03 §9.8); Q10 closed — see §9.
-- **Sequence re-cut (2026-11-28, owner):** the database core is assembled, exercised and
-  fixed before anything external is wired to it. **M3** = kernel assembly behind the
-  library-mode API + full CLI + native listeners (UDS/TCP) + socket-level protocol
-  acceptance. **M4** = external surfaces only (gRPC admin, Kotlin SDK, MCP server,
-  REST/WS gateway, SPA read views, pooler) — all protocol clients (P12). The Kotlin SDK
-  and the MCP server move from M3 to M4; their scope is unchanged. Rationale: the
-  contract re-read before T-311 (BACKLOG SQ-03, SQ-08) found the kernel crates tested
-  only in isolation — no command path through ARCHITECTURE §5.1, no durable journal
-  under the sequencer, no CLI — and library mode is a first-class reach distance
-  (SPEC-02 §1, WPT-1.1), so the CLI proves the very command semantics the wire later
-  carries. Surfaces stay designed-in from day one (P12); only the build order changes.
-- **Sequence re-cut (2026-12-08, owner):** "full CLI" means a full command-line **client**
-  tool — it connects to a running database over the socket or the network, the way a client
-  of any database does — not a tool embedded in the database's files. The CLI built under
-  the 2026-11-28 wording works on the database directory directly: that is library mode,
-  still a first-class reach distance (SPEC-02 §1), and it is not the full CLI. **Order:**
-  the V1 database and its CLI tools are completed first — everything a user needs to start
-  a server from the shipped files and to connect to it, a connection string included, and
-  a default manifest generator (BACKLOG SQ-77) — and **no SDK is started before that is
-  done.** Then a second external audit of the finished product; **only after it passes**
-  the first SDK is begun — Java/Kotlin — then Rust, Python, Node.js, C++ and the rest. The
-  rows that contradict this (TASKS.md's Kotlin track, the "protocol clients" wording of M4
-  in §8 and ARCHITECTURE §13) are re-cut at the planning session that follows the first
-  audit's report. *Why:* found while preparing an external audit — no task ever had "a user
-  starts the server and connects" as its acceptance (the server's tests wrote its policy and
-  auth files by hand), and a connection string was never specified (TASKS.md T-512).
-- **Client/server re-cut (2026-12-08, owner, after the first external audit):** eight
-  decisions approved with the lead agent's recommendations. D1 — a connection string in a
-  URL form and a `key=value` form; the password never on the tool's command line. D2 — a
-  client crate, `icelatte-client`. D3 — the embedded mode stays beside the client mode (one
-  tool, two reach ways). D4 — V1's query surface is the cursor's selection, filters and
-  kernels: "no SQL, no query planner" stands, and a SQL-like concept is the NEXT GRAND
-  STAGE after V1 — a big research first (BACKLOG BL-06). D5 — "default manifest generator"
-  is the command that writes what a Host needs to start. D6 — an interactive session in
-  V1. D7 — additive control frames carry `status`, `checkpoint`, `advance-time`,
-  `reindex`. D8 — the reply fields the wire lacked are added now. The audit's advice to
-  stop widening the schema and data model for a release or two is adopted. The plan is
-  TASKS.md's ("The client/server plan"): T-513…T-523.
-- **Milestone sequence alignment & numbering law (2026-12-12, owner — after the second
-  external audit):** numbers are a strict 1-to-1 execution sequence (AGENTS rule 16),
-  never arbitrary labels — no `M5 → M7 → M6` and no scrambled task jumps. **`M7` is
-  removed**; M4 is structured in strict order as **`M4.1`** (client/server core, CLI,
-  shell, Docker, second audit — complete), **`M4.2`** (second-audit operational fixes
-  `T-421`–`T-426`), and **`M4.3`** (SDKs & gateways `T-431`–`T-439`, starting with
-  Java/Kotlin before M5 — unblocking `MCT-*` and JVM `WPT-8.3` so V1.0.0 at the end of
-  **M5** includes server, CLI, first SDK and gateways), followed by **M5** (hardening &
-  Supervisor gate, `T-500 → T-501 → T-503 → T-504 → T-505`) and **M6** (sharding &
-  replication, post-V1). Unplanned inserted steps use dot sub-numbering (`M4.2`,
-  `T-421.1`).
-- **Logging (2026-11-28, owner):** structured events (`tracing`), JSON lines by default,
-  channel per concern, a `security` audit channel with an `info` floor that the global
-  level cannot silence, and a strict no-secrets law. The design — ARCHITECTURE §12.1 —
-  follows PostgreSQL 16 `jsonlog` + pgAudit, CockroachDB's structured logs and
-  ClickHouse's own logger. The host `observability.log_level` stays the one level knob.
-- **Sharding (2026-11-28, owner):** a research and plan, not a v1 feature — v1 stays
-  single-shard. Shards are cuts in the composition forest (a whole graph is the cut
-  above its root); a long vector is split into sibling nodes of the same type, never a
-  second key axis; horizontal sharding = sibling segments, vertical = attribute groups
-  sharing a key, domain = graph → shard group. Phased as M6.0–M6.5 in `docs/SHARDING.md`;
-  the only work before M6 is the readiness-seam list in its §6. M6 is post-v1: the v1 non-goal on
-  materialized rollups ends with M5 and does not restrict it.
-- **Host database registry (2026-11-29, owner — researched on the T-316 re-read, BACKLOG SQ-07):** v1 is
-  multi-Database (P6, not a deferral). A Host directory holds one database directory per
-  key and `databases.toml`, the registry that assigns `database_id` (never reused); the
-  kernel holds one writer per database (an exclusive lock — two writers on one journal
-  are unrecoverable by design). ARCHITECTURE §4 carries the shape. New task T-322, built
-  BEFORE the full CLI (T-316) so the CLI addresses databases by key from day one; the
-  listeners (T-319) depend on it for HELLO's `database` field.
+- **Core-first build sequence (2026-11-28):** the database core is assembled, verified,
+  and stabilized before wiring external surfaces. **M3** covers kernel assembly behind the
+  library-mode API, full CLI, native listeners (UDS/TCP), and socket-level protocol
+  acceptance; **M4** covers external protocol surfaces (P12). Rationale: library mode is a
+  first-class reach distance (SPEC-02 §1, WPT-1.1), proving command semantics end-to-end
+  over the durable journal before exposing network surfaces.
+- **Client/server product scope (2026-12-08):** the standalone database server, default
+  Host bootstrap (`icelatte init`), connection string (`DEC-43`), client library
+  (`icelatte-client`), full network + embedded CLI (`icelatte-cli`), streaming scripts,
+  interactive shell, operator wire frames (`DEC-44`/`DEC-45`), and container distribution
+  are completed and externally audited before SDK implementation begins. Eight decisions
+  accepted: D1 connection string (URL and `key=value`, password prohibited on CLI); D2
+  `icelatte-client` crate; D3 dual-mode CLI (embedded + network client); D4 V1 query
+  surface stays on closed-kernel cursors (declarative query language parked in `BACKLOG.md`
+  BL-06); D5 `icelatte init` Host bootstrap generator; D6 interactive shell; D7 additive
+  operator control frames (`status`, `checkpoint`, `advance-time`, `reindex`, database
+  lifecycle); D8 complete wire reply fields.
+- **Milestone sequence alignment & numbering law (2026-12-12):** milestone and task
+  numbers encode a strict 1-to-1 execution sequence (AGENTS rule 16) — never non-monotonic
+  labels. **`M7` is removed**; M4 is structured in strict order as **`M4.1`** (client/server
+  core, CLI, shell, Docker, second audit — complete), **`M4.2`** (second-audit operational
+  fixes `T-421`–`T-426`), and **`M4.3`** (SDKs & gateways `T-431`–`T-439`, starting with
+  Java/Kotlin before M5 so `MCT-*` and JVM `WPT-8.3` close before the V1 gate), followed by
+  **M5** (hardening & V1.0.0 Supervisor gate, `T-500 → T-505`) and **M6** (sharding &
+  replication, post-V1). Inserted steps use dot sub-numbering (`M4.2`, `T-421.1`).
+- **Structured logging (2026-11-28):** structured `tracing` events, JSON Lines by default,
+  channel per concern, a `security` audit channel with an `info` floor that global log
+  levels cannot silence, and a strict no-secrets rule (ARCHITECTURE §12.1; modeled on
+  PostgreSQL 16 `jsonlog` + pgAudit, CockroachDB, and ClickHouse). `observability.log_level`
+  is the single level knob.
+- **Sharding architecture (2026-11-28):** design plan for post-V1 M6 (`docs/SHARDING.md`);
+  v1 remains single-shard. Shards are cuts in the composition forest; long vectors split
+  into sibling nodes of the same type (never a second key axis); horizontal sharding =
+  sibling segments, vertical = co-keyed attribute groups, domain = graph-to-shard
+  placement. Phased as M6.0–M6.5; only readiness seams (§6) apply in M1–M5.
+- **Host database registry (2026-11-29, SQ-07):** v1 is multi-Database (P6). A Host
+  directory holds one database directory per key plus `databases.toml` (monotonic
+  `database_id`, never reissued), and the kernel holds an exclusive single-writer lock
+  (`<db_dir>/LOCK`) per database (ARCHITECTURE §4).
 - **Frozen invariants:** timer-only time · timer wheel owns deadlines/lags · domain terms
   are labels, not entities · business layer owns ergonomics.
-- **Naming & assets (2026-11-26):** company **Emergenta** (bare, no suffixes), product
-  **IcelatteDB**; domains emergenta.dev (canonical) / emergenta.io (alias) / icelatte.io;
-  GitHub `icelatte-io`; containment hierarchy Host → Database → Graph schema → forest
-  → node (Q4 closed); identity phased vector v1/v1.x/v2 accepted as working model (Q10).
-- **Model reading (2026-11-28, owner):** `docs/MODEL.md` is the ONE reading of this
-  constitution, ARCHITECTURE and the specs — every statement labelled stated, derived or
-  open, with an audit of concepts that were once guessed from their names. It is required
-  reading before any task, and non-normative: the contract wins on any conflict. A name
-  is not a definition: a concept the model does not pin is a question for the architect
-  pair, never an implementation choice.
-- **Wire registries and the session model (2026-12-01, SQ-32, SQ-64, SQ-65):** wire tags,
-  codes and the inline value codec are SPEC-02's with one golden test; journal byte
-  layouts are code-owned with golden files (SPEC-02 §12.22). The control tags are pinned
-  with weak reservations at `0x0100+`, RESUME sits between PARAMS and AUTH (§12.23). The
-  data-plane listener's session tasks are threads until a profile's session target or
+- **Naming & assets (2026-11-26):** company **Emergenta**, product **IcelatteDB**; domains
+  `emergenta.dev` (canonical) / `emergenta.io` (alias) / `icelatte.io`; GitHub
+  `icelatte-io`; containment hierarchy Host → Database → Graph schema → forest → node
+  (Q4); phased identity model v1/v1.x/v2 (Q10).
+- **Canonical model reference (2026-11-28):** `docs/MODEL.md` is the unified non-normative
+  reading of the constitution, architecture, and specifications (every statement labelled
+  stated `[S]`, derived `[D]`, or open `[O]`). Specifications take precedence on any
+  conflict; undefined concepts must be formalized via a Decision entry rather than
+  inferred from identifiers.
+- **Wire registries and session model (2026-12-01, SQ-32, SQ-64, SQ-65):** wire tags,
+  codes and the inline value codec are specified in SPEC-02 §12.22 with a golden test;
+  journal byte layouts are code-owned with golden tests. Control tags are pinned with
+  reserved ranges at `0x0100+`; `RESUME` sits between `PARAMS` and `AUTH` (§12.23).
+  Data-plane listener session tasks run on OS threads until SPEC-02 §12.24's session
+  target or QUIC trigger applies (amending §12.8).
   QUIC requires a runtime — the model is host configuration (§12.24, amending §12.8).
 
 ## 11. Glossary

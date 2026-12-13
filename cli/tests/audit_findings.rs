@@ -608,8 +608,8 @@ fn f2_the_help_names_the_way_to_a_config_file() {
 
 // -- F3: a guard's predicate is a rule's key -----------------------------------
 
-/// F3 (ED-75, R4): the audit's command — a predicate call where a rule's key
-/// goes — is refused as usage, and the refusal names the way out: declare the
+/// F3 (ED-75, R4): passing a predicate call where a rule key is expected
+/// is refused as usage, and the refusal names the way out: declare the
 /// rule once in a schema file with `rule create`, then name its key. Nothing
 /// is linked.
 #[test]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The external audit kit (TASKS.md T-509, T-523; owner request 2026-12-08).
+"""External black-box evaluation kit builder (TASKS.md T-509, T-523).
 
     tools/test-evidence/audit-kit.py [--report DIR] [--out DIR] [--name NAME] [--verify-docker]
 

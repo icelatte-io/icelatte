@@ -397,8 +397,8 @@ and, where a contract decision is involved, its DEC.
 - **PROXY v2 live** (SPEC-02 §12.20): `network.proxy_protocol` makes the
   header the TCP connection's first bytes and the address it names the
   connection's source — for the policy table and the cooldown. Without it
-  the signature is the footgun §3 names: the listener closes at once and
-  logs `PROXY_V2_UNEXPECTED`.
+  the signature triggers the SPEC-02 §3 unexpected-header guard: the listener
+  closes at once and logs `PROXY_V2_UNEXPECTED`.
   Tests: `icelatte` tls, 13 (WPT-3.3, 3.4, 1.1's TCP+mTLS leg, 4.1, 4.3
   over live TLS; STARTTLS's rules, channel binding, a certificate the CA
   did not sign, a silent handshake, a 48 KiB frame, RESUME inside TLS, the
@@ -466,7 +466,7 @@ and, where a contract decision is involved, its DEC.
   DEC-42 (5)): the segments the checkpoints sealed are in the export —
   present, and importable; the restore is opened under SPEC-03 §8 and
   verified. The retention half stays with T-503 (BACKLOG ED-16).
-- **T-509: test evidence reports** (owner request 2026-12-08; AGENTS rules
+- **T-509: test evidence reports** (2026-12-08; AGENTS rules
   2, 3, 15; `docs/TEST-EVIDENCE.md`). `icelatte_tests::evidence` records
   every launch of a product binary as a pair — the test's record and the
   application's own log — when `ICELATTE_EVIDENCE_DIR` is set, and is a
@@ -491,7 +491,7 @@ and, where a contract decision is involved, its DEC.
   **An example ships**: `examples/audit-log.toml`, the `dev` profile with its
   log written as JSON to a file — the form `audit export` reads; the audit
   kit carries it and its guide has a section on it. **A snapshot says what a
-  vector holds** (the audit's F1): `GraphView.vectors` carries each node's
+  vector holds** (DEC-47, SPEC-02 §12.47): `GraphView.vectors` carries each node's
   `count`, `first_k` and `last_k` per vector attribute; the tool prints a
   vector's row as `kind: "vector"` with the three fields, and in text
   `10 (the first cell of a vector of 4, k 0…3)` — a vector with no cell at
@@ -521,7 +521,7 @@ and, where a contract decision is involved, its DEC.
   names every interface, an empty password are refused by name); a failure
   after that removes what was written and nothing else. `--tcp` invents no
   port. The admin listener is never generated.
-- **T-517 (reworked; SPEC-02 §12.49 — DEC-49, the owner's D1–D8): where
+- **T-517 (reworked; SPEC-02 §12.49 — DEC-49, D1–D8): where
   IcelatteDB lives.** A Host has three roots, never one directory: configuration
   (`config.toml`, `policies.toml`, `identity.toml`), data (the registry, the
   databases, `secrets.toml`, the TLS files) and runtime (the socket, the pid
@@ -636,8 +636,8 @@ and, where a contract decision is involved, its DEC.
   `database create` completes.
 - **T-517: `rcgen` is a dependency of the `icelatte` crate** (it was a
   dev-dependency of the tests' PKI): the development certificate's generator.
-- **SQ-78: a subject's name is a key** (SPEC-02 §12.48 — DEC-48; the
-  owner's decision): the SPEC-01 §2 grammar — a lowercase letter, then
+- **SQ-78: a subject's name is a key** (SPEC-02 §12.48 — DEC-48):
+  the SPEC-01 §2 grammar — a lowercase letter, then
   lowercase letters, digits or `_`, up to 64 characters — holds for every
   subject. `user create|passwd|drop` and `--subject` refuse another name as
   a usage error before any file is touched; a grant or a revoke to one is
@@ -677,8 +677,8 @@ and, where a contract decision is involved, its DEC.
 
 - **`database drop` removes a registered database whose directory is gone
   (ED-94).** It opened the database's `LOCK` in a directory that is not
-  there and failed with an I/O error, so the registry's entry could be
-  removed by hand only. It now unregisters and answers dropped — nothing
+  there and failed with an I/O error, requiring manual registry edits to
+  remove the stale entry. It now unregisters and answers dropped — nothing
   is there to lock or to remove.
 
 - **T-515: the operator block's `u32` fields are four bytes on the wire
@@ -748,13 +748,12 @@ and, where a contract decision is involved, its DEC.
   `user create` left the day's file empty, so the audit channel a file log
   exists for was unreachable. The tool flushes after every command and the
   Host after its stop (`icelatte::logging::flush`): 40 of 40 whole.
-- **T-521: a code printed twice** (the audit's F7): `icelatte-cli:
+- **T-521: a code printed twice** (DEC-47, ED-79): `icelatte-cli:
   NOT_MONOTONE: NOT_MONOTONE: …` — the validator's reason carried the code
   the tool prints in front of it. The reasons of R2, R3, R7, R11, R12 and of
   the engine's `ParamError` state what was found; the code is the
-  `KernelError`'s alone. The same mechanism had doubled `CONTAINMENT` and a
-  GUARD's unresolved reference.
-- **T-521: a vector hid its cells in a text `snapshot`** (the audit's F1): the
+  `KernelError`'s alone (SPEC-02 §12.47 (5)).
+- **T-521: a vector hid its cells in a text `snapshot`** (DEC-47, ED-73): the
   row of a vector's first cell read as the attribute's one value. It now says
   it is the first of how many, and a vector whose first cell is not at
   `k = 0` is listed where it had no row at all.
@@ -837,7 +836,7 @@ and, where a contract decision is involved, its DEC.
 - **A `require` policy rule refused a client that presented a certificate**
   (ED-53): `tls_state` matched exactly. A rule's state is now the
   connection's minimum (SPEC-02 §12.31).
-- **The PROXY v2 footgun guard was codec-level only** (ED-54): the live
+- **The PROXY v2 unexpected-header guard was codec-level only** (ED-54): the live
   listener parsed a proxy's header as a frame. It now peeks the first
   bytes and closes at once, by name.
 - **T-406, the reads over live sockets** (SPEC-02 §8, §12.27, §12.32):
@@ -929,8 +928,8 @@ and, where a contract decision is involved, its DEC.
   default. Replay emits the same references, event for event.
   **New wire tags:** the event references `0x0180–0x018C` (DEC-35).
   **New host parameters:** none.
-  **`deadline_fired` names the transition that was armed** (SQ-71, the
-  owner's decision; SPEC-03 §9.15, SPEC-02 §12.37): the timer-authored
+  **`deadline_fired` names the transition that was armed** (SQ-71;
+  SPEC-03 §9.15, SPEC-02 §12.37): the timer-authored
   `ACTION` record carries `armed` — a tagged tail, written only where
   carried, so no record written before changes a byte; the event carries it
   as `0x018D armed`. A record that names an armed transition for any actor

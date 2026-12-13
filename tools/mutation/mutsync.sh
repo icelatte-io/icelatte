@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# AGENTS rule 15: a mutation run works in a COPY of the tree, never in it.
-#   /tmp/opencode/mutsync.sh [source]     -> /tmp/opencode/mutcopy (no target/, no .git)
+# AGENTS rule 15: a mutation run works in an isolated copy of the tree.
+#   tools/mutation/mutsync.sh [source]     -> /tmp/opencode/mutcopy (no target/, no .git)
 #
 # Checksum mode, and NO mtime preservation (-c, not -a): a file rsync rewrote
 # gets NOW as its mtime, so cargo rebuilds it. With -a, a re-sync after a run

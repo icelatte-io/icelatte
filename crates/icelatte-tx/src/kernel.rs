@@ -1011,7 +1011,7 @@ impl Kernel {
     /// parts are damaged (nothing is left to rebuild from), and damage
     /// BEFORE the snapshot — the prefix carries the machine-local facts
     /// (BACKLOG ED-15) and the journal cannot start above LSN 1 (ED-16);
-    /// that case is the owner's to decide (BACKLOG SQ-63).
+    /// without a sidecar (`SPEC-03 §9.12b`), prefix corruption is refused.
     pub fn open_rebuild_from_snapshot(
         dir: &Path,
         options: KernelOptions,

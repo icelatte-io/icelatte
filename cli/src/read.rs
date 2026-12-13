@@ -171,7 +171,7 @@ fn snapshot(session: &mut Session, words: &[String], out: &mut Out) -> Result<()
 /// The `scalars` section: every cell at `k = 0`, each as the attribute's
 /// one value — or, for a vector, as the first of the cells it holds, with
 /// their count; a vector with no cell at `k = 0` is listed by its count
-/// alone (T-521, the audit's F1). Ordered deterministically by `(node, attr)`
+/// alone (SPEC-02 §12.47, T-521). Ordered deterministically by `(node, attr)`
 /// in both embedded and client modes.
 fn cells(session: &Session, out: &mut Out, view: &DecodedSnapshot) {
     let mut by_key: BTreeMap<(u32, String), Option<&SnapshotCell>> = BTreeMap::new();

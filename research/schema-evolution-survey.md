@@ -1,6 +1,6 @@
 # Schema Evolution Research — Survey of Modern DBs & Consequences
 
-> Discussion 4 deep-dive (Q3): how modern databases — relational, graph, typed-schema,
+> Schema evolution deep-dive (Q3): how modern databases — relational, graph, typed-schema,
 > append-only — handle schema migrations and updates. Findings + decision proposals
 > D-4.1…D-4.6 refining the guarded-evolution proposal. IcelatteDB project, 2026-11-25.
 
@@ -163,7 +163,7 @@ about changing schemas under live data, and what should IcelatteDB adopt vs reje
 | EventStore | payload schemas | upcasters, copy-transform | convention | stream immutability |
 | **IcelatteDB (proposed)** | **schema-as-graph, kernel-validated** | **schema txns + epochs; guarded evolution kernel rule; dry-run impact API** | **R13 unbypassable + scripts** | **bit-identical replay across epochs** |
 
-## 8. Decisions refining Discussion 4
+## 8. Schema Evolution Decisions (D-4.1–D-4.7)
 
 - **D-4.1 — Schema transactions with epochs** (kept, now precedent-backed: XTDB v2, Spanner,
   CockroachDB). No valid-time machinery — linear epochs suffice for our semantics.

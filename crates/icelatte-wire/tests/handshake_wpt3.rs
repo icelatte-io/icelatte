@@ -1,6 +1,6 @@
 //! T-302 acceptance: handshake + capabilities + PROXY v2 (SPEC-02 §3) —
 //! WPT-3.1 (negotiation masks), WPT-3.2 (major version gate), WPT-3.3
-//! (proxy footgun), WPT-3.4 (proxy passthrough semantics, codec form).
+//! (unexpected PROXY v2 guard), WPT-3.4 (proxy passthrough semantics, codec form).
 
 use icelatte_wire::frame::{Frame, FrameType};
 use icelatte_wire::handshake::{
@@ -88,7 +88,7 @@ fn wpt_3_2_major_version_gate() {
     assert_eq!(negotiated.protocol_version, WIRE_PROTOCOL_VERSION);
 }
 
-/// WPT-3.3: PROXY v2 signature on a non-proxy listener — the footgun guard.
+/// WPT-3.3: PROXY v2 signature on a non-proxy listener — unexpected-header guard.
 /// The dispatcher MUST close instantly; header bytes never enter the frame
 /// stream (HELLO parse would desync).
 #[test]

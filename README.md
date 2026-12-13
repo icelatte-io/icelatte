@@ -78,7 +78,7 @@ no ANN/BM25 in core, no multi-master distribution. Full list: `MANIFEST.md` §4.
 | [`examples/audit-log.toml`](examples/audit-log.toml) | An annotated host configuration: the `dev` profile with its log as JSON in a file — the start of a `--config` file |
 | [`docs/VERSIONING.md`](docs/VERSIONING.md) | Versioning and releases: stages (alpha → beta → rc → 1.0), what each version axis promises, the 1.0 gates |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed, per release |
-| [`research/`](research/) | Supporting surveys: column stores, schema evolution, identity/auth |
+| [`research/`](research/) | Research reports — the source of truth per topic: column stores, schema evolution, identity/auth, sharding (see `research/README.md`) |
 | [`TASKS.md`](TASKS.md) | The task ledger — the only source of implementable work |
 | [`BACKLOG.md`](BACKLOG.md) | Ideas parked outside V1 scope |
 

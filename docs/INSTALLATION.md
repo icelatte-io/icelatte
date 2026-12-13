@@ -1,25 +1,13 @@
-# Where IcelatteDB lives on a file system — install, configure, run
+# Filesystem Layout and Deployment Lifecycle
 
-> **Status: DECIDED 2026-12-08 — the owner approved D1–D8 as recommended ("Approved!
-> Go ahead!"), and they are implemented** (SPEC-02 §12.49 — DEC-49; the rework of
-> T-517). What the implementation added inside the decisions: `init`'s
-> `--config-dir`, `--data-dir` and `--socket` move a root of the system or user
-> layout; `--dir <dir>` alone takes the configuration beside the data when it is
-> there; the registry's verbs of the tool (`database list|status|drop`) need no
-> configuration when `--dir` names the data; the pid file sits beside the socket.
-> §8 lists what changed in the contract. The packaging (deb/rpm, the unit, sysusers,
-> tmpfiles) and the image (§5.4, §5.5) are tasks still: T-518 and a proposed
-> packaging task.
+> **Status:** Accepted (2026-12-08) — codified in `SPEC-02 §12.49` (DEC-49) and implemented in
+> `icelatte init` / `icelatte serve` / `icelatte-cli`.
 >
-> **The owner's words.** An application should meet the FHS — executables in a standard
-> place, system configuration under `/etc/<app>`, living data under `/var/lib/…`, shared
-> resources under `/usr/share`, a user's configuration in `~/.config/<app>`, cache in
-> `~/.cache`. There is a lifecycle every application has: *install* (system-wide or local
-> user) → *configure* (the config file in the right place) → *run* (the living data in the
-> right place). "We are working on the model software." And of ED-84's sentence — "serve
-> resolves them against the Host directory, the tool against the working directory" — the
-> owner's reading: it looks as if we do not know where we store the application's data
-> at all. That reading is right.
+> **Design objective:** Conform to the Filesystem Hierarchy Standard (FHS 3.0), UAPI.9, and
+> XDG Base Directory Specification so that IcelatteDB follows a standard lifecycle
+> (*install → configure → run*) with strict separation of executables, configuration
+> (`/etc/icelatte`), persistent private data (`/var/lib/icelatte`), and ephemeral runtime
+> files (`/run/icelatte`), eliminating ad-hoc single-directory path resolution.
 
 ## 1. The question
 
@@ -303,18 +291,18 @@ The portable layout, in a temporary directory — what every test does today.
   PostgreSQL's `<version>/<cluster>` — are a later decision, and the layout leaves
   room for them (a level under each root).
 
-## 7. The decisions — for the owner
+## 7. Accepted Decisions (DEC-49, D1–D8)
 
-| # | Decision | Recommendation |
+| # | Decision | Status |
 |---|---|---|
-| **D1** | **Three roots.** Configuration in `/etc/icelatte/`, data in `/var/lib/icelatte/`, runtime in `/run/icelatte/` (the socket, the pid file); the XDG directories for a user's install; never a socket in the data tree or in `/tmp` | yes |
-| **D2** | **What is configuration and what is data.** Configuration: `config.toml`, `policies.toml`, `identity.toml`. Data: the registry, the databases, the secrets file, the TLS key and certificate | yes |
-| **D3** | **The configuration names the data directory** — a `[host] data_dir` key in `config.toml`, written by `init` — and every command finds the data through the configuration | yes, (a) |
-| **D4** | **One rule for relative paths**: relative to the directory of the configuration file — for `serve` and for the tool, from any working directory | yes |
-| **D5** | **The search order**: a flag, then `ICELATTE_CONFIG`, then `/etc/icelatte/config.toml`, then `$XDG_CONFIG_HOME/icelatte/config.toml`; the first found; the commands say which they took | yes |
-| **D6** | **`init`'s forms**: `icelatte init` (the system layout), `--user`, `--dir <dir>` (the portable one: configuration beside data); none as root | yes |
-| **D7** | **One Host per layout in v1**; named instances later | yes |
-| **D8** | **The client's default**: a connection string with no host names the layout's socket — `/run/icelatte/icelatte.sock`, else `$XDG_RUNTIME_DIR/icelatte/icelatte.sock` — as libpq's default socket directory | yes |
+| **D1** | **Three roots.** Configuration in `/etc/icelatte/`, data in `/var/lib/icelatte/`, runtime in `/run/icelatte/` (the socket, the pid file); XDG directories for user installs; never a socket in the data tree or directly in `/tmp` | Accepted |
+| **D2** | **Configuration vs. data split.** Configuration: `config.toml`, `policies.toml`, `identity.toml`. Data: the registry, databases, `secrets.toml`, TLS key and certificate | Accepted |
+| **D3** | **Configuration names the data directory** — `[host] data_dir` in `config.toml`, written by `init`; every command locates data through the configuration | Accepted (Option a) |
+| **D4** | **Single relative-path rule:** a relative path in a configuration file resolves relative to that file's directory — uniformly for `serve` and `icelatte-cli`, from any working directory | Accepted |
+| **D5** | **Configuration search order:** explicit flag, then `ICELATTE_CONFIG`, then `/etc/icelatte/config.toml`, then `$XDG_CONFIG_HOME/icelatte/config.toml`; first match wins and is logged | Accepted |
+| **D6** | **`init` forms:** `icelatte init` (system layout), `--user` (XDG layout), `--dir <dir>` (portable layout: configuration beside data); root execution refused | Accepted |
+| **D7** | **One Host per layout in v1;** named multi-instance layouts deferred | Accepted |
+| **D8** | **Client default socket:** a connection string with no host resolves to `/run/icelatte/icelatte.sock`, else `$XDG_RUNTIME_DIR/icelatte/icelatte.sock` | Accepted |
 
 With them: a service user `icelatte` that owns the data and nothing else; 0700 and
 0600 as PostgreSQL; the systemd unit of §5.4; the image of §5.5.

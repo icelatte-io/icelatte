@@ -1,15 +1,14 @@
-# Access control — the grant model
+# Access Control — Grant Model Specification
 
-> **Status: DECIDED 2026-12-01 (owner: "Approved" on D1–D9).** Written on the
-> T-317 → T-318 re-read (BACKLOG SQ-57, SQ-21) as a proposal; §9's nine decisions are
-> now SPEC-01 §19 DEC-16–18, SPEC-02 §12.18 and SPEC-03 §9.12a, and the reading is in
-> `docs/MODEL.md` §6a. §5 is the model as decided; §6 is its case table, every row a
-> test of T-318's authorization half. Contract: SPEC-01 §11, §14; SPEC-02 §4, §7, §8,
-> §9; MANIFEST P9; ARCHITECTURE §9.
+> **Status:** Accepted (2026-12-01). Codified in `SPEC-01 §19` (DEC-16 through DEC-18),
+> `SPEC-02 §12.18`, `SPEC-03 §9.12a`, and summarized in `docs/MODEL.md §6a`.
+> **Contract references:** SPEC-01 §11, §14; SPEC-02 §4, §7, §8, §9; MANIFEST P9; ARCHITECTURE §9.
 
-The owner's ask (2026-11-30): "something similar with grant on graph / subgraph (like
-grant on table) … it should be simple but care about every case", because the
-database is a composition forest and other entities.
+## Objective
+
+Define a grant model over IcelatteDB's containment hierarchy (`Database → Graph → Composition Forest`)
+that mirrors the simplicity of table/schema grants while covering every command, read, edge,
+cascade, derived effect, and revocation boundary cleanly.
 
 ## 1. What the contract already pins [S]
 
@@ -31,7 +30,7 @@ database is a composition forest and other entities.
 - The hint law (SPEC-02 §7) and the registry discipline (SPEC-02 §12.17): one code per
   kind of failure, the hint carries the reason.
 
-**Confirmed by the owner (2026-11-30):** a grant on a node covers everything below it.
+**Structural invariant:** a grant on a node covers that node and its entire descendant subtree.
 
 ## 2. What the code has (verified 2026-11-30)
 
@@ -83,11 +82,12 @@ everything below its target" safe without any bookkeeping.
 | Simple to explain | yes: "a grant on a node is a grant on its subtree" | yes per entry, no in the whole | no |
 | Where it is used | PostgreSQL (roles, object grants), MongoDB | Kafka ACLs, AWS IAM | Google Drive-style sharing; SpiceDB / OpenFGA |
 
-**A is recommended.** The owner's ask is "simple but every case"; the database's own
-structure is the hierarchy, so inheritance costs nothing to store. B's one thing A
-lacks — an explicit deny — is a later addition that does not change A's shape (an
-`allow/deny` flag on the grant and "deny wins"). C solves a problem we do not have
-(cross-organisation sharing at a scale that needs a dedicated service).
+**Selected option: A (Subtree-covering grants).** It provides complete coverage with
+minimal conceptual overhead because the database's own containment forest *is* the
+inheritance hierarchy, requiring zero additional bookkeeping. An explicit deny (the sole
+feature Option B adds) remains a backward-compatible future extension (`allow/deny` flag
+with deny precedence) without altering Option A's structure. Option C addresses
+cross-organization sharing at external-service scale, which is outside v1 scope.
 
 ## 5. The recommended model, precisely
 

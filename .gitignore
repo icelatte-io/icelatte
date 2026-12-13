@@ -1,5 +1,7 @@
 /target
 /.reports
+# Informal research material (AGENTS.md rule 18): never committed.
+.local-research/
 fuzz/target
 fuzz/artifacts
 # Python's byte-code cache (tools/test-evidence).

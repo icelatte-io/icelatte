@@ -1,8 +1,8 @@
 # SPEC-01 — Schema Graph Specification
 
 > IcelatteDB v1 · Emergenta · 2026-11-26 · Status: **FROZEN v1.0 — contract**
-> All micro-decisions owner-confirmed (§18). Post-freeze changes go through the
-> decision-entry flow (architect pair), never silently.
+> All micro-decisions accepted (§18). Post-freeze changes require a formal
+> decision entry (DEC), never silent modification.
 > Constitution: MANIFEST v0.3 + ARCHITECTURE.md. Companion specs: SPEC-02 Wire Protocol,
 > SPEC-03 Storage Format, SPEC-04 MCP Surface.
 > Normative keywords MUST / MUST NOT / SHOULD / MAY per RFC 2119.
@@ -414,7 +414,7 @@ exception.
 | SGT-17.3 | bundle install correctness | install `process-mgmt` | all declared types/models/transitions exist; sample graph instantiable per bundle docs | integration |
 | SGT-17.4 | active meta-schema | tenant (administer scope) evolves catalog over service lifetime | schema txns succeed across epochs; live facts unaffected; replay reproduces full history | integration |
 
-## 18. Micro-decisions log (owner-confirmed 2026-11-26)
+## 18. Micro-Decisions Log (Accepted 2026-11-26)
 
 1. **Single key axis per node** — CONFIRMED. Node = "extended table": every SQL table has
    exactly one primary key; `k` is that key; composition of data = a new node type, never
@@ -432,15 +432,15 @@ exception.
    restriction — real processes branch where they branch (§8 guidance added).
 6. **Backward motion / cyclic SMs** — RESOLVED by research (§8): backward is structurally
    impossible in finalizing models (rank = longest-path depth, strictly increasing
-   transitions, fixed feature — no flag, per owner); cycles legal only in endless models;
+   transitions, fixed invariant — no configuration flag); cycles legal only in endless models;
    backward *need* served by the re-run pattern. No retraction machinery ever exists.
 7. **Monotonicity flag on attributes** (`increasing|decreasing|none`, required when a
-   guard predicate reads the attribute) — CONFIRMED (owner: "keep flag"). Gates attribute
+   guard predicate reads the attribute) — ACCEPTED. Gates attribute
    write direction so predicate monotonicity stays provable; R7's structural guarantee.
 8. **Effects v1 `{spawn, select_branch, cancel_siblings}`** — CONFIRMED. All three are
    live patterns from the base report (3.4 race resolution, 3.5 decision records, 5.2
    instance expansion); `cancel_siblings` reuses `select_branch` machinery.
-9. **Bootstrap via template bundles (not kernel seed)** — CONFIRMED, refined by owner:
+9. **Bootstrap via template bundles (not kernel seed)** — ACCEPTED:
    SDK/CLI ship **versioned template bundles** for the usage-case families
    (process-mgmt / state-driver / analytics); advanced deployments (UVFlow-style) run
    **active meta-schema mode** — continuously evolved catalogs via schema transactions
@@ -451,35 +451,35 @@ exception.
 
 ## 19. Post-freeze decision log
 
-- **DEC-01 (2026-11-26, architect pair):** attribute-set finalization. Sets are
+- **DEC-01 (Accepted, 2026-11-26):** attribute-set finalization. Sets are
   first-class logical entities (scope + locks + indexing basis), homogeneous
   (`scalar_set` | `table_set`, mixed rejected), shared across node types; **AttributeGroup**
   added as a UI-only catalog entity with zero engine semantics; `set_presence` IndexDef
-  kind added. Rationale: owner analysis — sets drive logic/indexing; groups drive
+  kind added. Rationale: sets drive logic/indexing; groups drive
   presentation. Affected sections: §7, §12.
-- **DEC-02 (2026-11-28, architect pair — proposed on the decision queue (BACKLOG), owner's go-ahead):** record field position is the field's DECLARATION order in the
+- **DEC-02 (Accepted, 2026-11-28):** record field position is the field's DECLARATION order in the
   record type; it is never derived from the field's key text (§5, §13). Rationale: the
   presence bitmask is "one bit per declared field position".
-- **DEC-03 (2026-11-28, architect pair — proposed on the decision queue (BACKLOG), owner's go-ahead):** a vector's first cell has `k = 0`, the first element of its axis —
+- **DEC-03 (Accepted, 2026-11-28):** a vector's first cell has `k = 0`, the first element of its axis —
   the same rule that puts a scalar's single cell at k = 0 (SPEC-03 §9.1). One key axis
   per node (§6) spans every table set of the node: the next `k` is one past the greatest
   `k` of ANY of the node's vectors.
-- **DEC-04 (2026-11-28, architect pair — proposed on the decision queue (BACKLOG), owner's go-ahead):** a point append at exactly `k == current_max` is refused
+- **DEC-04 (Accepted, 2026-11-28):** a point append at exactly `k == current_max` is refused
   `NOT_APPENDABLE` — the axis is append-only (§6, §18.2).
-- **DEC-05 (2026-11-28, architect pair — proposed on the decision queue (BACKLOG), owner's go-ahead):** `DropGraph` is rejected `R13_IN_USE` while the graph has live nodes
+- **DEC-05 (Accepted, 2026-11-28):** `DropGraph` is rejected `R13_IN_USE` while the graph has live nodes
   (§16: deprecate → drain → remove). The check runs where node counts live (the kernel).
-- **DEC-06 (2026-11-28, architect pair — proposed on the decision queue (BACKLOG), owner's go-ahead, pending detailed wording — SQ-18/19/20):** `required` means "has a value
+- **DEC-06 (Accepted, 2026-11-28 — SQ-18/19/20):** `required` means "has a value
   before the node leaves its initial state"; `default` is returned by reads when the cell
   is absent and is never stored; `write_scope` names one of the five kernel scopes; an
   action payload must conform to its transition's `payload_type`. Implementation: T-317/318.
-- **DEC-07 (2026-11-28, architect pair — owner's go-ahead on queue items 1–4):** the op registry grows by two: `DeprecateAttribute {attr_key}` and
+- **DEC-07 (Accepted, 2026-11-28 — SQ-01):** the op registry grows by two: `DeprecateAttribute {attr_key}` and
   `RemoveAttribute {attr_key}` — the drain discipline for attributes, as for every other
   entity. Removal is rejected `R13_IN_USE` while any rule, transition, index or set
   references the attribute or any live cell holds it (SQ-01). The registry is 30 ops.
-- **DEC-08 (2026-11-28, architect pair — owner's go-ahead on queue items 1–4):** `AlterNodeType {type_key, add_sets, remove_sets}` — attach sets to a
+- **DEC-08 (Accepted, 2026-11-28 — SQ-02):** `AlterNodeType {type_key, add_sets, remove_sets}` — attach sets to a
   live type; removing a set whose attributes have live cells is `R13_IN_USE` (SQ-02). 31 ops.
   Implementation of both: T-317.
-- **DEC-09 (2026-11-29, architect pair — researched on the T-315 pass (BACKLOG SQ-53), owner's go-ahead):** an IndexDef view is derived state and is never persisted in v1 — the ED-10
+- **DEC-09 (Accepted, 2026-11-29 — SQ-53):** an IndexDef view is derived state and is never persisted in v1 — the ED-10
   precedent for compiled masks: rebuilt in full at open and after every schema txn, so
   "rebuild source = journal" holds by construction and there are no index bytes to corrupt.
   SGT-12.2 therefore tests what it protects in the form v1 can honour (the row is reworded
@@ -490,7 +490,7 @@ exception.
   CRC handling the original row describes, is reintroduced only by a later DEC naming its
   home in SPEC-03 — when open stops being O(cells), or when a measured open at the SQ-43
   scale shows the view rebuild dominating.
-- **DEC-10 (2026-11-29, architect pair — researched on the T-315 pass (BACKLOG ED-34), owner's go-ahead):** a GUARD is evaluated whenever an input of its truth changes, exactly as
+- **DEC-10 (Accepted, 2026-11-29 — ED-34):** a GUARD is evaluated whenever an input of its truth changes, exactly as
   a transition's requirement gate is: when the edge is asserted, when the source moves,
   and when a cell that σ's predicate or τ's requirements read is written — on the source
   or on the target. A MIRROR copies when the edge is asserted and when the source moves.
@@ -506,8 +506,7 @@ exception.
   `ADD_EDGE` of a GUARD or MIRROR puts the source on the propagation worklist; a dirty node
   re-evaluates the guards it touches on both sides (T-315 follow-up). The lag / deadline
   arming path (T-317) builds on this rule.
-- **DEC-11 (2026-11-30, architect pair — found on the T-317 pass (BACKLOG SQ-60), owner's
-  go-ahead):** effects are a property of the TRANSITION, not of who fires it: `spawn`,
+- **DEC-11 (Accepted, 2026-11-30 — SQ-60):** effects are a property of the TRANSITION, not of who fires it: `spawn`,
   `select_branch` and `cancel_siblings` (§9) apply to every firing — invoked by a user or
   an agent, fired by a timer (`on_deadline`) or by a guard. A firing by the engine is
   authored by the engine: a timer-fired transition's `spawn` is an engine-authored
@@ -523,15 +522,13 @@ exception.
   compiler refuses it on an engine-only transition and on an `on_deadline` target); and
   where the engine fires, containment (ED-17) is checked where the firing is decided —
   at the link for a guard's τ, as a refusal of the `ADVANCE_TIME` unit for a deadline.
-- **DEC-12 (2026-11-30, architect pair — found on the T-317 pass (BACKLOG ED-39), owner's
-  go-ahead):** a guard blocked by its τ's lag is an armed, blocked guard: `LINK` succeeds,
+- **DEC-12 (Accepted, 2026-11-30 — ED-39):** a guard blocked by its τ's lag is an armed, blocked guard: `LINK` succeeds,
   `BLOCKERS` reports `lag_pending`, and the lag elapsing — an `ADVANCE_TIME` unit — is an
   evaluation point for every guard pointing at the node, so it fires the moment the block
   clears (DEC-10). The lag in question is τ's own `timing.lag_ms`, measured from the
   target entering τ's from-state (§9: arming = entering the from-state) — the only lag a
   guard has until the edge-level fields are decided (SQ-61). Implementation: T-317.
-- **DEC-13 (2026-11-30, architect pair — found on the T-317 pass (BACKLOG SQ-61), owner's
-  go-ahead on the two worked examples):** a GUARD edge carries `{sigma, tau, lag_ms?,
+- **DEC-13 (Accepted, 2026-11-30 — SQ-61):** a GUARD edge carries `{sigma, tau, lag_ms?,
   predicate?}`. From this decision §10's GUARD params read: `predicate` is a NamedRule
   evaluated on the SOURCE — the guard's condition is "the source is in σ and the rule
   holds on it", evaluated at DEC-10's points including every cell the rule reads on the
@@ -551,16 +548,14 @@ exception.
   in two stages — the predicate first, then the edge lag. Record layout 3 gains optional
   fields; the arming moment is machine-local state on the edge and is made durable
   together with the timers (BACKLOG ED-15).
-- **DEC-14 (2026-11-30, architect pair — found on the T-317 pass (BACKLOG SQ-59), owner's
-  go-ahead):** the SGT-13.1 row named a code the registry does not have — a slip, and
+- **DEC-14 (Accepted, 2026-11-30 — SQ-59):** the SGT-13.1 row named a code the registry does not have — a slip, and
   one that describes the NEXT row's case. The whitelist is a closed set: an unknown form
   or an embedded expression cannot be constructed; the grammar refuses it and names the
   whitelist, and a transition naming a rule key that does not exist is rejected `SCHEMA`
   at the schema txn. Monotonicity stays where SGT-13.2 puts it. The row above is
   corrected in place. With SPEC-02 §12.17, the registry discipline: one code per KIND of
   failure; a new code needs a kind nothing existing describes.
-- **DEC-15 (2026-11-30, owner — proposed on the T-317 review (BACKLOG SQ-58), wording by
-  the lead agent):** **a schema update never deletes data.** Definitions may be added,
+- **DEC-15 (Accepted, 2026-11-30 — SQ-58):** **a schema update never deletes data.** Definitions may be added,
   deprecated, tightened, restructured and removed; a removal is refused `R13_IN_USE`
   while live data depends on it, and a definition nothing holds is the only thing a
   schema op may remove. Data dies only with an explicit data command — `DELETE_NODE`
@@ -579,6 +574,6 @@ exception.
   (BACKLOG ED-41) — "ever used by a live node" and "holds a live cell" are the same fact,
   which is what `RemoveAttribute` checks.
 
-- **DEC-16 (2026-12-01, architect pair — `docs/ACCESS-CONTROL.md` §5.1, the owner's approval of D1):** a Grant's target is `Database`, `Graph(key)` or `Node(id)`, and a grant covers its target and everything structurally below it: `Node(n)` — `n` and every descendant of `n`; `Graph(g)` — every node of `g`, and the right to create roots in `g`; `Database` — everything. §14's entity reads `target: database | graph_key | node_ref` from this decision. Rationale: the containment tree is the hierarchy, nothing moves a node between parents, and a node created below a node of a subtree is in that subtree — so "a grant on a node is a grant on its subtree" needs no bookkeeping (the owner's reading, 2026-11-30).
-- **DEC-17 (2026-12-01, architect pair — `docs/ACCESS-CONTROL.md` §5.3–5.4, D2 and D9):** `administer` is database-wide only — schema txns, `SCHEMA_PLAN`, `GRANT`, `REVOKE` need it at the `Database` target; a grant of it at a graph or node target is refused when used. There is no GRANT OPTION in v1: an administer holder may grant any declared role to any subject, themselves included; their own actions stay bounded by their session ceiling (SPEC-02 §12.18).
-- **DEC-18 (2026-12-01, architect pair — `docs/ACCESS-CONTROL.md` §5.4–5.5, D3 and D5):** no explicit deny in v1 — roles union, default deny, a second grant can only add. No attribute-level grants in v1: a target is on the tree; an attribute's `write_scope` (DEC-06) is a second scope on the SAME node. What each scope allows, operation by operation, and the boundary rules — a crossing edge needs `write_structure` on both ends; derived effects are the engine's, authorized where they were defined; a spawn is the engine's; a cascade may remove edges whose other end is outside the grant but never an outside node's own data — are `docs/ACCESS-CONTROL.md` §5.3–5.4, made binding by this decision.
+- **DEC-16 (Accepted, 2026-12-01 — `docs/ACCESS-CONTROL.md` §5.1, D1):** a Grant's target is `Database`, `Graph(key)` or `Node(id)`, and a grant covers its target and everything structurally below it: `Node(n)` — `n` and every descendant of `n`; `Graph(g)` — every node of `g`, and the right to create roots in `g`; `Database` — everything. §14's entity reads `target: database | graph_key | node_ref` from this decision. Rationale: the containment tree is the hierarchy, nothing moves a node between parents, and a node created below a node of a subtree is in that subtree — so "a grant on a node is a grant on its subtree" needs no bookkeeping (containment invariant).
+- **DEC-17 (Accepted, 2026-12-01 — `docs/ACCESS-CONTROL.md` §5.3–5.4, D2, D9):** `administer` is database-wide only — schema txns, `SCHEMA_PLAN`, `GRANT`, `REVOKE` need it at the `Database` target; a grant of it at a graph or node target is refused when used. There is no GRANT OPTION in v1: an administer holder may grant any declared role to any subject, themselves included; their own actions stay bounded by their session ceiling (SPEC-02 §12.18).
+- **DEC-18 (Accepted, 2026-12-01 — `docs/ACCESS-CONTROL.md` §5.4–5.5, D3, D5):** no explicit deny in v1 — roles union, default deny, a second grant can only add. No attribute-level grants in v1: a target is on the tree; an attribute's `write_scope` (DEC-06) is a second scope on the SAME node. What each scope allows, operation by operation, and the boundary rules — a crossing edge needs `write_structure` on both ends; derived effects are the engine's, authorized where they were defined; a spawn is the engine's; a cascade may remove edges whose other end is outside the grant but never an outside node's own data — are `docs/ACCESS-CONTROL.md` §5.3–5.4, made binding by this decision.
