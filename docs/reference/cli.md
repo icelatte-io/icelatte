@@ -1,16 +1,22 @@
+---
+title: Command line
+description: Every command of icelatte and icelatte-cli — addressing, the two modes, every command and flag, values, output, exit statuses and the schema file grammar.
+slug: reference/cli
+category: reference
+---
+
 # `icelatte-cli` — reference
 
-> The CLI drives one IcelatteDB database in library mode (ARCHITECTURE §2;
-> SPEC-02 §12.16). This page is the user-facing reference; the textual
-> grammar itself is code-owned by one module (`cli/src/syntax.rs`,
-> `cli/src/args.rs`, `cli/src/value.rs`, `cli/src/schema.rs`) and pinned by
-> the golden tests (`cli/tests/grammar_golden.rs`, `value_golden.rs`).
+> The reference of `icelatte-cli` — as a network client and in library mode — and of
+> the `icelatte` commands a client meets. Every command, every flag, the values, the
+> output and the exit statuses are here; the textual grammar itself is one module of
+> the tool, checked by golden tests.
 
 ## Addressing
 
-A Host has three roots (SPEC-02 §12.49; `engineering/INSTALLATION.md`): a **data
-directory** — one database directory per key and its registry `databases.toml`
-(ARCHITECTURE §4), the secrets file and the TLS files; a **configuration
+A Host has three roots: a **data
+directory** — one database directory per key and its registry `databases.toml`,
+the secrets file and the TLS files; a **configuration
 directory** — `config.toml`, which names the data directory (`host.data_dir`),
 the policy table and the identity map; and a **runtime directory** — the
 socket and the pid file. In the system layout they are `/var/lib/icelatte`,
@@ -27,7 +33,7 @@ portable layout the configuration sits beside the data.
 ├── HOST.lock                   serializes registry mutations across processes
 ├── secrets.toml                the SCRAM verifiers, 0600
 ├── tls/                        the certificate and key, with TCP
-└── pm/                         one database (SPEC-03 §1 layout)
+└── pm/                         one database
 /run/icelatte/                  runtime — gone at boot
 ├── icelatte.sock
 └── icelatte.pid
@@ -37,7 +43,7 @@ The tool finds the configuration by the search order and, through it, the
 data; `--dir <dir>` names the data directly (its older name: `--host`); a
 command that acts on one database names it with `--db <key>`.
 
-A database key is a key (SPEC-01 §2: `^[a-z][a-z0-9_]{0,63}$`). `database_id`
+A database key matches `^[a-z][a-z0-9_]{0,63}$`. `database_id`
 values come from a counter that never reissues: a dropped database's id stays
 retired. A data directory with content and no registry is not a Host's — keep
 scripts and schema files beside it, never inside it. (`config.toml` alone in a
@@ -60,9 +66,9 @@ Global flags come **before** the command.
 | `--profile <name>` | a shipped config profile: `dev`, `laptop`, `server`, `analytics` — the system layout's configuration, with its absolute paths |
 | `--config <file.toml>` | a custom host configuration file (`--profile` or `--config`) |
 | `--format text\|json` | `text` (default) or `json` — JSON Lines, one object per record |
-| `--subject <name>` | the author named in `ACTION` records (default `host`) — a label, not a login (below); a subject's name is a key (SPEC-01 §2) |
+| `--subject <name>` | the author named in `ACTION` records (default `host`) — a label, not a login (below); a subject's name is a key |
 | `--secrets <file>` | the secrets file (default: the config's `auth.verifier_path`) |
-| `--connect "<string>"` | the client mode (SPEC-02 §12.43 — DEC-43; T-516): a connection string — `icelatte://[user@][host][:port][/database][?key=value…]` or `key=value` words; `ICELATTE_URL` when the flag is absent. **A password in the string is refused** (below) |
+| `--connect "<string>"` | the client mode: a connection string — `icelatte://[user@][host][:port][/database][?key=value…]` or `key=value` words; `ICELATTE_URL` when the flag is absent. **A password in the string is refused** (below) |
 | `--password-file <file>` | file holding the client-mode SCRAM password (or `ICELATTE_PASSWORD_FILE`) |
 | `--help` | the usage text |
 
@@ -83,7 +89,7 @@ tool, from any working directory. The files of the data directory are named
 absolutely, except in the portable layout, where the data is beside the file.
 
 **Custom configuration files.** A `--config` file holds **every key** of the host
-config (SPEC-02 §10), the `host` group with `data_dir` among them: nothing is
+config, the `host` group with `data_dir` among them: nothing is
 defaulted inside a file, and a missing or misspelled key is refused by name,
 with the section it belongs to — a top-level table that is missing is said to
 be so. To write one, print a profile as a file and change what is needed:
@@ -101,13 +107,12 @@ the tool ends it writes its log out (`icelatte::logging::flush`): a one-shot
 command's last lines reach the file.
 
 The host config is **explicit** — there is no default profile. Every kernel
-tunable comes from it (SPEC-03 §9.13), and a default would be a silent one.
-Loading it also installs the log subscriber it fixes (`observability.log_*`,
-ARCHITECTURE §12.1): the kernel's and audit events go to the log's
+tunable comes from it, and a default would be a silent one.
+Loading it also installs the log subscriber it fixes (`observability.log_*`): the kernel's and audit events go to the log's
 destination — **stderr** by default (text or JSON lines per the config), data
 to stdout.
 
-## The client mode's door: `--connect` (SPEC-02 §12.43 — DEC-43)
+## The client mode's door: `--connect`
 
 ```
 icelatte-cli --connect "icelatte://alice@/demo" …            # the layout's socket
@@ -135,11 +140,11 @@ The string is read before any command. Its keys are `host`, `port`, `dbname`,
   when the server offers none; `disable` asks for plaintext.
 - **A malformed string is refused by name** — the key, the value, the escape.
 
-**Client mode (T-516).** With `--connect` or `ICELATTE_URL`, the tool
+**Client mode.** With `--connect` or `ICELATTE_URL`, the tool
 connects to a running `icelatte serve` through `icelatte-client` and runs
 every data, schema, cursor, watch, operator and lifecycle verb over the wire
 with the same text and JSON shapes (`database create` reports `served: "at
-once"`, where embedded mode reports `"when the Host next starts"`, T-527).
+once"`, where embedded mode reports `"when the Host next starts"`).
 Credentials resolve from `user` + `--password-file` /
 `ICELATTE_PASSWORD_FILE` / `ICELATTE_PASSWORD` / a single tty prompt
 (SCRAM-SHA-256 or SCRAM-SHA-256-PLUS under TLS), `tls_cert` + `tls_key`
@@ -151,7 +156,7 @@ refused with exit 2 naming the reason.
 
 ## Commands
 
-### Databases (ARCHITECTURE §4)
+### Databases
 
 | Command | Does |
 |---|---|
@@ -167,7 +172,7 @@ key outside the grammar (exit 2), an unregistered directory in the way,
 `drop` of a database open in another writer, a directory with content and no
 `databases.toml`.
 
-**Over the wire (SPEC-02 §12.54, §12.56 — DEC-44, DEC-54).** The same four
+**Over the wire.** The same four
 verbs are frames of the operator block — `DATABASE_LIST`, `DATABASE_STATUS`,
 `DATABASE_CREATE`, `DATABASE_DROP` — asked by a session that holds
 `administer` at its database (`icelatte-client`: `Session::database_list`,
@@ -179,9 +184,9 @@ tool's create makes no grant — the tool is the trusted host itself and
 grants explicitly. And a database the Host serves is **not dropped under a
 session**: `IN_USE`, naming how many are open on it — a session cannot drop
 the database it is connected to. The embedded tool has no session; it is
-refused for an open writer, as before. The tool's own client mode is T-516.
+refused for an open writer, as before.
 
-### Backup and restore (SPEC-02 §12.28, §12.42)
+### Backup and restore
 
 `database export <key> --to <dir>` is the backup. It takes one checkpoint —
 so everything committed is in the snapshot and the parts — and then copies
@@ -198,7 +203,7 @@ overwrites.
 
 `database import <key> --from <dir>` is the restore. The export is verified
 whole — `EXPORT`, every file's length and CRC32C, nothing it does not list —
-then copied under `<key>`, opened once under SPEC-03 §8's rules and found to
+then copied under `<key>`, opened once and found to
 be what `EXPORT` says, and **only then registered**: a registered database
 always opens. The CLI then opens two fresh copies of the restored database
 and requires the same digest (what `verify` does), answering with that
@@ -219,7 +224,7 @@ Nothing else leaves with an export: not `LOCK`, `MANIFEST.prev`, a
 superseded snapshot or part, `journal/quarantine/`. A directory without a
 whole `EXPORT` is not an export, whatever else it holds.
 
-### The audit export (SPEC-02 §12.28, §12.42; ARCHITECTURE §12.1)
+### The audit export
 
 | Command | Does |
 |---|---|
@@ -249,25 +254,25 @@ field; it is never carried and never silently dropped.
 
 | Command | Does |
 |---|---|
-| `checkpoint` | the explicit checkpoint (SPEC-03 §7): generation, snapshot, parts, cells |
-| `reindex` | rebuilds the IndexDef views on request (SGT-12.2) |
-| `advance-time <to_us>` | moves journal time (SPEC-03 §9.12): absolute µs, forward only — `NOT_MONOTONE` at or before now; the reply lists the deadlines that fired. The Host moves time on its own in `serve`; this verb moves it by hand |
+| `checkpoint` | the explicit checkpoint: generation, snapshot, parts, cells |
+| `reindex` | rebuilds the secondary-index views on request |
+| `advance-time <to_us>` | moves journal time: absolute µs, forward only — `NOT_MONOTONE` at or before now; the reply lists the deadlines that fired. The Host moves time on its own in `serve`; this verb moves it by hand |
 | `status` | the open database's live facts: epochs, journal time (`logical_us`), last LSN, journal bytes since the checkpoint, automatic checkpoints, index hits |
-| `verify` | replay identity (SPEC-03 D2): two fresh copies are opened and must digest the same |
-| `grant` / `revoke` `--target` | `database`, `graph:<key>` or `node:<id>` — a grant covers its target and everything below it (SPEC-01 §19 DEC-16). The CLI runs as the trusted library-mode host: it is never checked itself; the grants it writes bind wire sessions |
-| `rebuild-from-snapshot <key> --yes` | the operator's override when the journal is corrupt (SPEC-03 §8): recovers the last good snapshot and its parts, moves the journal segments from the checkpoint's rotation on intact to `journal/quarantine/`, and reports the LSNs lost — every txn committed after that snapshot. Refuses without `--yes`; refuses when the snapshot's own parts are damaged or the damage is before the snapshot |
+| `verify` | replay identity: two fresh copies are opened and must digest the same |
+| `grant` / `revoke` `--target` | `database`, `graph:<key>` or `node:<id>` — a grant covers its target and everything below it. The CLI runs as the trusted library-mode host: it is never checked itself; the grants it writes bind wire sessions |
+| `rebuild-from-snapshot <key> --yes` | the operator's override when the journal is corrupt: recovers the last good snapshot and its parts, moves the journal segments from the checkpoint's rotation on intact to `journal/quarantine/`, and reports the LSNs lost — every txn committed after that snapshot. Refuses without `--yes`; refuses when the snapshot's own parts are damaged or the damage is before the snapshot |
 
 `verify` opens copies under the system temp dir, never the live directory as
 a writer. Its `state` tag is the same for any two databases that hold the same
 state — the restart / replay identity check.
 
-### Writes (SPEC-02 §7)
+### Writes
 
 | Command | Shape |
 |---|---|
 | `create-node` | `--graph <g> --type <t> [--parent <id>] [attr=value …]` |
 | `delete-node` | `<id> [--cascade]` |
-| `link` | `<src> <dst> --kind and\|or\|kofn\|guard\|inhibit\|xor\|mirror\|weighted [--aux <n>] [--guard <sigma>,<tau>[,lag=<ms>][,predicate=<key>]]` — a GUARD's σ first, τ second; `lag` counts from the moment its condition holds (the source reaching σ, or the link when it already holds) and starts over if the condition stops holding; `predicate` is the **key of a rule** declared in the schema, a NamedRule evaluated on the SOURCE (SPEC-01 §19 DEC-13) |
+| `link` | `<src> <dst> --kind and\|or\|kofn\|guard\|inhibit\|xor\|mirror\|weighted [--aux <n>] [--guard <sigma>,<tau>[,lag=<ms>][,predicate=<key>]]` — a guard's source state first, its transition second; `lag` counts from the moment its condition holds (the source reaching that state, or the link when it already holds) and starts over if the condition stops holding; `predicate` is the **key of a rule** declared in the schema, a named rule evaluated on the source |
 | `unlink` | `<edge id>` |
 | `set-attr` | `<id> <attr> <value>` |
 | `append-rows` | `<id> --set <table_set> --rows "<cells>[;<cells>…]"` — cells `,`-separated `attr=value`; a row may open with `skip=<n>` |
@@ -279,7 +284,7 @@ A reply is a record: the created node id, the edge id, the first `k` and the
 count of a row append, an action's `from`/`to`/spawned/cancelled.
 
 A guard's predicate is **a rule's key, never a predicate call**. A predicate
-is schema (P3: none is defined on a command line): it is declared once in a
+is schema, never a call on a command line: it is declared once in a
 schema file — `rule create amount_gte_5 attr_cmp(amount,gte,5)` — applied
 with `schema apply`, and the link names its key:
 
@@ -290,13 +295,13 @@ icelatte-cli … link 1 2 --kind guard --guard failed,auto_settle,predicate=amou
 `--guard` separates its parts with commas, so a call written there is cut by
 them; the refusal names the call and the line that declares it.
 
-### Reads (SPEC-02 §8) and watches (§9)
+### Reads and watches
 
 | Command | Shape |
 |---|---|
 | `snapshot` | `[--graph <g>] [--subtree <id>] [--at-epoch <lsn>]` — nodes, edges and the cells at `k = 0` as of one epoch; a vector's row says how many cells it holds (below); `--at-epoch` reads back to the last checkpoint (below) |
 | `read-node` | `<id>` — the node, its scalars, a head/tail preview of every vector |
-| `cursor` | `--attr <a>` (one column) or `--key-type <kt>` (key-aligned) — one-shot: opens, drains, closes. With `--attr`, `--kernel latest` (the cell with the greatest key per node), `--kernel top:<k>:<greatest\|least>` (the last / first `k` cells per node) or `--kernel agg:<sum\|avg\|min\|max\|count\|first\|latest>` (one value per node over its cells) folds each node's cells instead of listing them (SPEC-02 §12.14); `sum`/`avg` need a numeric attribute, `avg` never a decimal; a sum that does not fit is refused `LIMIT_EXCEEDED` |
+| `cursor` | `--attr <a>` (one column) or `--key-type <kt>` (key-aligned) — one-shot: opens, drains, closes. With `--attr`, `--kernel latest` (the cell with the greatest key per node), `--kernel top:<k>:<greatest\|least>` (the last / first `k` cells per node) or `--kernel agg:<sum\|avg\|min\|max\|count\|first\|latest>` (one value per node over its cells) folds each node's cells instead of listing them; `sum`/`avg` need a numeric attribute, `avg` never a decimal; a sum that does not fit is refused `LIMIT_EXCEEDED` |
 | `blockers` | `<id>` — kind, transition, detail |
 | `history` | `<id> [--from <lsn>] [--to <lsn>]` — lsn, kind, detail, author |
 | `watch` | `[--since <lsn>] [--kinds state,attr,struct,action,enabled] [--subtree <id>]` |
@@ -307,13 +312,13 @@ A one-shot `cursor` takes `--max-rows <n>`, one selector (`--all` by default,
 range (`--v-min` and `--v-max` together, on a column cursor). The
 key-aligned cursor takes `--attrs a,b`, `--scope all|node:<id>|subtree:<id>`
 and any number of `--where <attr>=<min>..<max>`. Every cursor is ONE
-ascending `(node_id, k)` sequence over every graph (SPEC-02 §12.13).
+ascending `(node_id, k)` sequence over every graph.
 
 In a script, `cursor open <flags>` prints a cursor id, `cursor fetch <id>
 [--rows n] [--bytes n]` pages it, `cursor close <id>` closes it.
 
 `watch` in library mode drains the retained event buffer from an LSN; the
-long-running subscription is the wire's (T-319).
+long-running subscription is the client mode's (`shell`, `watch sub`).
 
 **A snapshot and a vector.** `snapshot` lists the cell at `k = 0` of every
 attribute a node holds. A scalar's row is `kind: scalar`. A vector's row is
@@ -340,7 +345,7 @@ triggers. An epoch before it is refused `NOT_FOUND`, and the message names
 the oldest readable epoch; an epoch after the current one is `INVALID_KEY`.
 Without a checkpoint, every epoch of the journal is readable.
 
-### Schema (SPEC-01 §16–§17)
+### Schema
 
 | Command | Does |
 |---|---|
@@ -350,16 +355,13 @@ Without a checkpoint, every epoch of the journal is readable.
 | `schema bundle list` | the shipped bundles and which are installed |
 | `schema dump` | the catalog, section by section |
 
-A schema file is **one op per line** — one line per §16 registry op — with no
-control flow (MANIFEST §4 "no migration DSL" binds the file too). Types in a
+A schema file is **one op per line**, with no control flow. Types in a
 file resolve against the catalog **as the file builds it**: a predicate may
 name an attribute the line above declared. A file is read from `-` (stdin) or
 a path.
 
-The file is the CLI's own format: `schema plan` and `schema apply` compile it locally
-into typed ops (SPEC-01 §16's registry — what `SCHEMA_PLAN`/`SCHEMA_TXN` carry,
-SPEC-02 §12.33) and show a file's errors locally. The file itself never crosses a wire
-(SQ-70).
+The file is the CLI's own format: `schema plan` and `schema apply` compiles it locally
+and shows a file's errors before anything is sent. The file itself never crosses a wire.
 
 ```text
 graph create pm "Project management"
@@ -369,35 +371,60 @@ record create evidence amount:i64 note:string
 attr create title string --required
 attr create amount i64 --monotonicity increasing
 attr create budget decimal(10,2) --default 0
+attr create priority enum:prio
 attr create log vector<i64>
-set create task_meta scalar title amount budget
+set create task_meta scalar title amount budget priority
 set create task_table table log
 model create task_flow finalizing --initial open open running done@success failed@failure
-state add task_flow paused "Paused"            # `@success` / `@failure` mark a terminal class
-transition add start --model task_flow --from open --to running --require has_title --actor human
-transition add remind --model task_flow --from open --to open --lag 86400000 --on-deadline fail
-node-type create task "Task" --model task_flow --key-type ordinal --parent project --set task_meta --set task_table
-node-type create sealed "Sealed" --model task_flow --key-type ordinal --lock running=task_table
-index create tasks_open by-state --type task
 rule create has_title attr_present(title)
 rule create amount_gte_10 attr_cmp(amount,gte,10)
+transition add start --model task_flow --from open --to running --require has_title --actor human
+transition add complete --model task_flow --from running --to done --actor human
+transition add kickoff --model task_flow --from open --to running --deadline 86400000 --on-deadline overdue
+transition add overdue --model task_flow --from open --to failed --actor human
+node-type create project "Project" --model task_flow --key-type ordinal --set task_meta --set task_table
+node-type create task "Task" --model task_flow --key-type ordinal --parent project --set task_meta
+node-type create sealed "Sealed" --model task_flow --key-type ordinal --set task_table --lock running=task_table
+index create tasks_open by-state --type task
 role create writer invoke-action write-attribute
-grant --role writer --subject alice --target graph:pm
 ```
 
 Types: `bool i64 f64 string bytes timestamp duration node_ref decimal(<p>,<s>)
-enum:<key>`, and `vector<…>` for an attribute. Predicates (the SPEC-01 §13
-whitelist, in call form): `attr_present(attr)`, `attr_cmp(attr,op,value)` with
+enum:<key>`, and `vector<…>` for an attribute. Predicates, in call form: `attr_present(attr)`, `attr_cmp(attr,op,value)` with
 `op` one of `eq ne gt gte lt lte`, `cell_count_gte(attr,k)`,
 `cell_field_count_gte(attr,field,value,min)`, `latest_cmp(attr,op,value)`,
 `epoch_gte(attr,age_us)`, `children_state(success|failure,all|any)`,
 `set_member(attr,v…)`, `str_eq(attr,text)`, `str_prefix(attr,text)`.
 Effects: `spawn:<type>`, `select_branch`, `cancel_siblings`.
 
+
+| Operation | Line |
+|---|---|
+| Graph | `graph create <key> "<title>"` · `graph drop <key>` |
+| Key type | `key-type create <key> dense\|sparse ordinal\|temporal` |
+| Enum | `enum create <key> <value> …` |
+| Record | `record create <key> <field>:<type> …` · `record add-field <record> <field>:<type>` · `record remove-field <record> <field>` |
+| Attribute | `attr create <key> <type> [--required] [--default <value>] [--monotonicity increasing\|decreasing]` · `attr deprecate <key>` · `attr remove <key>` · `attr alter-codec <key> <codec>` |
+| Set of attributes | `set create <key> scalar <attr> …` · `set create <key> table <attr> …` |
+| State model | `model create <key> finalizing\|endless --initial <state> <state> … [<end>@success\|failure …]` |
+| State | `state add <model> <state> "<name>"` |
+| Transition | `transition add <key> --model <m> --from <state> --to <state> [--require <rule>] … [--actor human\|agent] [--payload <record>] [--lag <ms>] [--deadline <ms> --on-deadline <transition>] [--effect <effect>] …` · `transition alter-timing <transition> [--lag <ms>] [--deadline <ms> --on-deadline <transition>]` |
+| Node type | `node-type create <key> "<title>" --model <m> --key-type <k> [--parent <type>] [--set <set>] … [--lock <state>=<set>…]` · `node-type alter <type> --add-set <set>\|--remove-set <set>` · `node-type deprecate <type>` |
+| Rule | `rule create <key> <predicate>` · `rule remove <key>` |
+| Role | `role create <key> <scope> …` |
+| Index | `index create <key> by-state --type <type>` · `index create <key> attr-presence --attr <attr>` · `index create <key> set-presence --set <set>` · `index drop <key>` |
+
+A state lock names the sets that stay **writable** while a node is in the state:
+`--lock running=task_table` leaves only `task_table` writable in `running`; a write to
+any other set is refused `FORBIDDEN` until the node leaves the state. The scopes a
+role takes are `read-subtree`, `write-structure`, `write-attribute`, `invoke-action`
+and `administer`. Grants are given by the `grant` and `revoke` commands, not by a
+schema line.
+
 The plan numbers ITS steps — a `set create` is two (the set, then its
 members) — and the commit names the same indices.
 
-### Subjects (SPEC-02 §12.15)
+### Subjects
 
 | Command | Does |
 |---|---|
@@ -410,9 +437,9 @@ The password is read from the tty (echo off), or from stdin with
 `--password-stdin` (scripts, tests). It is never an argument. `user drop`
 needs `--db <key>`: the database whose grants are checked — REVOKE first.
 
-**A subject's name is a key** (SPEC-02 §12.48): lowercase letters, digits
+**A subject's name is a key**: lowercase letters, digits
 and `_`, starting with a letter, up to 64 characters — the grammar of every
-key in a schema (SPEC-01 §2), applied to one more kind of name. It holds
+key in a schema, applied to one more kind of name. It holds
 for every subject: the `user` verbs, the author `--subject` names, the
 `--subject` of a grant, and the subject an identity map's entry resolves
 to. Another name is a usage error (exit 2) before any file is touched; a
@@ -446,11 +473,10 @@ names the file and the line, rolls back any open explicit transaction, and the
 exit status is the command's; what committed before it stands and its output
 has already been printed.
 
-Script-only commands: `txn begin | txn commit | txn rollback` (SPEC-02 §5 —
-one process is one session; a failing command inside the txn aborts it,
+Script-only commands: `txn begin | txn commit | txn rollback` (one process is one session; a failing command inside the txn aborts it,
 nothing applied) and `cursor open | fetch | close`.
 
-### Interactive shell (T-519)
+### Interactive shell
 
 `icelatte-cli [GLOBAL] shell` opens ONE session — over `--connect` /
 `ICELATTE_URL` (client mode) or `--dir` / `--db` (embedded mode) — and holds
@@ -526,7 +552,7 @@ A key-aligned row carries each present cell as
 | Code | Meaning |
 |---|---|
 | 0 | ok |
-| 1 | refused — `CODE: hint — detail` on stderr, a SPEC-02 §7 registry name, named once; a plan with rejections; a failed `verify` |
+| 1 | refused — `CODE: hint — detail` on stderr, a name of the error registry, named once; a plan with rejections; a failed `verify` |
 | 2 | usage — the command line, a key, a value, or the host config does not parse |
 | 3 | I/O or internal |
 
@@ -552,12 +578,12 @@ user do to the directory, the tool does.
 - `--subject <name>` only names the author recorded in `ACTION` records — a
   label on the record, not a login. A write `--subject bob` needs no
   credentials; nothing is authenticated, and nothing is authorized.
-- `user create`, `user passwd`, `user drop` define **subjects of the server**
-  (SPEC-02 §12.15), and `grant` / `revoke` the **rights of a network session**:
+- `user create`, `user passwd`, `user drop` define **subjects of the server**,
+  and `grant` / `revoke` the **rights of a network session**:
   both act on the sessions of `icelatte serve`, where every connection is
   authenticated by the policy table and every command is checked against the
-  subject's grants (SPEC-02 §12.18). Here they are bookkeeping: the tool runs
-  as the trusted library-mode host (SPEC-02 §4, `trust`) and is never checked
+  subject's grants. Here they are bookkeeping: the tool runs
+  as the trusted library-mode host and is never checked
   itself; the grants it writes bind wire sessions.
 - Access to the data is the directory's: give the directory to the users who
   may read or change the database, and to nobody else.
@@ -574,8 +600,8 @@ through, never written twice.
 icelatte init [--system | --user | --dir <dir>] [--profile <name>] [--database <key>] [--subject <name>] [--tcp <ip:port>] [--password-stdin]
 ```
 
-One command writes everything a Host needs to start (SPEC-02 §12.46, §12.49)
-— in the layout it is installed in:
+One command writes everything a Host needs to start,
+in the layout it is installed in:
 
 | Form | Configuration | Data | The socket |
 |---|---|---|---|
@@ -662,15 +688,14 @@ a second subject: icelatte-cli --dir /work/scratch user create <name>
 icelatte serve [--dir <dir>] [--profile <name> | --config <file.toml>] [--database <key>]…
 ```
 
-The Host binary (not the CLI) serves a Host over the wire (SPEC-02 §1–§6,
-§12.49; ARCHITECTURE §4, §8): it takes a configuration by the search order (a
+The Host binary (not the CLI) serves a Host over the wire: it takes a configuration by the search order (a
 flag, `ICELATTE_CONFIG`, `/etc/icelatte/config.toml`, the user's
 `config.toml`; with `--dir <dir>`, the one beside the data when it is there),
 finds the data directory through it (`host.data_dir`; `--dir` overrides it and
 the log says so), opens every registered database that is present on its own
 kernel thread, and serves them on the config's UDS socket — and TCP address,
 when `network.listen_tcp` is set. One clock loop per database advances journal
-time on `engine.timer_wheel_tick_ms` (SPEC-03 §9.12); SIGINT or SIGTERM stops
+time on `engine.timer_wheel_tick_ms`; SIGINT or SIGTERM stops
 it cleanly: every kernel closed, the socket and the pid file removed. The CLI
 refuses a database a served Host holds (above). **It does not run as root.**
 
@@ -687,13 +712,13 @@ refuses a database a served Host holds (above). **It does not run as root.**
 - The data directory must already be a Host's — `icelatte init`, or
   `icelatte-cli --dir <dir> database create <key>`: a directory with files and
   no registry is refused, never adopted. The auth files are
-  `auth.policy_table_path`, `auth.verifier_path`, `auth.identity_map_path`
-  (SPEC-02 §12.29), by the one rule for relative paths: relative to the
+  `auth.policy_table_path`, `auth.verifier_path`, `auth.identity_map_path`,
+  by the one rule for relative paths: relative to the
   directory of the configuration file.
 - The socket (`network.listen_uds`) and the pid file beside it are runtime
   files: the socket's directory is created when missing, and the socket is
   refused inside the data directory or directly in `/tmp` or `/var/tmp`.
-- The admin plane (SPEC-02 §11, §12.41): `network.listen_admin` is the admin
+- The admin plane: `network.listen_admin` is the admin
   listener's `ip:port` — empty (every profile) means none. It is TLS at origin
   with a client certificate **mandatory**, over the data plane's own
   `auth.tls_*` files (all three are required: a missing one names its key),
@@ -706,7 +731,7 @@ refuses a database a served Host holds (above). **It does not run as root.**
   `administer` too (make it with the CLI, as for any subject); the two
   control actions need it in the admin rule's bound. A wire client on it, or HTTP/2 on a data-plane
   listener, is refused `WRONG_PLANE`.
-- TLS at origin (SPEC-02 §12.25): `auth.tls_cert_file` and `auth.tls_key_file`
+- TLS at origin: `auth.tls_cert_file` and `auth.tls_key_file`
   name the listener's certificate and key, PEM, together; `auth.tls_ca_file`
   the CAs whose client certificates are verified (a policy rule under
   `verify_ca` or `verify_full` requires it, or the Host does not start).
@@ -714,13 +739,13 @@ refuses a database a served Host holds (above). **It does not run as root.**
   TCP listener then grants `STARTTLS` after PARAMS.
 - `network.proxy_protocol = true` when a PROXY v2 sender sits in front of
   the TCP listener: the header is the connection's first bytes and the
-  address it names is the connection's source (SPEC-02 §12.20).
+  address it names is the connection's source.
 - `network.cursor_window_rows` / `network.cursor_window_bytes` bound a
   cursor's page; a `CURSOR_OPEN` may name a smaller window, and a fetch's
-  budget is never above it (SPEC-02 §12.13 b, §12.32). `network.max_frame`
+  budget is never above it. `network.max_frame_bytes`
   bounds a snapshot: a larger one is `LIMIT_EXCEEDED`, named with the way
   out (scope it by graph or subtree).
 - A profile whose `network.session_target` is above the threads ceiling
-  (4 096 — SPEC-02 §12.26) is refused at start by name: it needs a session
+  (4 096) is refused at start by name: it needs a session
   runtime this build does not have.
 - `--database <key>` serves that database only (repeatable).

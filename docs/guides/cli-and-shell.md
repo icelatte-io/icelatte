@@ -1,0 +1,103 @@
+---
+title: The command line and the shell
+description: The two modes of icelatte-cli — a network client and an embedded tool — and the three ways it runs a command: one per process, as a script, and in an interactive shell with live watches, transactions and paged cursors.
+slug: guides/cli-and-shell
+category: guides
+---
+
+# The command line and the shell
+
+`icelatte-cli` is one tool with two modes and three ways to run a command. Every data command answers the same text — or the same JSON — in both modes and in all three.
+
+## Two modes
+
+| Mode | How it is asked | What it does |
+|---|---|---|
+| **Client** | `--connect "<string>"`, or the variable `ICELATTE_URL` | Connects to a running `icelatte serve` and runs every command over the network. Authenticated, and checked against the subject's grants. |
+| **Embedded** | `--dir <data>` (or `--host`), or a profile or a configuration file, with `--db <key>` | Works on a database's files directly. No password, no grant check: it does what the operating-system user may do to the directory. |
+
+Global flags come **before** the command.
+
+| Flag | Meaning |
+|---|---|
+| `--connect "<string>"` or `ICELATTE_URL` | The client mode. The string's form is in [Connection string](../reference/connection-string.md). |
+| `--password-file <file>` or `ICELATTE_PASSWORD_FILE` | The client mode's password. `ICELATTE_PASSWORD` also serves; otherwise the tool asks. |
+| `--dir <dir>` · `--profile <name>` · `--config <file>` | The embedded mode's data directory, profile or configuration file. |
+| `--db <key>` | The database an embedded command acts on. |
+| `--subject <name>` | The author recorded with an action — a label, not a login. |
+| `--format text\|json` | Aligned text for people, or JSON Lines for programs. |
+
+A password is never taken from the command line: a connection string that carries one is refused with exit status 2.
+
+**What each mode may do.** Reading, writing, actions, cursors, watches, schema files and the operator verbs work in both. The database lifecycle (`database create|list|status|drop`) is the client mode's. A few verbs are the embedded mode's alone, because they act on the Host's files rather than on a session: `verify`, `user …`, `audit …`, and `database export|import|rebuild-from-snapshot`.
+
+**One process, one writer.** Every embedded command opens the database as its writer. A database that a Host serves, or that another command holds, is refused by name — never read through, never written twice.
+
+## One command, one process
+
+```sh
+icelatte-cli create-node --graph pm --type project title="First project"
+icelatte-cli --format json read-node 1
+```
+
+Each invocation is one process that connects, runs, prints and exits. Its exit status is the command's: `0` when it answered, `1` when it was refused, `2` for a usage error, `3` when the connection or the kernel failed.
+
+## Scripts
+
+A script runs many commands in one session, one command per line, with `#` for comments and no control flow — no variables, loops or conditionals.
+
+```sh
+icelatte-cli script tour.txt
+```
+
+A file is read whole before its first line runs: a syntax error anywhere refuses the file, and nothing partial is written. A line that fails stops the script at that line, rolls back an open transaction, and leaves the exit status of the failed command; what committed before it stands, and its output has already been printed.
+
+**Streaming.** `script -` reads standard input *as lines arrive*: each line runs and its output is flushed before the next line is read. A producer — another program, a log tailer — sees every reply before it closes its input:
+
+```sh
+printf 'txn begin\ncreate-node --graph pm --type project title="Atomic"\ntxn commit\n' \
+  | icelatte-cli --format json script -
+```
+
+**Transactions.** `txn begin`, `txn commit` and `txn rollback` are script and shell verbs. The commands between a `begin` and its `commit` are one transaction: either all of them commit, or none does. A command that fails inside a transaction ends it, and nothing further runs until a `rollback` — or a `commit`, which answers that nothing was committed.
+
+## The shell
+
+`icelatte-cli shell` holds one session open until `.quit` or the end of input. On a terminal it prints a prompt, marks an open transaction with `*` and a failed one with `!`, and offers four dot-commands:
+
+| Dot-command | Does |
+|---|---|
+| `.help` | Lists the shell commands and the session verbs |
+| `.format [text\|json]` | Shows, or switches, the output format |
+| `.watches` | Lists the active live watches |
+| `.quit`, `.exit` | Closes the session |
+
+Three things need the session a shell holds:
+
+**A live watch.** `watch sub [--since <lsn>] [--kinds …] [--subtree <id>]` subscribes to events. While the shell is idle it keeps reading the connection, so events committed by *other* sessions print as they happen; `watch unsub <id>` stops it, `watch list` shows the subscriptions. The kinds are `state`, `attr`, `struct`, `action`, `enabled` and `timer`.
+
+**A transaction across lines.** `txn begin` on one line, commands on the next lines, `txn rollback` or `txn commit` when ready. A refused command prints its error and returns to the prompt: the shell stays open.
+
+**A cursor paged by hand.** `cursor open <flags>` prints a cursor id; `cursor fetch <id> [--rows n] [--bytes n]` returns one page, `(end of cursor)` when nothing is left; `cursor close <id>` releases it.
+
+A lost connection ends the shell with exit status 3.
+
+## Cursors
+
+A one-shot `cursor` opens, drains and closes in one command:
+
+```sh
+icelatte-cli cursor --attr title                       # one attribute's cells
+icelatte-cli cursor --key-type ordinal --attrs cpu,mem_mib   # several, aligned on the key
+icelatte-cli cursor --attr cpu --kernel latest         # the last cell of every node
+icelatte-cli cursor --attr cpu --kernel top:10:greatest      # the ten greatest cells of every node
+icelatte-cli cursor --attr cpu --kernel agg:avg        # one value per node
+```
+
+Every cursor is one ascending sequence of `(node, key)`. A cursor narrows its rows with a selector (`--all`, `--subtree`, `--graph`, `--type`, `--state <type>,<state>`, `--attr-presence`, `--set`), a key range (`--k-min`, `--k-max`), a value range (`--v-min` and `--v-max` together) and `--max-rows`; a key-aligned cursor filters per column with `--where <attr>=<min>..<max>`. The kernels are `latest`, `top:<k>:<greatest|least>` and `agg:<sum|avg|min|max|count|first|latest>`.
+
+## Output and values
+
+Data goes to standard output, diagnostics to standard error. A value is parsed against its attribute's declared type — `true`, `42`, `1.5`, `12.34`, text as written, `0x…` bytes, an RFC 3339 timestamp, `1h30m`, `node:<id>`, an enum value, or `{ f0 = 1, f1 = "x" }` for a record — so the same word means what its attribute says.
+
+The complete grammar, every command and every flag is in [Command line](../reference/cli.md); what a refusal prints and when is in [Error codes](../reference/error-codes.md).

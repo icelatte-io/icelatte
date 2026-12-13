@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "product": "icelatte",
+  "version": "0.1.0-alpha.2",
+  "index": "README.md",
+  "sections": [
+    {
+      "id": "getting-started",
+      "title": "Getting started",
+      "pages": [
+        "getting-started/quickstart",
+        "getting-started/installation",
+        "getting-started/first-database"
+      ]
+    },
+    {
+      "id": "concepts",
+      "title": "Concepts",
+      "pages": [
+        "concepts/data-model",
+        "concepts/state-machines",
+        "concepts/dependencies-and-guards",
+        "concepts/schema-evolution",
+        "concepts/security-and-grants",
+        "concepts/storage-and-durability"
+      ]
+    },
+    {
+      "id": "guides",
+      "title": "Guides",
+      "pages": [
+        "guides/configuration",
+        "guides/cli-and-shell",
+        "guides/backup-and-restore",
+        "guides/audit-logging",
+        "guides/pooler"
+      ]
+    },
+    {
+      "id": "tutorials",
+      "title": "Tutorials",
+      "pages": [
+        "tutorials/workflow-pipeline",
+        "tutorials/vector-telemetry"
+      ]
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "pages": [
+        "reference/cli",
+        "reference/connection-string",
+        "reference/config-keys",
+        "reference/error-codes",
+        "reference/admin-grpc",
+        "reference/metrics"
+      ]
+    }
+  ],
+  "include": [
+    "CHANGELOG.md"
+  ],
+  "redirects": []
+}

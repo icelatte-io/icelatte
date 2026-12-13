@@ -1,0 +1,18 @@
+graph create pm "Project management"
+key-type create ordinal dense ordinal
+attr create title string
+set create item_meta scalar title
+
+model create project_flow finalizing --initial open open active closed@success archived@failure
+transition add activate --model project_flow --from open --to active --actor human
+transition add abandon --model project_flow --from active --to archived --actor human
+transition add settle --model project_flow --from active --to closed --require all_tasks_done
+node-type create project "Project" --model project_flow --key-type ordinal --set item_meta
+
+model create task_flow finalizing --initial open open running done@success failed@failure
+transition add start --model task_flow --from open --to running --actor human
+transition add complete --model task_flow --from running --to done --actor human
+transition add fail --model task_flow --from running --to failed --actor human
+node-type create task "Task" --model task_flow --key-type ordinal --parent project --set item_meta
+
+rule create all_tasks_done children_state(success,all)

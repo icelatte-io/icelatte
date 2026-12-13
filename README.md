@@ -1,125 +1,141 @@
 # IcelatteDB
 
-> **A multi-graph, schema-typed, stateful graph database with scalar and vector
-> attributes, deterministic derived state, and kernel-enforced schema evolution —
-> the database itself is the index.**
->
-> By [Emergenta](https://emergenta.dev)
-
 [![CI](https://github.com/icelatte-io/icelatte/actions/workflows/ci.yml/badge.svg)](https://github.com/icelatte-io/icelatte/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.1.0--alpha.2-blue)](CHANGELOG.md)
-[![Stage](https://img.shields.io/badge/stage-alpha-orange)](engineering/VERSIONING.md)
-[![Spec](https://img.shields.io/badge/spec-v1.0%20frozen-blueviolet)](MANIFEST.md)
+[![Stage](https://img.shields.io/badge/stage-alpha-orange)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
-**Status: `0.1.0-alpha.2` — alpha; M0–M3 and M4.1 (client/server product + second external audit kit) delivered; M4.2 (audit-2 fixes) and M4.3 (SDKs & gateways) next, followed by M5 (hardening & Supervisor V1 gate).** The constitution
-(`MANIFEST.md` v0.3), architecture, and all four specs are frozen (v1.0); changes go
-through decision entries. The standalone server (`icelatte init` / `serve`), network
-client library (`icelatte-client`), dual-mode CLI + interactive shell (`icelatte-cli`),
-TLS/STARTTLS, pooler, admin gRPC plane, and Docker Compose stack are working and
-verified against release binaries. "Alpha" means storage formats may still change
-between cuts — see [`engineering/VERSIONING.md`](engineering/VERSIONING.md) for what each stage
-promises. Progress is tracked in [`TASKS.md`](TASKS.md); what changed is in
-[`CHANGELOG.md`](CHANGELOG.md).
+**A multi-graph, schema-typed, stateful graph database with scalar and vector
+attributes and deterministic derived state — by [Emergenta](https://emergenta.dev).**
 
-## What it is
+IcelatteDB keeps things that have a *state* — a task, an order, a server, a
+document under review — in typed graphs, and moves that state only through
+declared transitions. Everything else is derived: a parent's standing, a
+guard's firing, an index, a metric. A database is one journal; replaying it
+rebuilds the same state, byte for byte, every time.
 
-IcelatteDB is a compact, standalone, general-purpose graph database built around a
-**Grand-Index architecture**: a composition forest, a dependency DAG, columnar
-attribute parts, and derived secondary indices. Reads go through cursors composing
-a closed kernel set — there is no query planner.
+## Why IcelatteDB
 
-Its defining property: **state is always derived, never written.** The write domain
-has exactly three classes — Δstructure · Δattributes · εactions — and everything
-else (node states, aggregates, indices, compiled masks) is a deterministic
-projection of an immutable snapshot plus a replay journal.
+- **State is derived, never written.** Actions on typed state machines move a
+  node's state; there is no command that sets it. A project closes because its
+  tasks are done, not because something remembered to close it.
+- **The schema is data, and it is safe to change.** Types, state machines,
+  rules and roles live in the database as a typed graph. Every change is a
+  dry-runnable transaction, and a schema change never deletes data.
+- **Scalars and vectors on one node.** A node carries single values and whole
+  series along its key axis — time series, logs, measurements — read through
+  cursors and kernels, in text or as Apache Arrow batches.
+- **A fixed dependency algebra.** Eight kinds of edge — `and`, `or`, `kofn`,
+  `weighted`, `guard`, `inhibit`, `xor`, `mirror` — with guards that carry
+  lags and predicates, and deadlines on the engine's own clock.
+- **Verifiable by construction.** The journal is the only authority; `verify`
+  proves that two replays of a database agree, and a backup is a consistent
+  copy of the files with a checksum list.
+- **Security in the kernel.** Authenticated sessions, grants over the
+  containment tree, TLS at origin, a journaled decision for every command,
+  and a security audit that exports and verifies.
 
-### Key ideas
+## Quickstart
 
-- **State is derived, never written** (P2) — actions are the only state-moving
-  input; per-node state machines are schema data.
-- **Schema is a graph, compiled** (P3) — types, transitions, rules and policies
-  live as kernel-validated graph data; a compiler turns them into dispatch masks
-  checked at runtime; schema changes are dry-runnable journaled transactions.
-- **The journal is the only authority** (P7) — recovery replays to bit-identical
-  state; every other structure is a rebuildable, self-healing projection.
-- **Scalar + vector attributes** (P5) — per-node key axis turns a node into a
-  columnar table; enums and flat records; no JSON type (string + decompose pattern).
-- **Fixed edge algebra** (P4) — AND, OR, k-of-n, GUARD, INHIBIT, XOR, MIRROR,
-  WEIGHTED; monotone predicates; confluent propagation over concurrent
-  subtree-locked writers (P15).
-- **One time source** (P8) — the engine's timer wheel; wall-clock predicates are
-  structurally impossible.
-- **Unbypassable kernel, volatile shell** (P9) — scopes and guarded evolution
-  enforced in-core; gateways stay thin protocol clients (P12).
-- **Surfaces from day one** — native wire protocol (UDS/TCP), Kotlin SDK,
-  first-party pooler, MCP tools for AI agents, REST/WS for humans.
+Linux, x86-64, and a Rust toolchain:
 
-### Non-goals (v1)
+```sh
+git clone https://github.com/icelatte-io/icelatte.git
+cd icelatte
+cargo build --release -p icelatte -p icelatte-cli
+export PATH="$PWD/target/release:$PATH"
+```
 
-No SQL, no query planner, no general OLAP engine, no JSON type, no document
-store, no state-write API, no arbitrary user code, no wall-clock predicates,
-no ANN/BM25 in core, no multi-master distribution. Full list: `MANIFEST.md` §4.
+Initialize a Host and start it — `init` writes everything a Host needs, and
+takes the first subject's password from standard input:
+
+```sh
+export ICELATTE_PASSWORD="change-me"
+printf '%s\n' "$ICELATTE_PASSWORD" | icelatte init --dir ./my-host --profile dev --tcp 127.0.0.1:7432 --password-stdin
+icelatte serve --dir ./my-host          # in a second terminal
+```
+
+Connect and apply a first schema — a graph, a state model, and a node type:
+
+```sh
+export ICELATTE_URL="icelatte://admin@127.0.0.1:7432/demo?tls=verify_full&tls_ca=./my-host/tls/server-cert.pem"
+icelatte-cli schema apply examples/quickstart/schema.txt
+```
+
+Create two projects, start one, and read it back:
+
+```sh
+icelatte-cli script examples/quickstart/tour.txt
+icelatte-cli read-node 1
+```
+
+```text
+node    1
+graph   pm
+type    project
+state   running
+epoch   5
+parent
+scalars:
+attr    value
+amount  10
+title   "Second project"
+```
+
+`state` moved from `open` to `running` because the tour fired the action
+`start` — and nothing else could have moved it. The full walkthrough, with
+every command explained, is the [Quickstart](docs/getting-started/quickstart.md).
+Docker is one script away: `docker/up.sh up -d --wait` builds the image from
+the release binaries and starts the stack.
 
 ## Documentation
 
-| Document | Content |
+The documentation lives in this repository, under [`docs/`](docs/README.md),
+and documents the version it ships with.
+
+| | |
 |---|---|
-| [`MANIFEST.md`](MANIFEST.md) | Constitution: identity, pillars P1–P16, data model, decision log, glossary |
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Components, crate layout, data flows, concurrency, security, milestones |
-| [`engineering/specs/SPEC-01-schema-graph.md`](engineering/specs/SPEC-01-schema-graph.md) | Schema graph: entities, FSMs, transitions, evolution (frozen v1.0) |
-| [`engineering/specs/SPEC-02-wire-protocol.md`](engineering/specs/SPEC-02-wire-protocol.md) | Native wire protocol: framing, handshake, sessions, cursors, watches (frozen v1.0) |
-| [`engineering/specs/SPEC-03-storage-format.md`](engineering/specs/SPEC-03-storage-format.md) | Storage: snapshot, journal, parts, codecs, determinism oracle (frozen v1.0) |
-| [`engineering/specs/SPEC-04-mcp-surface.md`](engineering/specs/SPEC-04-mcp-surface.md) | MCP tool surface for AI agents (frozen v1.0) |
-| [`engineering/SHARDING.md`](engineering/SHARDING.md) | Sharding and replication (M6, planned): proposals, prior art, phases, readiness seams |
-| [`engineering/MODEL.md`](engineering/MODEL.md) | The one reading of the contract — every statement labelled stated / derived / open; required reading before any task |
-| [`docs/reference/cli.md`](docs/reference/cli.md) | `icelatte-cli`: addressing, every command, the host config and a file of one's own, values, output, exit statuses, the textual grammar |
-| [`engineering/INSTALLATION.md`](engineering/INSTALLATION.md) | Where IcelatteDB lives on a file system — install, configure, run (FHS, XDG, portable and container layouts — decided in DEC-49) |
-| [`examples/audit-log.toml`](examples/audit-log.toml) | An annotated host configuration: the `dev` profile with its log as JSON in a file — the start of a `--config` file |
-| [`engineering/VERSIONING.md`](engineering/VERSIONING.md) | Versioning and releases: stages (alpha → beta → rc → 1.0), what each version axis promises, the 1.0 gates |
-| [`CHANGELOG.md`](CHANGELOG.md) | What changed, per release |
-| [`engineering/research/`](research/) | Research reports — the source of truth per topic: column stores, schema evolution, identity/auth, sharding (see `engineering/research/README.md`) |
-| [`TASKS.md`](TASKS.md) | The task ledger — the only source of implementable work |
-| [`BACKLOG.md`](BACKLOG.md) | Ideas parked outside V1 scope |
+| **Getting started** | [Quickstart](docs/getting-started/quickstart.md) · [Installation](docs/getting-started/installation.md) · [A first database](docs/getting-started/first-database.md) |
+| **Concepts** | [The data model](docs/concepts/data-model.md) · [State machines and actions](docs/concepts/state-machines.md) · [Dependencies, guards and time](docs/concepts/dependencies-and-guards.md) · [Schema evolution](docs/concepts/schema-evolution.md) · [Security and grants](docs/concepts/security-and-grants.md) · [Storage and durability](docs/concepts/storage-and-durability.md) |
+| **Guides** | [Configuration](docs/guides/configuration.md) · [The command line and the shell](docs/guides/cli-and-shell.md) · [Backup and restore](docs/guides/backup-and-restore.md) · [Audit logging](docs/guides/audit-logging.md) · [The pooler](docs/guides/pooler.md) |
+| **Tutorials** | [A workflow with guards and deadlines](docs/tutorials/workflow-pipeline.md) · [Vector telemetry](docs/tutorials/vector-telemetry.md) |
+| **Reference** | [Command line](docs/reference/cli.md) · [Connection string](docs/reference/connection-string.md) · [Configuration keys](docs/reference/config-keys.md) · [Error codes](docs/reference/error-codes.md) · [The admin plane](docs/reference/admin-grpc.md) · [Metrics](docs/reference/metrics.md) |
 
-## Roadmap
+## What ships
 
-| Milestone | Scope | Status | Release stage |
-|---|---|---|---|
-| **M0** | Bootstrap: repo skeleton, CI, config subsystem | delivered | pre-alpha |
-| **M1** | Graph core + storage + schema graph; CLI smoke test | delivered | pre-alpha |
-| **M2** | Semantics engine: full algebra, FSMs, timer wheel, R1–R13, determinism fuzz | delivered | pre-alpha |
-| **M3** | Working database core: kernel assembly, library-mode API, full CLI, native wire listeners (UDS/TCP), concurrent writers | delivered (in Supervisor review) | **alpha** (`0.1.0-alpha.N`) |
-| **M4.1** | Client/server product: `icelatte-client`, `icelatte init`, network CLI, streaming scripts, interactive shell, Docker stack, gRPC admin, TLS/STARTTLS, PROXY v2, pooler, Arrow reads, release evidence & second audit kit | delivered (second audit complete) | **alpha** |
-| **M4.2** | Second-audit operational fixes (`T-421`–`T-426`): hot `secrets.toml` reload, missing-secrets guard, `--lag`/`--deadline` docs & tests, uniform `AUTH_FAILED` hint, demand-driven journal clock, derived `HISTORY`, shell transcripts | next | **beta** |
-| **M4.3** | SDKs & gateways (`T-431`–`T-439`): Java/Kotlin SDK, MCP gateway, REST/WS gateway, SPA read views, Rust/Python/Node/C++ SDKs | pending | **beta** |
-| **M5** | Hardening & Supervisor gate (`T-500`–`T-505`): scale targets, compaction under load, audit retention, index seam, full acceptance sign-off | pending | **rc** |
-| — | First stable release: the four gates of `engineering/VERSIONING.md` §7 | — | **1.0.0** |
-| **M6** | Sharding and replication (planned, post-V1): [`engineering/SHARDING.md`](engineering/SHARDING.md) | planned | after 1.0 |
+| Component | What it is |
+|---|---|
+| `icelatte` | The server — a *Host* that serves many databases over a Unix socket and TCP with STARTTLS |
+| `icelatte-cli` | The command-line client and embedded tool: one-shot commands, scripts, and an interactive shell with live watches |
+| `icelatte-client` | The Rust client library the tool is built on |
+| `icelatte-pooler` | The sidecar that absorbs connection churn between clients and a Host |
+| The admin plane | gRPC over mutual TLS: health, metrics, schema dry runs, the checkpoint trigger |
+| `docker/` | The server image and the client/server Compose stack |
 
-## Repository layout
+## Status
 
-Rust workspace per `ARCHITECTURE.md` §3: `crates/icelatte-core` (pure in-memory
-kernel, zero I/O), `icelatte-schema`, `icelatte-storage`, `icelatte-engine`,
-`icelatte-validate`, `icelatte-tx`, `icelatte-wire`, `icelatte-admin`,
-`icelatte-client`, `icelatte-pooler`, and the `icelatte` Host binary; `cli/`,
-`fuzz/`, `tests/`, and `examples/` (an annotated host configuration to start a
-`--config` file from). Non-Rust SDKs and gateways live in separate repos,
-speaking the wire protocol only.
+IcelatteDB is in its **alpha** stage: the client/server product above is
+complete and tested against release binaries; the Java/Kotlin SDK, the MCP
+gateway for AI agents, the REST/WebSocket gateway and further SDKs are next.
+In alpha, a database written by one version may not open in the next — see
+the `BREAKING` lines of the [changelog](CHANGELOG.md) before upgrading.
 
-## Development process
+IcelatteDB is a graph database with a closed set of vectorized kernels, not a
+SQL engine: there is no query planner, no JSON type and no document store, no
+way to write a state directly, no arbitrary user code inside the database,
+and no multi-master distribution.
 
-Development is spec-locked: every task comes from `TASKS.md` with cited spec
-sections and acceptance test IDs; every test is a real functional test; changes
-that could affect replay determinism must pass the determinism oracle
-(`SPEC-03` §1) before merge. Spec changes require a decision entry — no silent
-drift. See `AGENTS.md` for the working rules.
+## Contributing
+
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md)
+is the entry point — building, testing, and how a change is proposed and
+reviewed. The engineering documentation — the architecture, the normative
+specifications of the model, the wire protocol, the storage format and the
+tool surface, and the ledgers — is indexed in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## Security
+
+A vulnerability is reported privately; see [SECURITY.md](SECURITY.md).
 
 ## License
 
 Apache-2.0 — see [LICENSE](LICENSE). Copyright 2026 Emergenta.
-
-## Links
-
-- Site: [icelatte.io](https://icelatte.io)
-- Company: [emergenta.dev](https://emergenta.dev)

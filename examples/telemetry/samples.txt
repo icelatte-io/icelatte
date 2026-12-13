@@ -1,0 +1,14 @@
+create-node --graph ops --type host hostname="web-1"
+append-rows 0 --set samples --rows "cpu=0.12,mem_mib=40;cpu=0.30,mem_mib=44;cpu=0.05,mem_mib=41,errors=1"
+read-node 0
+cursor --attr cpu
+cursor --key-type ordinal --attrs cpu,mem_mib,errors
+cursor --attr cpu --kernel latest
+cursor --attr cpu --kernel top:2:greatest
+cursor --attr cpu --kernel agg:avg
+cursor --attr errors --kernel agg:sum
+append-cells 0 cpu 0.9 0.7
+cursor --key-type ordinal --attrs cpu,mem_mib --where cpu=0.1..0.5
+create-node --graph ops --type probe hostname="edge-1"
+append-cells 1 latency_ms 1000000=42 1500000=55 2000000=38
+cursor --attr latency_ms

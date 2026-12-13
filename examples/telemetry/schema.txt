@@ -1,0 +1,15 @@
+graph create ops "Operations"
+key-type create ordinal dense ordinal
+key-type create clock sparse temporal
+attr create hostname string
+attr create cpu vector<f64>
+attr create mem_mib vector<i64>
+attr create errors vector<i64> --monotonicity increasing
+attr create latency_ms vector<i64>
+set create host_meta scalar hostname
+set create samples table cpu mem_mib errors
+set create probes table latency_ms
+model create host_flow endless --initial up up
+transition add bounce --model host_flow --from up --to up --actor human
+node-type create host "Host" --model host_flow --key-type ordinal --set host_meta --set samples
+node-type create probe "Probe" --model host_flow --key-type clock --set host_meta --set probes

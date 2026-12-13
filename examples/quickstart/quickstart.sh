@@ -96,8 +96,9 @@ printf 'txn begin\ncreate-node --graph pm --type project title="Streamed atomic"
 
 echo
 echo '$ printf ... | icelatte-cli --format json shell'
-printf '.help\nread-node 2\n.quit\n' \
-  | "$CLI" --format json shell | head -n 8
+# `.watches` with no subscription prints nothing: stdout is the one answer.
+printf '.watches\nread-node 2\n.quit\n' \
+  | "$CLI" --format json shell
 
 echo
 echo "### 6. Live database lifecycle over the wire + Unix socket connect"

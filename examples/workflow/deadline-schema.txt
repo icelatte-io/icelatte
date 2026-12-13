@@ -1,0 +1,10 @@
+graph create pm "Project management"
+key-type create ordinal dense ordinal
+attr create title string
+set create item_meta scalar title
+model create task_flow finalizing --initial open open running done@success overdue@failure
+transition add start --model task_flow --from open --to running --actor human
+transition add complete --model task_flow --from running --to done --actor human
+transition add kickoff --model task_flow --from open --to running --deadline 1500 --on-deadline overdue
+transition add overdue --model task_flow --from open --to overdue --actor human
+node-type create task "Task" --model task_flow --key-type ordinal --set item_meta

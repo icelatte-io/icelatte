@@ -1,0 +1,2 @@
+create-node --graph pm --type task title="A task nobody starts"
+read-node 0
