@@ -30,12 +30,40 @@ jobs:
       - name: cargo test
         run: cargo test --workspace
 
-  # engineering/VERSIONING.md §9 step 4 — a tag names its own commit's version. On
-  # every `v…` tag: the binary's version and the tag agree, and the release
-  # check derives that very version from the changelog and the previous tag.
+  # What a customer reads is gated: README.md and docs/ carry no internal
+  # vocabulary, no link into engineering/, no pronoun; every page is in the
+  # manifest; every embedded example is its file. The reference sync is
+  # tested offline, and the quickstart and the tutorials run against the
+  # release binaries (`engineering/docs-delivery.md`).
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: the documentation gate
+        run: |
+          python3 tools/docs/docs.py check
+          python3 tools/docs/docs.py selftest
+      - name: the reference sync's own tests
+        run: python3 tools/docs/sync.py --selftest
+      - name: the documentation bundle
+        run: python3 tools/docs/docs.py bundle --out icelatte-docs-check.tar.gz
+      - name: the examples against the release binaries
+        run: |
+          cargo build --release -p icelatte -p icelatte-cli
+          examples/run.sh
+
+  # engineering/VERSIONING.md §9 step 4 — a tag names its own commit's
+  # version. On every `v…` tag: the binary's version and the tag agree, the
+  # release check derives that very version from the changelog and the
+  # previous tag, and the tag's documentation is bundled for the
+  # documentation site and attached to the tag's release.
   release-tag:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -47,3 +75,24 @@ jobs:
       # checks every `run` with `sh -n`.)
       - name: icelatte release --verify-tag
         run: cargo run --release -p icelatte -- release --verify-tag "${GITHUB_REF_NAME}"
+      # The documentation of exactly this tag: `docs/` and the files its
+      # manifest includes, reproducibly, with a checksum list
+      # (`engineering/docs-delivery.md`); the digest beside it.
+      - name: the documentation bundle
+        run: |
+          python3 tools/docs/docs.py check
+          python3 tools/docs/docs.py bundle --out "icelatte-docs-${GITHUB_REF_NAME}.tar.gz" --tag "${GITHUB_REF_NAME}" --commit "${GITHUB_SHA}"
+          sha256sum "icelatte-docs-${GITHUB_REF_NAME}.tar.gz" > "icelatte-docs-${GITHUB_REF_NAME}.tar.gz.sha256"
+      # A draft release carries the assets until the release notes are added
+      # and it is published (engineering/VERSIONING.md §6); an existing
+      # release receives them.
+      - name: attach the bundle to the tag's release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset="icelatte-docs-${GITHUB_REF_NAME}.tar.gz"
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${asset}" "${asset}.sha256" --clobber --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "${GITHUB_REF_NAME}" "${asset}" "${asset}.sha256" --draft --verify-tag --title "IcelatteDB ${GITHUB_REF_NAME#v}" --repo "${GITHUB_REPOSITORY}"
+          fi

@@ -24,6 +24,13 @@ use icelatte::smoke;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // `release --help` is the usage of the binary: the release check's line
+    // there is its own.
+    let args: Vec<&str> = if matches!(args.as_slice(), ["release", "--help"] | ["release", "-h"]) {
+        vec!["--help"]
+    } else {
+        args
+    };
     match args.as_slice() {
         ["config", "validate", path] => match fs::read_to_string(path)
             .map_err(|e| e.to_string())
@@ -76,6 +83,12 @@ fn main() -> ExitCode {
             }
         },
         ["release", rest @ ..] => release_command(rest),
+        // `serve --help` is the usage, answered with success — every other
+        // argument of `serve` takes a value, and a lone `--help` is not one.
+        ["serve", rest @ ..] if rest.iter().any(|a| *a == "--help" || *a == "-h") => {
+            println!("{}", host_serve::SERVE_USAGE);
+            ExitCode::SUCCESS
+        }
         ["serve", rest @ ..] => {
             let rest: Vec<String> = rest.iter().map(|s| s.to_string()).collect();
             match host_serve::run(&rest) {
@@ -103,9 +116,9 @@ fn main() -> ExitCode {
                 "icelatte {} — usage:\n  icelatte config validate <path.toml>   validate a host config (strict)\n  icelatte config show <profile>         print a profile as a TOML file: dev | laptop | server | analytics\n  icelatte config autodetect              print a tuned config for this host\n  icelatte init [--system | --user | --dir <dir>]
                                             what a Host needs to start: the configuration (/etc/icelatte), the data
                                             (/var/lib/icelatte), the first database and subject (run `init --help`)
-  icelatte --smoke <dir>                   run the M1 exit-criteria workload twice and verify\n  icelatte --verify <dir>                  re-open a smoke database and verify consistency\n  icelatte serve [--dir <dir>] [--profile <name> | --config <file.toml>]
+  icelatte --smoke <dir>                   run the built-in smoke workload twice and verify replay identity\n  icelatte --verify <dir>                  re-open a smoke database and verify consistency\n  icelatte serve [--dir <dir>] [--profile <name> | --config <file.toml>]
                                             the Host: every registered database, the listeners, the journal clock;
-                                            the configuration is found by the search order (`serve --help`)\n  icelatte release [--cut [--push]]        the release check (engineering/VERSIONING.md §9): derive the next version, refuse anything else\n      [--stage alpha|beta|rc|stable] [--gates-confirmed] [--verify-tag <v…>]",
+                                            the configuration is found by the search order (`serve --help`)\n  icelatte release [--cut [--push]]        the release check: derive the next version, refuse anything else\n      [--stage alpha|beta|rc|stable] [--gates-confirmed] [--verify-tag <v…>]",
                 env!("CARGO_PKG_VERSION")
             );
             ExitCode::SUCCESS

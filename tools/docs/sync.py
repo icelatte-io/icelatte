@@ -1,0 +1,554 @@
+#!/usr/bin/env python3
+"""The reference sync: how a documentation site fetches one version's docs.
+
+    python3 tools/docs/sync.py versions                        # every published version, newest first
+    python3 tools/docs/sync.py key <ref> [--state FILE]        # the content key of `docs/` at a ref
+    python3 tools/docs/sync.py fetch <target> --dest DIR       # a version's documentation into DIR
+    python3 tools/docs/sync.py verify DIR                      # what was fetched is whole
+    python3 tools/docs/sync.py --selftest                      # the sync against a local server, offline
+
+`<ref>` is a tag, a branch or a commit. `<target>` is a tag, a version,
+`latest` (the newest version) or `next` (the `main` branch: unreleased).
+
+The contract this implements — the channels, the cache keys, the bundle's
+form, what a site may assume — is `engineering/docs-delivery.md`. Everything
+here is the Python standard library, so the logic is short enough to port to
+whatever the site is built with; a site is expected to run it at build time
+or from a webhook, never on a request.
+
+  versions   `GET /repos/{r}/releases` and `/tags`: every `v…` tag, newest
+             first; a version is a release when its release is published.
+  key        `GET /repos/{r}/git/trees/{ref}:docs` — the git tree id of
+             `docs/` at the ref, a content key: it changes when and only
+             when the content of `docs/` changes. With `--state FILE` the
+             last key and the response's ETag are kept, the next call sends
+             `If-None-Match`, and a `304` costs no rate limit and prints
+             `unchanged` (exit status 3).
+  fetch      A version: its release asset `icelatte-docs-<tag>.tar.gz` when
+             the release has one — checked against the `.sha256` asset — and
+             otherwise the tag's archive, from which `docs/` and the files
+             the manifest includes are taken. `next` is always the branch's
+             archive.
+  verify     `docs/manifest.json` parses and every page it names is there;
+             when the bundle's `SHA256SUMS` is present, every file matches it.
+
+`GITHUB_TOKEN`, when set, authenticates the calls (a read-only token on a
+public repository raises the rate limit from 60 to 5 000 requests an hour).
+"""
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import pathlib
+import re
+import shutil
+import sys
+import tarfile
+import tempfile
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+
+API = "https://api.github.com"
+CODELOAD = "https://codeload.github.com"
+REPO = "icelatte-io/icelatte"
+VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
+ASSET = "icelatte-docs-{tag}.tar.gz"
+
+
+class SyncError(Exception):
+    """A refusal: the answer was not what the contract says."""
+
+
+# ---- the transport -------------------------------------------------------------
+
+
+class Client:
+    def __init__(self, api=API, codeload=CODELOAD, repo=REPO, token=None):
+        self.api = api.rstrip("/")
+        self.codeload = codeload.rstrip("/")
+        self.owner, _, self.name = repo.partition("/")
+        if not self.name:
+            raise SyncError(f"the repository is `{repo}`, not `owner/name`")
+        self.token = token or os.environ.get("GITHUB_TOKEN") or ""
+
+    def _open(self, url, headers=None, etag=None):
+        head = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "icelatte-docs-sync",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if self.token:
+            head["Authorization"] = f"Bearer {self.token}"
+        if etag:
+            head["If-None-Match"] = etag
+        head.update(headers or {})
+        request = urllib.request.Request(url, headers=head)
+        try:
+            return urllib.request.urlopen(request, timeout=60)
+        except urllib.error.HTTPError as e:
+            if e.code == 304:
+                return e
+            if e.code == 404:
+                raise SyncError(f"not found: {url}") from e
+            if e.code in (403, 429):
+                reset = e.headers.get("X-RateLimit-Reset", "")
+                raise SyncError(f"rate limited (resets at {reset}): set GITHUB_TOKEN") from e
+            raise SyncError(f"{e.code} from {url}") from e
+        except urllib.error.URLError as e:
+            raise SyncError(f"{url}: {e.reason}") from e
+
+    def get_json(self, path, etag=None):
+        """(data, etag, status): `status` is 304 with `data` empty when unchanged."""
+        with self._open(f"{self.api}{path}", etag=etag) as response:
+            status = response.status if hasattr(response, "status") else response.code
+            if status == 304:
+                return None, etag, 304
+            return json.load(response), response.headers.get("ETag", ""), 200
+
+    def download(self, url, etag=None):
+        with self._open(url, headers={"Accept": "application/octet-stream"}, etag=etag) as response:
+            status = response.status if hasattr(response, "status") else response.code
+            if status == 304:
+                return None
+            return response.read()
+
+    def repo_path(self, suffix):
+        return f"/repos/{self.owner}/{self.name}{suffix}"
+
+    def archive_url(self, ref):
+        return f"{self.codeload}/{self.owner}/{self.name}/tar.gz/{ref}"
+
+
+# ---- versions ------------------------------------------------------------------
+
+
+def version_key(tag):
+    """A sort key that follows SemVer: prereleases sort below their release."""
+    match = VERSION.match(tag)
+    if not match:
+        return None
+    major, minor, patch, pre = match.groups()
+    # A prerelease is lower than the same release: (core, 0, prerelease parts) < (core, 1, ()).
+    if pre is None:
+        return (int(major), int(minor), int(patch), 1, ())
+    parts = []
+    for part in pre.split("."):
+        parts.append((0, int(part), "") if part.isdigit() else (1, 0, part))
+    return (int(major), int(minor), int(patch), 0, tuple(parts))
+
+
+def versions(client):
+    """Every `v…` tag with a release's state and assets, newest first."""
+    releases, _, _ = client.get_json(client.repo_path("/releases?per_page=100"))
+    tags, _, _ = client.get_json(client.repo_path("/tags?per_page=100"))
+    if releases is None or tags is None:
+        raise SyncError("GitHub answered nothing")
+    by_tag = {r["tag_name"]: r for r in releases}
+    out = []
+    for tag in tags:
+        key = version_key(tag["name"])
+        if key is None:
+            continue
+        release = by_tag.get(tag["name"])
+        out.append({
+            "tag": tag["name"],
+            "commit": tag["commit"]["sha"],
+            "prerelease": release["prerelease"] if release else key[3] == 0,
+            "published": bool(release and not release.get("draft")),
+            "assets": [a["name"] for a in (release or {}).get("assets", [])],
+            "_key": key,
+        })
+    out.sort(key=lambda v: v["_key"], reverse=True)
+    for v in out:
+        del v["_key"]
+    return out
+
+
+def latest_tag(client):
+    found = versions(client)
+    if not found:
+        raise SyncError("no `v…` tag is published")
+    stable = [v for v in found if not v["prerelease"]]
+    return (stable or found)[0]["tag"]
+
+
+# ---- the content key ------------------------------------------------------------
+
+
+def docs_key(client, ref, state_file=None):
+    """The git tree id of `docs/` at `ref`; (key, changed) with a state file."""
+    path = client.repo_path(f"/git/trees/{urllib.parse.quote(ref, safe=':')}:docs")
+    state = {}
+    if state_file and state_file.exists():
+        try:
+            state = json.loads(state_file.read_text())
+        except ValueError:
+            state = {}
+    known = state.get(ref, {})
+    data, etag, status = client.get_json(path, etag=known.get("etag") or None)
+    if status == 304:
+        return known.get("sha", ""), False
+    sha = data.get("sha", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise SyncError(f"`{ref}:docs` is not a tree")
+    if state_file:
+        state[ref] = {"sha": sha, "etag": etag}
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
+    return sha, True
+
+
+# ---- fetching -------------------------------------------------------------------
+
+
+def _members(archive):
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        return {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+
+
+def _manifest(text):
+    try:
+        manifest = json.loads(text)
+    except ValueError as e:
+        raise SyncError(f"docs/manifest.json does not parse: {e}") from e
+    if not isinstance(manifest, dict) or "index" not in manifest or "sections" not in manifest:
+        raise SyncError("docs/manifest.json is not a manifest")
+    return manifest
+
+
+def _safe(name):
+    parts = pathlib.PurePosixPath(name).parts
+    return not name.startswith("/") and ".." not in parts and "\\" not in name
+
+
+def _write(dest, name, data):
+    if not _safe(name):
+        raise SyncError(f"the archive holds `{name}`, which leaves its directory")
+    target = dest / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+
+
+def fetch(client, target, dest, archive_only=False):
+    """The documentation of `target` under `dest`; what was fetched, as text."""
+    if dest.exists() and any(dest.iterdir()):
+        raise SyncError(f"{dest} holds files: fetch into an empty directory")
+    tag = target
+    if target == "latest":
+        tag = latest_tag(client)
+    if target == "next":
+        tag = None
+    if tag:
+        if not archive_only:
+            got = _from_release(client, tag, dest)
+            if got:
+                return got
+        ref = f"refs/tags/{tag}"
+    else:
+        ref = "refs/heads/main"
+    archive = client.download(client.archive_url(ref))
+    _from_archive(archive, dest)
+    return f"{tag or 'main'}: taken from the repository archive of `{ref}`"
+
+
+def _from_release(client, tag, dest):
+    releases, _, _ = client.get_json(client.repo_path("/releases?per_page=100"))
+    release = next((r for r in releases or [] if r["tag_name"] == tag and not r.get("draft")), None)
+    if not release:
+        return ""
+    assets = {a["name"]: a for a in release.get("assets", [])}
+    wanted = ASSET.format(tag=tag)
+    if wanted not in assets:
+        return ""
+    bundle = _asset_bytes(client, assets[wanted])
+    sidecar = assets.get(f"{wanted}.sha256")
+    if sidecar:
+        expected = _asset_bytes(client, sidecar).decode().split()[0]
+        if hashlib.sha256(bundle).hexdigest() != expected:
+            raise SyncError(f"{wanted} does not match its .sha256 — not extracted")
+    for name, data in _members(bundle).items():
+        _write(dest, name, data)
+    return f"{tag}: taken from the release asset {wanted}" + (" (checked against its .sha256)" if sidecar else " (no .sha256 asset)")
+
+
+def _asset_bytes(client, asset):
+    if client.token:
+        data = client.download(client.repo_path(f"/releases/assets/{asset['id']}"))
+    else:
+        data = client.download(asset["browser_download_url"])
+    if data is None:
+        raise SyncError(f"the asset `{asset['name']}` answered nothing")
+    return data
+
+
+def _from_archive(archive, dest):
+    members = _members(archive)
+    prefixes = {name.split("/", 1)[0] for name in members if "/" in name}
+    if len(prefixes) != 1:
+        raise SyncError("the archive is not one repository's")
+    prefix = next(iter(prefixes)) + "/"
+    manifest_name = prefix + "docs/manifest.json"
+    if manifest_name not in members:
+        raise SyncError("the archive holds no docs/manifest.json")
+    included = _manifest(members[manifest_name].decode()).get("include", [])
+    for name, data in members.items():
+        rest = name[len(prefix):] if name.startswith(prefix) else ""
+        if rest.startswith("docs/") or rest in included:
+            _write(dest, rest, data)
+
+
+# ---- verifying ------------------------------------------------------------------
+
+
+def verify(dest):
+    """The manifest parses and names pages that are there; a checksum list holds."""
+    manifest_path = dest / "docs" / "manifest.json"
+    if not manifest_path.is_file():
+        raise SyncError(f"{dest} holds no docs/manifest.json")
+    manifest = _manifest(manifest_path.read_text())
+    if manifest.get("schema") != 1:
+        raise SyncError(f"manifest schema {manifest.get('schema')!r} is not 1")
+    pages = [p for section in manifest.get("sections", []) for p in section.get("pages", [])]
+    missing = [f"docs/{p}.md" for p in pages if not (dest / "docs" / f"{p}.md").is_file()]
+    if not (dest / "docs" / manifest["index"]).is_file():
+        missing.append(f"docs/{manifest['index']}")
+    if (dest / "engineering").exists():
+        raise SyncError("the bundle holds `engineering/`: it is not a documentation bundle")
+    if missing:
+        raise SyncError("pages the manifest names are missing: " + ", ".join(missing))
+    checked = 0
+    sums = dest / "SHA256SUMS"
+    if sums.is_file():
+        for line in sums.read_text().splitlines():
+            digest, _, name = line.partition("  ")
+            path = dest / name
+            if not _safe(name) or not path.is_file():
+                raise SyncError(f"SHA256SUMS names `{name}`, which is not in the bundle")
+            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                raise SyncError(f"`{name}` does not match SHA256SUMS")
+            checked += 1
+    return f"verified: version {manifest.get('version')}, {len(pages)} pages, {checked} checksums"
+
+
+# ---- the selftest ---------------------------------------------------------------
+
+
+def selftest():
+    """The sync against a local server: every path, offline."""
+    import http.server
+    import subprocess
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    work = pathlib.Path(tempfile.mkdtemp(prefix="icelatte-sync-selftest-"))
+    checks = 0
+
+    def ok(condition, what):
+        nonlocal checks
+        if not condition:
+            shutil.rmtree(work, ignore_errors=True)
+            raise SystemExit(f"sync.py selftest failed: {what}")
+        checks += 1
+
+    def refuses(callable_, what):
+        try:
+            callable_()
+        except SyncError:
+            ok(True, what)
+            return
+        ok(False, f"{what}: it was not refused")
+
+    # A real bundle, by the release workflow's own builder.
+    bundle = work / "bundle.tar.gz"
+    subprocess.run([sys.executable, str(root / "tools" / "docs" / "docs.py"), "bundle", "--out", str(bundle), "--tag", "v0.1.0-alpha.2", "--commit", "c" * 40], check=True, stdout=subprocess.DEVNULL)
+    good = bundle.read_bytes()
+    digest = hashlib.sha256(good).hexdigest()
+    (work / "bundle.tar.gz.sha256").write_text(f"{digest}  bundle.tar.gz\n")
+    # An archive of a tag: the repository's layout under one prefix.
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        tree = sorted(p for p in (root / "docs").rglob("*") if p.is_file())
+        tree += [root / "CHANGELOG.md", root / "src" / "main.rs", root / "engineering" / "MANIFEST.md"]
+        for path in tree:
+            data = path.read_bytes() if path.is_file() else b"x\n"
+            info = tarfile.TarInfo(f"icelatte-{'d' * 7}/{path.relative_to(root).as_posix()}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    archive_bytes = archive.getvalue()
+    # An archive that tries to leave its directory.
+    evil = io.BytesIO()
+    with tarfile.open(fileobj=evil, mode="w:gz") as tar:
+        for name in ("docs/README.md", "docs/manifest.json", "../escape.md"):
+            info = tarfile.TarInfo(f"x/{name}")
+            info.size = 2
+            tar.addfile(info, io.BytesIO(b"x\n"))
+    evil_bytes = evil.getvalue()
+    tree_sha = "1" * 40
+    state = {"sha": tree_sha}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def _send(self, code, body, content_type="application/json", headers=None):
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            for key, value in (headers or {}).items():
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = urllib.parse.urlparse(self.path).path
+            none = self.headers.get("If-None-Match")
+            if path == "/api/repos/o/r/releases":
+                files = f"http://{self.headers.get('Host')}/files/"
+                releases = [
+                    {"tag_name": "v0.1.0-alpha.2", "prerelease": True, "draft": False, "assets": [
+                        {"id": 7, "name": "icelatte-docs-v0.1.0-alpha.2.tar.gz", "browser_download_url": files + "bundle.tar.gz"},
+                        {"id": 8, "name": "icelatte-docs-v0.1.0-alpha.2.tar.gz.sha256", "browser_download_url": files + "bundle.tar.gz.sha256"}]},
+                    {"tag_name": "v0.1.0-alpha.1", "prerelease": True, "draft": False, "assets": []},
+                ]
+                self._send(200, json.dumps(releases).encode())
+            elif path == "/api/repos/o/r/tags":
+                self._send(200, json.dumps([{"name": "v0.1.0-alpha.1", "commit": {"sha": "a" * 40}}, {"name": "v0.1.0-alpha.2", "commit": {"sha": "b" * 40}}, {"name": "t529-dec56", "commit": {"sha": "e" * 40}}]).encode())
+            elif path.endswith(":docs"):
+                if none == f'"{tree_sha}"':
+                    self._send(304, b"", headers={"ETag": f'"{tree_sha}"'})
+                else:
+                    sha = "not-a-tree-id" if path.endswith("bad:docs") else tree_sha
+                    self._send(200, json.dumps({"sha": sha, "tree": []}).encode(), headers={"ETag": f'"{sha}"'})
+            elif path in ("/api/repos/o/r/releases/assets/7", "/files/bundle.tar.gz"):
+                self._send(200, bundle.read_bytes(), "application/octet-stream")
+            elif path in ("/api/repos/o/r/releases/assets/8", "/files/bundle.tar.gz.sha256"):
+                self._send(200, (work / "bundle.tar.gz.sha256").read_bytes(), "application/octet-stream")
+            elif path == "/codeload/o/r/tar.gz/refs/tags/v0.1.0-alpha.1":
+                self._send(200, archive_bytes, "application/gzip")
+            elif path == "/codeload/o/r/tar.gz/refs/heads/main":
+                self._send(200, archive_bytes, "application/gzip")
+            elif path == "/evil/o/r/tar.gz/refs/tags/v9.9.9":
+                self._send(200, evil_bytes, "application/gzip")
+            else:
+                self._send(404, b"{}")
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    client = Client(api=f"{base}/api", codeload=f"{base}/codeload", repo="o/r", token="")
+    try:
+        found = versions(client)
+        ok([v["tag"] for v in found] == ["v0.1.0-alpha.2", "v0.1.0-alpha.1"], "versions are the v… tags, newest first, without the task tags")
+        refuses(lambda: versions(Client(api=f"{base}/nothing", codeload=f"{base}/codeload", repo="o/r", token="")), "an API that answers nothing")
+        ok(all(v["prerelease"] for v in found) and found[0]["published"], "a prerelease is named, and a published release is published")
+        ok(latest_tag(client) == "v0.1.0-alpha.2", "latest is the newest version")
+
+        state_file = work / "state.json"
+        ok(docs_key(client, "main", state_file) == (tree_sha, True), "a first key is the tree id")
+        ok(docs_key(client, "main", state_file) == (tree_sha, False), "an unchanged ref answers 304 through the ETag")
+        ok(json.loads(state_file.read_text())["main"]["sha"] == tree_sha, "the state file keeps the key")
+        refuses(lambda: docs_key(client, "bad"), "a ref whose `docs` is not a tree")
+
+        dest = work / "release"
+        how = fetch(client, "latest", dest)
+        ok("release asset" in how and ".sha256" in how, f"latest is taken from its release asset ({how})")
+        report = verify(dest)
+        ok((dest / "docs" / "manifest.json").is_file() and (dest / "CHANGELOG.md").is_file(), "the bundle holds docs/ and the included changelog")
+        ok(not (dest / "src").exists(), "nothing of the source is in the bundle")
+
+        dest = work / "archive"
+        how = fetch(client, "v0.1.0-alpha.1", dest)
+        ok("archive" in how, f"a tag without an asset falls back to its archive ({how})")
+        verify(dest)
+        ok(not (dest / "src" / "main.rs").exists() and not (dest / "engineering").exists(), "the archive fallback takes docs/ and the included files only")
+
+        dest = work / "next"
+        how = fetch(client, "next", dest)
+        ok("main" in how, f"next is the branch's archive ({how})")
+        verify(dest)
+
+        refuses(lambda: fetch(client, "v9.9.9", work / "evil"), "an archive that leaves its directory")
+
+        (work / "bundle.tar.gz.sha256").write_text("0" * 64 + "  bundle.tar.gz\n")
+        corrupt = work / "corrupt"
+        refuses(lambda: _from_release(client, "v0.1.0-alpha.2", corrupt), "a bundle that does not match its checksum")
+
+        broken = work / "broken"
+        shutil.copytree(work / "release", broken)
+        (broken / "docs" / "manifest.json").write_text("{")
+        refuses(lambda: verify(broken), "a manifest that does not parse")
+        broken = work / "broken2"
+        shutil.copytree(work / "release", broken)
+        manifest = json.loads((broken / "docs" / "manifest.json").read_text())
+        (broken / "docs" / f"{manifest['sections'][0]['pages'][0]}.md").unlink()
+        refuses(lambda: verify(broken), "a page the manifest names and the bundle lacks")
+        print(f"sync.py selftest passes ({checks} checks)")
+    finally:
+        server.shutdown()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# ---- the command line -----------------------------------------------------------
+
+UNCHANGED = 3
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--repo", default=REPO)
+    parser.add_argument("--api-base", default=API, help=argparse.SUPPRESS)
+    parser.add_argument("--codeload-base", default=CODELOAD, help=argparse.SUPPRESS)
+    parser.add_argument("--selftest", action="store_true")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("versions")
+    key = sub.add_parser("key")
+    key.add_argument("ref")
+    key.add_argument("--state", type=pathlib.Path)
+    fetch_ = sub.add_parser("fetch")
+    fetch_.add_argument("target")
+    fetch_.add_argument("--dest", required=True, type=pathlib.Path)
+    fetch_.add_argument("--archive-only", action="store_true", help="never read a release asset")
+    verify_ = sub.add_parser("verify")
+    verify_.add_argument("dest", type=pathlib.Path)
+    args = parser.parse_args()
+    try:
+        if args.selftest:
+            return selftest()
+        client = Client(api=args.api_base, codeload=args.codeload_base, repo=args.repo)
+        if args.command == "versions":
+            for v in versions(client):
+                print(f"{v['tag']:24s} {'published' if v['published'] else 'tag only ':10s} {', '.join(v['assets']) or '-'}")
+        elif args.command == "key":
+            sha, changed = docs_key(client, args.ref, args.state)
+            if not changed:
+                print("unchanged")
+                return UNCHANGED
+            print(sha)
+        elif args.command == "fetch":
+            dest = args.dest.resolve()
+            staging = dest.parent / f".{dest.name}.staging"
+            shutil.rmtree(staging, ignore_errors=True)
+            staging.mkdir(parents=True)
+            try:
+                how = fetch(client, args.target, staging, archive_only=args.archive_only)
+                report = verify(staging)
+            except Exception:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
+            if dest.exists():
+                shutil.rmtree(dest)
+            staging.rename(dest)
+            print(f"{how}\n{report}")
+        elif args.command == "verify":
+            print(verify(args.dest.resolve()))
+        else:
+            parser.print_help()
+    except SyncError as e:
+        sys.exit(f"sync.py: {e}")
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)

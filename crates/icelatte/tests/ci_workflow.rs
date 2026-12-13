@@ -27,8 +27,8 @@ fn the_ci_workflow_parses_and_every_job_is_well_formed() {
     let workflow = workflow();
     let jobs = workflow["jobs"].as_hash().expect("jobs:");
     assert!(
-        jobs.len() >= 3,
-        "fmt, clippy-test, release-tag: {}",
+        jobs.len() >= 4,
+        "fmt, clippy-test, docs, release-tag: {}",
         jobs.len()
     );
     for (name, job) in jobs {
@@ -107,6 +107,64 @@ fn the_tag_job_runs_the_release_check_with_the_tag_name() {
     );
 }
 
+/// The public documentation is gated on every push, and the quickstart and
+/// the tutorials run against the release binaries (T-420;
+/// `engineering/docs-delivery.md`).
+#[test]
+fn the_docs_job_gates_the_documentation_and_runs_the_examples() {
+    let workflow = workflow();
+    let script = steps(&workflow["jobs"]["docs"])
+        .iter()
+        .filter_map(|s| s["run"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for wanted in [
+        "python3 tools/docs/docs.py check",
+        "python3 tools/docs/docs.py selftest",
+        "python3 tools/docs/sync.py --selftest",
+        "python3 tools/docs/docs.py bundle",
+        "cargo build --release -p icelatte -p icelatte-cli",
+        "examples/run.sh",
+    ] {
+        assert!(
+            script.contains(wanted),
+            "the docs job runs `{wanted}`: {script}"
+        );
+    }
+}
+
+/// A `v…` tag carries its documentation to the documentation site: the tag's
+/// gate passes, the bundle is built from exactly this commit and attached to
+/// the tag's release, beside its digest (T-420; `engineering/docs-delivery.md`).
+#[test]
+fn the_tag_job_bundles_the_documentation_and_attaches_it_to_the_release() {
+    let workflow = workflow();
+    let job = &workflow["jobs"]["release-tag"];
+    assert_eq!(
+        job["permissions"]["contents"].as_str(),
+        Some("write"),
+        "the job attaches assets to the release"
+    );
+    let script = steps(job)
+        .iter()
+        .filter_map(|s| s["run"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for wanted in [
+        "python3 tools/docs/docs.py check",
+        "python3 tools/docs/docs.py bundle --out \"icelatte-docs-${GITHUB_REF_NAME}.tar.gz\"",
+        "--tag \"${GITHUB_REF_NAME}\" --commit \"${GITHUB_SHA}\"",
+        "sha256sum \"icelatte-docs-${GITHUB_REF_NAME}.tar.gz\"",
+        "gh release upload",
+        "gh release create",
+    ] {
+        assert!(
+            script.contains(wanted),
+            "the tag job runs `{wanted}`: {script}"
+        );
+    }
+}
+
 /// T-518: the shipped Docker image and compose stack follow DEC-49 /
 /// engineering/INSTALLATION.md §5.5 (FHS layout, non-root `icelatte`, both binaries,
 /// healthcheck, valid YAML, valid shell scripts).
@@ -155,7 +213,9 @@ fn the_docker_kit_files_are_valid_and_follow_fhs_layout() {
     // Every shipped container/verification script parses cleanly under its shell.
     for (shell, rel) in [
         ("sh", "docker/entrypoint.sh"),
+        ("bash", "docker/up.sh"),
         ("bash", "examples/quickstart/quickstart.sh"),
+        ("bash", "examples/run.sh"),
         ("bash", "tools/test-evidence/verify-docker.sh"),
     ] {
         let path = root.join(rel);
