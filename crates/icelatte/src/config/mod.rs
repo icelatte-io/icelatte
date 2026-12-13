@@ -30,6 +30,7 @@
 
 pub mod autodetect;
 pub mod profiles;
+pub mod reference;
 pub mod reload;
 
 use serde::{Deserialize, Serialize};

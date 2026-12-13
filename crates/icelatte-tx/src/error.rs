@@ -84,6 +84,76 @@ pub mod codes {
             _ => "",
         }
     }
+
+    /// What a code means, for the published reference page
+    /// (`docs/reference/error-codes.md`): one sentence per code of the
+    /// registry, in the words a client reads. `""` for codes outside it.
+    pub fn meaning(code: u16) -> &'static str {
+        match code {
+            AUTH_FAILED => {
+                "Authentication did not succeed — the same answer for an unknown subject, a wrong password and a method the policy does not admit."
+            }
+            FORBIDDEN => {
+                "The subject holds no grant for what the command needs, or a state lock refuses the write."
+            }
+            NOT_FOUND => {
+                "Nothing by that name: a node, an edge, a graph, an attribute, a database, a cursor or a watch — or an epoch older than the oldest readable one."
+            }
+            ALREADY_EXISTS => "A key, or a directory, that would be created is already taken.",
+            INVALID_KEY => {
+                "A name or a value outside its grammar: a key, an epoch ahead of the current one, malformed cursor parameters."
+            }
+            SCHEMA => {
+                "A schema operation, or a schema file, that does not hold: an unresolved reference, a type mismatch, a malformed rule."
+            }
+            INVALID_KIND_PARAMS => "Parameters that the edge kind, or the command, does not take.",
+            CYCLE => "A dependency edge that would close a cycle.",
+            MULTI_PARENT => "A node cannot be created under a second parent.",
+            CONTAINMENT => {
+                "A child of a type the parent's type does not declare as its child type, or a child in another graph."
+            }
+            HAS_DEPENDENTS => {
+                "Something live depends on what would be removed: a node with children or dependency edges, a subject with a grant."
+            }
+            REQUIREMENTS_UNMET => {
+                "A transition whose requirement rules do not all hold; the hint lists the rules that fail."
+            }
+            TERMINAL => "An action on a node in a terminal state.",
+            NOT_APPENDABLE => "An append at a key that is not past the vector's last cell.",
+            NOT_MONOTONE => {
+                "A write, or a time advance, that would go backwards: a decreasing value on an increasing attribute, time at or before now."
+            }
+            R13_IN_USE => "A schema removal while live data still holds what it would remove.",
+            BACKWARD_RANK => {
+                "A transition, in a finalizing state model, to a state of equal or lower rank: state moves forward only — what needs to go back is a new instance."
+            }
+            ORDER_CONFLICT => {
+                "An explicit transaction whose commit found that the journal had advanced since it began."
+            }
+            TXN_NESTED => "A transaction begun while the session already holds one.",
+            RESUME_EXPIRED => {
+                "A session, or a watch, to resume that is no longer held: its token's life ended, or the event buffer moved past its place."
+            }
+            VERSION_MISMATCH => "A protocol version the host does not speak.",
+            CAPABILITY_MISMATCH => "A capability used that the handshake did not grant.",
+            FRAME_TOO_LARGE => "A frame above the largest the listener accepts.",
+            CANCELLED => "The request was cancelled from the session's control connection.",
+            LIMIT_EXCEEDED => {
+                "A size limit of a command or of a reply: a record, a snapshot, a sum that does not fit."
+            }
+            NO_OPEN_TXN => {
+                "A commit, or a rollback, with no open transaction — or a command sent while a failed transaction waits to be ended."
+            }
+            WRONG_PLANE => {
+                "The data plane's protocol on the admin listener, or HTTP/2 on a data-plane listener."
+            }
+            IN_USE => {
+                "A removal refused because something live holds what it would remove: a database open in another writer, or with a session open on it."
+            }
+            INTERNAL => "A failure inside the kernel; the database may have stopped serving.",
+            _ => "",
+        }
+    }
 }
 
 /// Hint-law cap: a rejection with enumerable alternatives lists at most this
