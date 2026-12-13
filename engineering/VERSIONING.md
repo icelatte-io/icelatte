@@ -128,13 +128,17 @@ Compatibility promises per stage:
 ## 6. The release checklist
 
 1. `cargo test --workspace`, `cargo fmt --check`, `cargo clippy --workspace
-   --all-targets -- -D warnings` — green.
+   --all-targets -- -D warnings` and the documentation gate
+   (`python3 tools/docs/docs.py check`) — green.
 2. `CHANGELOG.md` *Unreleased* is complete; every `BREAKING` line says what to
    do.
 3. `Cargo.toml` carries the version being cut; `icelatte --version` prints it.
 4. `TASKS.md` and `STATE.md` are current.
 5. Tag `v…` annotated with the changelog section; push the tag.
-6. Open the GitHub Release with the same notes.
+6. The tag's CI run verifies the tag, builds the documentation bundle of exactly
+   this commit and attaches it, with its digest, to a draft GitHub Release
+   (`engineering/docs-delivery.md`). Publish the draft with the same notes; a
+   release that already exists receives the assets.
 7. Bump `main` to the next version (`0.1.0-alpha.N+1`) and start a new
    *Unreleased* section.
 

@@ -363,6 +363,18 @@ compliance time-travel (epoch reads + audit).
   Data-plane listener session tasks run on OS threads until SPEC-02 §12.24's session
   target or QUIC trigger applies (amending §12.8).
   QUIC requires a runtime — the model is host configuration (§12.24, amending §12.8).
+- **Repository presentation and documentation delivery (2026-12-13, T-420):** the public
+  repository is the product's first presentation. `README.md` is the customer's landing
+  page; `docs/` is the published product documentation and the single source of truth
+  per product version — Markdown with a front matter, a manifest, examples embedded
+  verbatim and three reference pages generated from the code; `engineering/` holds the
+  contract, the design documents, the research reports and the ledgers, and is never
+  published. A gate in CI refuses internal vocabulary, a link into `engineering/` or a
+  pronoun in what is published; every release attaches a reproducible documentation
+  bundle for the documentation site, which is a separate repository and a consumer of
+  it (`engineering/docs-delivery.md`). The community health files and `DEVELOPMENT.md`
+  at the root are the public doors to the engineering documentation. The survey it rests
+  on is `engineering/research/readme-and-docs-survey.md`.
 
 ## 11. Glossary
 

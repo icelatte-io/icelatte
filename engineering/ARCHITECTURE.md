@@ -129,7 +129,16 @@ icelatte/                    (github.com/icelatte-io/icelatte)
 ├── cli/                      icelatte-cli
 ├── fuzz/                     determinism oracle + replay fuzz (M5, seeded in M2; the
 │                             oracles themselves are workspace tests — fuzz/README.md)
-└── tests/                    property tests (algebra confluence, replay identity)
+├── tests/                    the shared test crate (scratch directories, process
+│                             isolation, evidence records) and the property tests
+├── docs/                     the PUBLISHED product documentation — the single source of
+│                             truth per version; gated by tools/docs/docs.py
+├── engineering/              the contract, the design documents, the research, the
+│                             ledgers — never published (DEVELOPMENT.md indexes it)
+├── examples/ · docker/       the quickstart and tutorial files the documentation embeds
+│                             and CI runs; the server image and the Compose stack
+└── tools/                    docs (the gate, the bundle, the site's reference sync),
+                              test-evidence (reports, the audit kit), mutation
 ```
 
 **Dependency rules:** strictly downward; `wire` never touches `storage` directly; `core`

@@ -10,6 +10,23 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
+- **Customer documentation and its delivery (T-420).** `docs/` is the published product
+  documentation and the single source of truth per version: getting started (a quickstart,
+  installation, a first database), six concept pages, five guides (configuration, the
+  command line and the shell, backup and restore, audit logging, the pooler), two
+  tutorials whose files `examples/run.sh` runs against a Host, and a reference — the
+  command line, the connection string, the admin plane, and three pages generated from
+  the code: **configuration keys** (every key with its range, how a change is applied,
+  whether this version reads it, and the four profiles' values — ED-83), error codes and
+  metrics. `docs/manifest.json` names every page; a documentation gate
+  (`python3 tools/docs/docs.py check`) and the examples run in CI on every push. Every
+  release attaches a reproducible documentation bundle (`icelatte-docs-<tag>.tar.gz`,
+  with its digest) for the documentation site; the contract is
+  `engineering/docs-delivery.md`, and `tools/docs/sync.py` its reference implementation.
+- **`docker/up.sh`.** Builds the server and client image from local release binaries and
+  runs the Compose stack of `docker/`.
+- **Community health files.** `CONTRIBUTING.md`, `DEVELOPMENT.md`, `SECURITY.md` and
+  `CODE_OF_CONDUCT.md` at the root (T-420).
 - **Second external audit kit — launch and connect (T-523, T-512).** Removed
   internal spec/decision citations from `icelatte-cli --help` and interactive
   `.help` (pinned by `cli/tests/connect.rs`). Updated
@@ -539,6 +556,13 @@ and, where a contract decision is involved, its DEC.
 
 ### Changed
 
+- **The repository is the product's presentation (T-420).** `README.md` is a customer's
+  landing page — what it is, why, a quick start with its output, the documentation, the
+  status — with no milestone plan and no internal identifiers. The contract, the design
+  documents, the research reports and the ledgers moved under `engineering/` and are
+  never published; the Docker files and the quickstart examples are at the root
+  (`docker/`, `examples/quickstart/`); the CLI reference and the pooler guide are pages
+  of `docs/`. The audit kit reads the Docker files and the examples at their new places.
 - **Time is not a write — DEC-56 (SPEC-02 §12.58, SPEC-03 §9.12; BACKLOG
   SQ-82; T-529).** A quiet `ADVANCE_TIME` unit — carrying only
   `ADVANCE_TIME` (and optional `AUTHZ` allow) and popping zero timers from
@@ -660,6 +684,11 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **`icelatte serve --help` and `icelatte release --help`** print the usage and
+  succeed, where they answered a usage error first (ED-112, T-420); `icelatte --help`
+  names no internal plan or document (T-420).
+- **The CLI reference's schema example applies as written** (T-420): its timed
+  transition was refused by the dry run, and the grant is shown as the command it is.
 - **`CREATE_NODE` with a nonexistent or out-of-range parent returns
   `NOT_FOUND` instead of panicking (ED-96; T-529).** `plan_create_node`
   indexed `arrays.graph_of(p)` before checking whether `p` existed, so an

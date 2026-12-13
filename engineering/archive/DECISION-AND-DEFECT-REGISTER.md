@@ -175,3 +175,5 @@
 | ED-96 | `CREATE_NODE` with a nonexistent or out-of-range parent panicked the kernel | Fixed | 2026-12-11 | T-529 |
 | ED-97 | `Session::poll(within)` could drop a partial frame and desynchronize the stream (client half of ED-50) | Fixed | 2026-12-11 | T-519 |
 | ED-104 | A test could reach the real installation of whoever runs the suite | Fixed | 2026-12-12 | tests/src/evidence.rs, crates/icelatte/src/locate.rs |
+| ED-83 | No standalone user-facing reference of the host configuration's keys | Closed | 2026-12-13 | T-420, `docs/reference/config-keys.md` (generated from `icelatte::config::reference`) |
+| ED-112 | `icelatte serve --help` and `icelatte release --help` answered a usage error before the help | Fixed | 2026-12-13 | T-420, `crates/icelatte/tests/public_help.rs` |

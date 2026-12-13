@@ -19,13 +19,15 @@ scalar and vector attributes and deterministic derived state. Internal codename:
    `engineering/MODEL.md` §11.
 
 Post-freeze specification changes REQUIRE a formal Decision Entry (`DEC-NN` in the owning
-spec or `MANIFEST.md §10`) approved through project governance. **No silent spec drift.**
+spec or `engineering/MANIFEST.md` §10) approved through project governance. **No silent
+spec drift.**
 
 **Repository layout.** `docs/` holds the published product documentation — the single
 source of truth per product version, written for customers. `engineering/` holds the
 contract, the design documents, the research reports and the ledgers — `TASKS.md`,
 `BACKLOG.md` and `STATE.md` under `engineering/ledgers/` — and is never published.
-`DEVELOPMENT.md` at the root is the index of the engineering documentation.
+`DEVELOPMENT.md` at the root is the index of the engineering documentation;
+`CONTRIBUTING.md` is the entry point for contributors.
 
 ## Roles
 
@@ -120,6 +122,20 @@ contract, the design documents, the research reports and the ledgers — `TASKS.
     request, cites public sources, states its conclusions and their consequences for
     IcelatteDB, and is the single source of truth for its topic. `engineering/research/` holds formal
     reports and nothing else.
+19. **Two documentation trees.** `docs/` is the published product documentation and
+    `README.md` its landing page: written for customers, and gated — `python3
+    tools/docs/docs.py check` refuses internal vocabulary, a link into `engineering/`, a
+    first- or second-person pronoun, a non-Latin script, a page outside the manifest and
+    an embedded example that differs from its file. `engineering/` is never published.
+    Every user-visible change updates the page that describes the behavior in the same
+    change. A tutorial's commands live as files under `examples/` (run by
+    `examples/run.sh`) and are embedded with `<!-- include: … -->`, never retyped. The
+    generated reference pages — `docs/reference/config-keys.md`, `error-codes.md`,
+    `metrics.md` — are rewritten only by their generators (`ICELATTE_BLESS_REFERENCE=1
+    cargo test -p icelatte --test config_reference`, `… -p icelatte-tx --test
+    reference_pages`), never by hand. A user-facing text — help, a message, a generated
+    file — names no internal identifier. The delivery contract with the documentation
+    site is `engineering/docs-delivery.md`.
 
 ## Rust Rules
 
