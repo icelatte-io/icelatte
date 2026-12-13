@@ -128,9 +128,11 @@ and no multi-master distribution.
 
 Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md)
 is the entry point — building, testing, and how a change is proposed and
-reviewed. The engineering documentation — the architecture, the normative
-specifications of the model, the wire protocol, the storage format and the
-tool surface, and the ledgers — is indexed in [DEVELOPMENT.md](DEVELOPMENT.md).
+reviewed — and [GOVERNANCE.md](GOVERNANCE.md) documents decision authority
+and contribution rules. The engineering documentation — the architecture,
+the normative specifications of the model, the wire protocol, the storage
+format and the tool surface, and the ledgers — is indexed in
+[DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Security
 

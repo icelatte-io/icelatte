@@ -18,24 +18,31 @@
   tree; the documentation gate `tools/docs/docs.py`, the release bundle, the site's
   reference sync `tools/docs/sync.py`, the delivery contract
   `engineering/docs-delivery.md`; `docker/up.sh`, `examples/run.sh`; the CI `docs` job and
-  the tag job's bundle. Local commits on `main`, not pushed.
+  the tag job's bundle. Pushed to `origin/main` (`cdb4afd`..`6824041`, CI green).
+- **Completed — repository governance and GitHub hardening (2026-12-13):**
+  added `GOVERNANCE.md`, `.github/CODEOWNERS`, `.github/PULL_REQUEST_TEMPLATE.md`, and
+  structured issue forms under `.github/ISSUE_TEMPLATE/`; updated `CONTRIBUTING.md` and
+  `DEVELOPMENT.md` (`7aa3ee4`, pushed to `origin/main`). Configured on
+  `icelatte-io/icelatte`: org 2FA (secure methods only), three active rulesets
+  (`main history`, `main contributions`, `release tags` on `v*`), release immutability,
+  Actions fork approval and allow-list, linear merge settings, interaction and PR limits,
+  Discussions, 17 triage/severity labels, milestone `v0.1.0-alpha.2`, public Roadmap
+  project, description, website (`https://icelatte.io`), and 9 topics.
 - **Aligned execution sequence (AGENTS rule 16):**
   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420 in review; T-421..T-426) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500..T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
-1. Review `T-420` (Supervisor); push `main`; the owner decides on a task tag.
-2. The owner sets, on GitHub, what no commit can: the repository description, homepage and
-   topics; Discussions; private vulnerability reporting; a contact for conduct reports.
-3. Decisions recorded for the owner by `T-420` (`engineering/ledgers/BACKLOG.md`): `SQ-87`
+1. Review `T-420` (Supervisor); the owner decides on a task tag.
+2. Decisions recorded for the owner by `T-420` (`engineering/ledgers/BACKLOG.md`): `SQ-87`
    (does a dependency deficit refuse an action?), and the slots of `ED-105`–`ED-114`
    (twenty-five unread configuration keys; messages that cite internal sections;
    `ORDER_CONFLICT` for a non-conflict; `grant` lines of a schema file; the changelog's
    identifiers on the release-notes page; two narratives over the same examples).
    `SQ-85` and `SQ-86` wait as before.
-4. The first `v…` tag cut after `T-420` is the first release with a documentation bundle:
+3. The first `v…` tag cut after `T-420` is the first release with a documentation bundle:
    the documentation site's first end-to-end fetch is against it.
-5. Then `M4.2`: `T-421 → T-422 → T-423 → T-424 → T-425 → T-426`.
+4. Then `M4.2`: `T-421 → T-422 → T-423 → T-424 → T-425 → T-426`.
 
 ## Environment & Tooling Notes
 

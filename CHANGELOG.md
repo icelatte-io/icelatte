@@ -27,6 +27,10 @@ and, where a contract decision is involved, its DEC.
   runs the Compose stack of `docker/`.
 - **Community health files.** `CONTRIBUTING.md`, `DEVELOPMENT.md`, `SECURITY.md` and
   `CODE_OF_CONDUCT.md` at the root (T-420).
+- **Repository governance and templates.** Added `GOVERNANCE.md`, `.github/CODEOWNERS`,
+  `.github/PULL_REQUEST_TEMPLATE.md`, and structured GitHub issue forms under
+  `.github/ISSUE_TEMPLATE/`; updated `CONTRIBUTING.md` with the intake workflow,
+  commit-access rules, and AI-assisted contribution policy.
 - **Second external audit kit — launch and connect (T-523, T-512).** Removed
   internal spec/decision citations from `icelatte-cli --help` and interactive
   `.help` (pinned by `cli/tests/connect.rs`). Updated

@@ -50,8 +50,8 @@ with `/` addresses the root of the bundle — the included files
 gate and does not exist in a bundle.
 
 **Never published:** `engineering/` — the contract, the design documents, the
-ledgers, the research — and `AGENTS.md`, `DEVELOPMENT.md`, `CONTRIBUTING.md`.
-They stay in the repository.
+ledgers, the research — and `AGENTS.md`, `DEVELOPMENT.md`, `CONTRIBUTING.md`,
+`GOVERNANCE.md`. They stay in the repository.
 
 ## 3. Versions and channels
 

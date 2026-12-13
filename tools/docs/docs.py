@@ -220,7 +220,7 @@ def check_links(report, manifest):
     def targets(text):
         return [m.group(1) for m in LINK.finditer(text)]
 
-    for path in [README] + markdown_pages() + [ROOT / "CONTRIBUTING.md", ROOT / "DEVELOPMENT.md", ROOT / "SECURITY.md"]:
+    for path in [README] + markdown_pages() + [ROOT / "CONTRIBUTING.md", ROOT / "DEVELOPMENT.md", ROOT / "GOVERNANCE.md", ROOT / "SECURITY.md"]:
         if not path.is_file():
             continue
         for target in targets(path.read_text()):
