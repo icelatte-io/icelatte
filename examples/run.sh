@@ -4,13 +4,18 @@
 # and the telemetry tutorials on fresh databases. The run fails on the first
 # answer that differs from what the tutorials show.
 #
-#   examples/run.sh                 # ICELATTE_SERVER and ICELATTE_CLI, else the PATH
+#   examples/run.sh                 # ICELATTE_SERVER and ICELATTE_CLI, else target/release, else the PATH
 set -euo pipefail
 export NO_COLOR=1
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HERE="$ROOT/examples"
-SERVER="${ICELATTE_SERVER:-icelatte}"
-CLI="${ICELATTE_CLI:-icelatte-cli}"
+# The binaries: the ones named, else the release build of this checkout, else the PATH.
+SERVER="${ICELATTE_SERVER:-$( [ -x "$ROOT/target/release/icelatte" ] && echo "$ROOT/target/release/icelatte" || echo icelatte )}"
+CLI="${ICELATTE_CLI:-$( [ -x "$ROOT/target/release/icelatte-cli" ] && echo "$ROOT/target/release/icelatte-cli" || echo icelatte-cli )}"
+if ! command -v -- "$SERVER" >/dev/null 2>&1 || ! command -v -- "$CLI" >/dev/null 2>&1; then
+    echo "examples/run.sh: no binary at '$SERVER' or '$CLI' — build them: cargo build --release -p icelatte -p icelatte-cli" >&2
+    exit 2
+fi
 # Absolute: the walkthrough changes its directory.
 SERVER="$(cd "$(dirname "$(command -v -- "$SERVER")")" && pwd)/$(basename "$(command -v -- "$SERVER")")"
 CLI="$(cd "$(dirname "$(command -v -- "$CLI")")" && pwd)/$(basename "$(command -v -- "$CLI")")"
