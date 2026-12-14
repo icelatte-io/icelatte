@@ -16,18 +16,30 @@ code, no internal vocabulary.
   ├── .dockerignore
   ├── SHA256SUMS
   ├── docker/                Dockerfile, entrypoint.sh, docker-compose.yml
+  │   └── verify-docker.out  with --verify-docker: the transcript of the Docker
+  │                         acceptance run on this package, and the server's log
   ├── examples/              schema.txt, tour.txt, audit-log.toml, quickstart.sh, quickstart.out
   └── tests/                 SUMMARY.md, and per set: SUMMARY.md, tests/, evidence/
+
+With `--verify-docker` the assembled package is driven through the Docker
+stack from the package alone (`verify-docker.sh`): what the script prints is
+shown as it comes and kept whole as `docker/verify-docker.out`, under a header
+that says when it ran and how it ended. It is scanned like every other file
+of the package — for internal vocabulary and for secrets, whose values are
+replaced before the transcript is kept — and it is covered by `SHA256SUMS`.
 """
 
 import argparse
 import datetime
 import hashlib
+import importlib.util
+import json
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 KIT = HERE / "kit"
@@ -65,6 +77,74 @@ INTERNAL_VOCAB = re.compile(
 )
 
 
+def runner():
+    """`run.py` beside this file, as a module: its scanners, one for every report."""
+    spec = importlib.util.spec_from_file_location("evidence_run", HERE / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def secret_shapes():
+    return runner().SECRET_SHAPES
+
+
+def is_session(pair):
+    """A multi-command session — `script` or `shell`: its stdout is a transcript."""
+    return runner().is_session(pair)
+
+
+def redact(text):
+    """The text with every secret-shaped value replaced, and how many there were:
+    what names the secret stays, its value — after the `=` or `:` — goes."""
+    count = 0
+    for pattern in secret_shapes().values():
+        def swap(match):
+            nonlocal count
+            count += 1
+            found = match.group(0)
+            at = max(found.rfind("="), found.rfind(":"))
+            return f"{found[: at + 1]}<redacted>" if at >= 0 else "<redacted>"
+        text = pattern.sub(swap, text)
+    return text, count
+
+
+def verify_docker(kit_dir):
+    """Run the Docker acceptance on the assembled package and keep its transcript
+    as `docker/verify-docker.out`; the run's exit status."""
+    print("verifying the Docker stack from the package alone ...", flush=True)
+    started = datetime.datetime.now(datetime.timezone.utc)
+    clock = time.monotonic()
+    process = subprocess.Popen(
+        [str(HERE / "verify-docker.sh"), str(kit_dir)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    shown = []
+    for line in process.stdout:
+        print("  " + line, end="", flush=True)
+        shown.append(line)
+    code = process.wait()
+    ended = datetime.datetime.now(datetime.timezone.utc)
+    took = datetime.timedelta(seconds=int(time.monotonic() - clock))
+    text, redacted = redact("".join(shown))
+    header = [
+        "# The Docker acceptance run on this package, from the package alone.",
+        "# Every stage is a `docker compose` call against the stack of docker/: the image",
+        "# built, the server started, a client in another container connected over TCP +",
+        "# STARTTLS, and the data still there after `docker compose down` and `up`.",
+        f"# start {started.isoformat().replace('+00:00', 'Z')}   end {ended.isoformat().replace('+00:00', 'Z')}"
+        f"   {took}   exit {code}",
+    ]
+    if redacted:
+        header.append(
+            f"# {redacted} secret-shaped value(s) in this transcript were replaced by <redacted>."
+        )
+    (kit_dir / "docker" / "verify-docker.out").write_text("\n".join(header) + "\n" + text)
+    return code
+
+
 def sha256(path):
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -92,6 +172,32 @@ def latest_release_report(out):
     sys.exit(f"no report under {out} — run `python3 tools/test-evidence/run.py --release` first")
 
 
+def checked_sets(found, slug):
+    """The set's pairs, once the package's claims of them hold: every launch
+    paired, no secret shape in any of its logs, every session with its transcript."""
+    pairs = json.loads((found / "pair.json").read_text()) if (found / "pair.json").exists() else []
+    unpaired = sum(1 for pair in pairs if pair["verdict"].startswith("UNPAIRED"))
+    if unpaired:
+        sys.exit(
+            f"set `{slug}` has {unpaired} unpaired launch(es) — the package's guide claims none; "
+            "read its README.md"
+        )
+    hits = runner().scan_secrets(found)
+    if hits:
+        sys.exit(
+            f"set `{slug}` carries {len(hits)} secret-shaped string(s) — the package's guide claims none; "
+            + "; ".join(f"`{hit['file']}` ({hit['shape']})" for hit in hits[:5])
+        )
+    sessions = [pair for pair in pairs if is_session(pair)]
+    lost = [pair for pair in sessions if pair.get("answers_source") == "none"]
+    if lost:
+        sys.exit(
+            f"set `{slug}` has {len(lost)} session(s) without a transcript — the package's guide claims every; "
+            + "; ".join(f"step {pair['step']} of `{pair['case']}`" for pair in lost[:5])
+        )
+    return pairs, sessions
+
+
 def test_table(set_dir):
     """(name, result, seconds) per test, from the set README's table."""
     rows = []
@@ -105,6 +211,7 @@ def test_table(set_dir):
 def copy_tests(report, kit_dir):
     total = 0
     launches = 0
+    sessions = 0
     lines = [
         "# The tests we ran against this release build",
         "",
@@ -123,6 +230,8 @@ def copy_tests(report, kit_dir):
         passed = sum(1 for _, result, _ in rows if result == "ok")
         if passed != len(rows):
             sys.exit(f"set `{slug}` had failing tests ({passed}/{len(rows)})")
+        pairs, sessions_of_set = checked_sets(found, slug)
+        sessions += len(sessions_of_set)
         total += len(rows)
         target = kit_dir / "tests" / slug
         shutil.copytree(found / "tests", target / "tests")
@@ -146,13 +255,15 @@ def copy_tests(report, kit_dir):
             "- `evidence/<test>/test.jsonl` — for every process the test started: the exact "
             "command line, when it started and ended, and its exit status.\n"
             "- `evidence/<test>/app/` — for every such process: what the binary wrote to its "
-            "error stream (`NNNN.stderr.log`) and to its output (`NNNN.stdout`).\n"
+            "error stream (`NNNN.stderr.log`) and to its output (`NNNN.stdout` — for a `shell` or "
+            "`script -` session, its whole output, the transcript).\n"
         )
     lines += [
         f"| **total** | | **{total}** | **{total}** |",
         "",
         f"In all, {launches} processes of the release binaries were started by these tests; "
-        "each has its command line paired beside its own log and output.",
+        "each has its command line paired beside its own log and output. {sessions} of them were "
+        "`shell` or `script -` sessions, and each keeps its whole output as a transcript.",
     ]
     (kit_dir / "tests").mkdir(parents=True, exist_ok=True)
     (kit_dir / "tests" / "SUMMARY.md").write_text("\n".join(lines) + "\n")
@@ -246,6 +357,14 @@ def main():
         .replace("{{TESTS}}", str(tests))
         .replace("{{SETS}}", str(len(SETS)))
         .replace("{{LAUNCHES}}", str(launches))
+        .replace(
+            "{{DOCKER}}",
+            " With `--verify-docker`, `docker/verify-docker.out` is the transcript of the "
+            "Docker acceptance run on this package — every stage from the image build to the "
+            "data still there after a restart — with the server container's own log at its end."
+            if args.verify_docker
+            else "",
+        )
     )
     (kit_dir / "README.md").write_text(readme)
 
@@ -257,6 +376,24 @@ def main():
 
     scan_internal_vocab(kit_dir)
 
+    if args.verify_docker:
+        # Before the digests: the transcript is a file of the package, covered
+        # by `SHA256SUMS` like every other.
+        code = verify_docker(kit_dir)
+        transcript = kit_dir / "docker" / "verify-docker.out"
+        hits = [
+            shape
+            for shape, pattern in secret_shapes().items()
+            if pattern.search(transcript.read_text())
+        ]
+        if hits:
+            sys.exit(f"a secret shape survived redaction in docker/verify-docker.out: {', '.join(hits)}")
+        leak = INTERNAL_VOCAB.search(transcript.read_text())
+        if leak:
+            sys.exit(f"internal vocabulary `{leak.group(0)}` leaked in docker/verify-docker.out")
+        if code != 0:
+            sys.exit(f"the Docker acceptance run failed (exit {code}) — its transcript is in {transcript}")
+
     digests = "".join(
         f"{sha256(path)}  {path.relative_to(kit_dir)}\n"
         for path in sorted(kit_dir.rglob("*"))
@@ -265,9 +402,8 @@ def main():
     (kit_dir / "SHA256SUMS").write_text(digests)
     print(f"{kit_dir}")
     print(f"  icelatte + icelatte-cli {version}; {tests} tests across {len(SETS)} sets, {launches} launches logged")
-
     if args.verify_docker:
-        subprocess.run([str(HERE / "verify-docker.sh"), str(kit_dir)], check=True)
+        print("  the Docker stack verified from the package alone — docker/verify-docker.out")
 
 
 if __name__ == "__main__":

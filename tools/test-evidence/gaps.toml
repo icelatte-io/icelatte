@@ -101,17 +101,20 @@ notes = [
 
 [set."icelatte-cli.client_server_e2e"]
 notes = [
-  "T-522 / ED-80 / T-512 acceptance on the REAL `icelatte` server binary and REAL `icelatte-cli` client binary: all four shipped profiles (`dev`, `laptop`, `server`, `analytics`) via `config show`, `config validate`, `--config`, `init`, `serve` and `--connect`; TCP + STARTTLS (`verify_full`, `SCRAM-SHA-256-PLUS`) and UDS (`SCRAM-SHA-256`), streaming `script -`, live pushed `shell` watch across two CLI processes, wire `database create`, `AUTH_FAILED`, `SIGTERM`, and `audit export` + `audit verify` on the server binary's own flushed JSON log file; `user` and `export`/`import`/`verify` under `--config`. The interactive tty password prompt is still untested (no pty in harness).",
+  "T-522 / ED-80 / T-512 acceptance on the REAL `icelatte` server binary and REAL `icelatte-cli` client binary: all four shipped profiles (`dev`, `laptop`, `server`, `analytics`) via `config show`, `config validate`, `--config`, `init`, `serve` and `--connect`; TCP + STARTTLS (`verify_full`, `SCRAM-SHA-256-PLUS`) and UDS (`SCRAM-SHA-256`), streaming `script -`, live pushed `shell` watch across two CLI processes, wire `database create`, `AUTH_FAILED`, `SIGTERM`, and `audit export` + `audit verify` on the server binary's own flushed JSON log file; `user` and `export`/`import`/`verify` under `--config`. The interactive tty password prompt is still untested (no pty in harness). Since T-426 each session launch keeps its whole stdout as its transcript, and the running server's own stdout (`serving …`) is kept with its log.",
+  "T-426: two databases take two writers at once over one running `icelatte serve` (`two_databases_take_concurrent_writers_over_one_running_server`): `alpha` and `beta` created over the wire, two transactions open at once, a commit and a read on one while the other's stays open, forty writes from each writer on a thread of its own with the two runs of node ids equal, an action on one database leaving the other's node of the same number where it was, alpha's writes moving nothing of beta's journal, a watch on alpha hearing nothing of beta's writes, and the same snapshot after a stop and a restart. **Not shown:** more than two databases; two writers under load and a writer killed mid-transaction (**T-501**); a timer firing in one database while the other writes — in-process in `icelatte` `host_serve`, not on the binary.",
 ]
 
 [set."icelatte-cli.script_stream"]
 notes = [
   "T-520 (ED-77): piped `script -` streams output before stdin EOF in both embedded and client modes, spans multi-line transactions, stops immediately on failure/syntax/non-UTF-8 keeping prior commits, and contrasts with whole-tokenized `script <file>`. Client leg uses an in-process UDS listener; `client_server_e2e` drives `script -` against the real `icelatte serve` binary.",
+  "Since T-426 every session launch keeps its whole stdout beside its log (`app/<step>.stdout`: every answer the script gave, in order), and the test holds that transcript against the lines it read. **Not kept:** what the test sent — stdin is the test's own script, in its source, in the order the answers show.",
 ]
 
 [set."icelatte-cli.shell"]
 notes = [
   "T-519 (ED-77): interactive `shell` over network and embedded sessions — live pushed watches while idle, multi-line txns, DEC-53 error recovery, page-by-page cursors, `.help`/`.format`/`.watches`/`.quit`, 120 ms keepalive answered while idle, and immediate exit 3 on server disconnect. Stdin is piped (no pty), so tty prompt rendering (`icelatte(<db>)> `) and canonical terminal editing are not driven by a pty.",
+  "Since T-426 every session launch keeps its whole stdout beside its log (`app/<step>.stdout`: the transcript of everything the shell wrote — `.help`, every answer, every pushed event, in order), and the test holds that transcript against the lines it read; a session whose stdout nobody kept is UNPAIRED. **Not kept:** what the test typed — stdin is the test's own script, in its source, in the order the transcript shows; a pty transcript (prompts, echo, line editing) waits for the pty harness.",
 ]
 
 [set."icelatte.init_serve"]

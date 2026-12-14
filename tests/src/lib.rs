@@ -5,5 +5,7 @@
 /// Test evidence — what a test launched and what the product logged (TASKS.md T-509).
 pub mod alone;
 pub mod evidence;
+/// A process the test drives through a pipe — its lines, and its transcript (TASKS.md T-426).
+pub mod piped;
 /// A test's scratch directory (TASKS.md T-525).
 pub mod scratch;

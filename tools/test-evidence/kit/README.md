@@ -13,7 +13,7 @@ source code.
 |---|---|
 | `icelatte` | The server binary for Linux x86-64: initializes a Host (`init`), serves databases over UDS and TCP with STARTTLS (`serve`), and inspects or validates host configurations (`config show\|validate\|autodetect`). |
 | `icelatte-cli` | The command-line client and local tool for Linux x86-64: connects to a running server via `--connect` or `ICELATTE_URL`, opens an interactive session (`shell`), streams piped scripts (`script -`), or drives a local data directory directly (`--dir` / `--config`). |
-| `docker/` | Server + client Docker image (`Dockerfile`, `entrypoint.sh`, `docker-compose.yml`): starts the server on persistent volumes and connects from a separate client container over TCP + STARTTLS. |
+| `docker/` | Server + client Docker image (`Dockerfile`, `entrypoint.sh`, `docker-compose.yml`): starts the server on persistent volumes and connects from a separate client container over TCP + STARTTLS.{{DOCKER}} |
 | `examples/` | `schema.txt`, `tour.txt`, `audit-log.toml`, `quickstart.sh`, and `quickstart.out` — every command of this guide with the exact output it gave on this build. |
 | `tests/` | Logs and per-process evidence pairs from the release-binary test suite run against this build. |
 | `SHA256SUMS` | Verify every file before use: `sha256sum -c SHA256SUMS`. |
@@ -334,6 +334,8 @@ Three built-in schema bundles ship: `process-mgmt`, `state-driver`, `analytics`
 
 `tests/` holds the test suite executed against this **release** build: {{TESTS}} tests
 across {{SETS}} client-facing test sets — {{LAUNCHES}} real binary launches,
-each paired with its exact command line (`test.jsonl`) and application log
-(`app/`), all passing with 0 unpaired launches and 0 secret hits. Start with
-`tests/SUMMARY.md`.
+each paired with its exact command line (`test.jsonl`), its application log and
+its whole output (`app/`): every `shell` and `script -` session keeps its
+transcript. All passing, with 0 unpaired launches and 0 secret hits — both
+checked by the package's builder, which refuses a package otherwise. Start
+with `tests/SUMMARY.md`.

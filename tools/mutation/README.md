@@ -28,3 +28,12 @@ tools/mutation/wait_on.sh mutate 60
   variable to prevent fork storms under mutation.
 - When stopping a background runner manually, use bracketed process patterns (e.g.,
   `pkill -f '[m]utate2\.py'`) to avoid matching the invoking shell.
+- A mutant in a crate whose binary a test launches as a process is seen only when the
+  command builds that binary. `cargo test -p <the test's package>` rebuilds the library,
+  not the binary under `target/<profile>/` that the test execs: an unmutated binary then
+  answers for the mutated crate and the mutant survives. Build it in the command —
+  `["sh", "-c", "cargo build -p icelatte && cargo test -p icelatte-cli --test …"]`
+  (`mutants_t426.py`: three mutants of the running Host survived until it did).
+- A mutant that makes a harness wait forever is a TIMEOUT, never a kill: give the
+  harness a bound (`piped::Session::finish_with` waits no longer than `KILLED_WAIT`
+  after a kill), so the test fails and names it.

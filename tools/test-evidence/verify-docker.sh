@@ -5,6 +5,10 @@
 #
 #   tools/test-evidence/verify-docker.sh               # stage from release build
 #   tools/test-evidence/verify-docker.sh /path/to/kit  # verify an assembled kit
+#
+# What the script prints is the transcript of the run — its stages, and at
+# the end the server container's own log (T-426): `audit-kit.py` keeps it in
+# the kit as `docker/verify-docker.out`.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -135,6 +139,10 @@ verified="$(ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE run --rm -T \
     client --format json read-node 1)"
 echo "$verified" | grep -q '"state":"running"'
 
+# The server container's own log, kept for the transcript: `down` takes the
+# container, and its log with it.
+server_log_first="$(ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE logs --no-color --no-log-prefix icelatte 2>&1 || true)"
+
 echo "==> 8. Volume persistence across docker compose down && up"
 ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE down
 ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE up -d --wait
@@ -145,5 +153,11 @@ out="$(run_client --format json read-node 2)"
 echo "$out" | grep -q '"FromDockerShell"'
 out="$(run_client database list)"
 echo "$out" | grep -q "second"
+
+echo "==> 9. The server container's own log: what the stages above made it write"
+echo "--- first run, up to docker compose down ---"
+printf '%s\n' "$server_log_first"
+echo "--- second run, after docker compose up ---"
+ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE logs --no-color --no-log-prefix icelatte 2>&1 || true
 
 echo "==> ALL DOCKER ACCEPTANCE CHECKS PASSED ($BUILT_TAG)"

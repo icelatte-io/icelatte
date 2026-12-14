@@ -14,13 +14,15 @@ seeded oracles — and keeps a log for each, plus the canonical CI run:
      output, exit status and wall-clock window saved. Tests that launch a
      product binary do it through `icelatte_tests::evidence` with
      `ICELATTE_EVIDENCE_DIR` set, so each launch leaves a PAIR: the test's
-     record (`test.jsonl`: argv, start, end, exit, pid) and the
-     application's own log (`app/<step>.stderr.log`).
+     record (`test.jsonl`: argv, start, end, exit, pid), the application's
+     own log (`app/<step>.stderr.log`) and its answers (`app/<step>.stdout`).
   3. Every pair is checked on three attributes and written to `pair.json`:
      the time window (all log timestamps inside the recorded start..end),
      the event sequence against the argv (a command that opens a database
      logs `kernel.opened`, …), and the ids the product answers with against
-     the ids it logs.
+     the ids it logs. A pair is UNPAIRED when the product's log was not
+     kept, and — for a session (`script`, `shell`), whose answers are its
+     evidence as much as its log — when its answers were not kept either.
 
 The report is a numbered, named directory of numbered, named sets:
 
@@ -500,7 +502,7 @@ def pair_step(case_dir, record):
     # Ids: the product's answers against what it logged. Multi-command
     # sessions (`script` / `shell`) advance LSNs and generations after
     # `kernel.opened`, so only immutable `database_id` is checked across them.
-    multi_cmd = "script" in record["argv"][1:] or "shell" in record["argv"][1:]
+    multi_cmd = is_session_argv(record["argv"])
     checked_ids = ("database_id",) if multi_cmd else IDS
     logged = {}
     for _, _, _, fields, _ in lines:
@@ -521,7 +523,12 @@ def pair_step(case_dir, record):
                     }
                 )
     complete = record.get("app_log_complete", False)
-    if record.get("app_log_source") == "test":
+    # A session's answers are its evidence as much as its log: a `script` or
+    # `shell` launch whose stdout nobody kept is not a whole pair.
+    answers_source = record.get("answers_source")
+    if multi_cmd and answers_source == "none":
+        verdict = "UNPAIRED (nobody kept the session's answers)"
+    elif record.get("app_log_source") == "test":
         verdict = "paired (the test drained the pipes and handed the log over)"
     elif not complete:
         verdict = "UNPAIRED (nobody captured the product's log)"
@@ -543,6 +550,9 @@ def pair_step(case_dir, record):
         "end": record["end"],
         "app_log": record["app_log"],
         "app_log_lines": record.get("app_log_lines", 0),
+        "stdout": record.get("stdout"),
+        "stdout_bytes": record.get("stdout_bytes", 0),
+        "answers_source": answers_source,
         "window": {
             "log_lines_with_timestamp": len(timestamps),
             "inside_start_end": inside,
@@ -581,6 +591,15 @@ def scan_secrets(sets_dir):
             if pattern.search(text):
                 hits.append({"file": str(path.relative_to(sets_dir)), "shape": shape})
     return hits
+
+
+def is_session_argv(argv):
+    """A multi-command session — `script` or `shell`: its stdout is a transcript."""
+    return "script" in argv[1:] or "shell" in argv[1:]
+
+
+def is_session(pair):
+    return is_session_argv(pair["argv"])
 
 
 def pairs_of(sets_dir):
@@ -692,6 +711,9 @@ def set_readme(item, gaps, status):
     unpaired = [p for p in pairs if p["verdict"].startswith("UNPAIRED")]
     with_log = [p for p in pairs if p["app_log_lines"] > 0]
     expectations_unmet = [p for p in pairs if p["events_missing"]]
+    answers_kept = [p for p in pairs if p.get("answers_source") != "none"]
+    sessions = [p for p in pairs if is_session(p)]
+    sessions_kept = [p for p in sessions if p.get("answers_source") != "none"]
     lines = [
         f"# {item['number']:03d} · {item['level']} · `{item['package']}` / `{item['target']}`",
         "",
@@ -740,22 +762,32 @@ def set_readme(item, gaps, status):
             "3. **The ids** — what the product answered (`database_id`, `generation`, `last_lsn`…) "
             "against what it logged.",
             "",
-            "| test | step | command | exit | log lines | in window | first event | verdict |",
-            "|---|---|---|---|---|---|---|---|",
+            "The answers are the product's stdout, whole (`app/<step>.stdout`): kept by the "
+            "recorder (`pipe`) or handed over by the test that drained the pipes (`test`). "
+            "A session — `script` or `shell` — keeps its transcript; one whose answers "
+            "nobody kept is UNPAIRED.",
+            "",
+            "| test | step | command | exit | log lines | in window | answers | first event | verdict |",
+            "|---|---|---|---|---|---|---|---|---|",
         ]
         for p in pairs:
             command = " ".join(p["argv"][1:])[:70]
             first = p["events_in_order"][0] if p["events_in_order"] else "—"
             w = p["window"]
+            answers = f"{p.get('stdout_bytes', 0)} B"
+            if is_session(p):
+                answers += " (session)"
             lines.append(
                 f"| `{p['case'][:44]}` | {p['step']} | `{command}` | {p['exit']} | {p['app_log_lines']} | "
-                f"{w['inside_start_end']}/{w['log_lines_with_timestamp']} | `{first}` | {p['verdict']} |"
+                f"{w['inside_start_end']}/{w['log_lines_with_timestamp']} | {answers} | `{first}` | {p['verdict']} |"
             )
         checks = [c for p in pairs for c in p["id_checks"]]
         lines += [
             "",
             f"Event expectations unmet: **{len(expectations_unmet)}**. Ids checked: "
             f"**{len(checks)}**, of which mismatched: **{sum(1 for c in checks if not c['match'])}**.",
+            f"Answers kept: **{len(answers_kept)}** of {launched} launches; sessions (`script`, "
+            f"`shell`) with their transcript: **{len(sessions_kept)}** of {len(sessions)}.",
             "",
         ]
     lines += ["", "## Secrets in this set's logs", ""]
@@ -897,6 +929,11 @@ def main():
     print(f"done -> {report}", flush=True)
 
 
+def kept_of(pairs):
+    """The pairs whose answers were kept — by the recorder or by the test."""
+    return sum(1 for p in pairs if p.get("answers_source") != "none")
+
+
 def top_readme(report, results, gate_results, gaps, release=False):
     tests = [t for item in results for t in item["tests"]]
     passed = sum(1 for t in tests if t["status"] == "ok")
@@ -927,6 +964,10 @@ def top_readme(report, results, gate_results, gaps, release=False):
         f"**{len(unpaired)}**; with log lines: {sum(1 for p in pairs if p['app_log_lines'] > 0)}.",
         f"- Pair checks — event expectations unmet: **{len(unmet)}**; id checks: "
         f"{sum(len(p['id_checks']) for p in pairs)}, mismatched: **{len(mismatched)}**.",
+        f"- Answers kept (the product's stdout, whole): **{kept_of(pairs)}** of {len(pairs)}; "
+        f"sessions (`script`, `shell`) with their transcript: "
+        f"**{kept_of([p for p in pairs if is_session(p)])}** of "
+        f"{sum(1 for p in pairs if is_session(p))}.",
         "",
         "| level | sets | tests | passed | pairs |",
         "|---|---|---|---|---|",
@@ -950,9 +991,11 @@ def top_readme(report, results, gate_results, gaps, release=False):
         "",
         "A test that launches `icelatte-cli`, `icelatte` or `icelatte-pooler` does it through "
         "`icelatte_tests::evidence`. One launch is one pair: the test's record line (argv, UTC "
-        "start and end, exit, pid) and the application's own log — the binary's stderr, exactly as "
-        "it wrote it. `pair.json` checks each pair on its time window, its event sequence against "
-        "the argv, and the ids the product answered with against the ones it logged.",
+        "start and end, exit, pid), the application's own log — the binary's stderr, exactly as "
+        "it wrote it — and its answers, the binary's stdout whole (a `shell` or `script -` "
+        "session's transcript). `pair.json` checks each pair on its time window, its event "
+        "sequence against the argv, and the ids the product answered with against the ones it "
+        "logged; a pair whose log, or a session whose answers, nobody kept is UNPAIRED.",
         "",
         "## Sets",
         "",
@@ -960,15 +1003,15 @@ def top_readme(report, results, gate_results, gaps, release=False):
         "Each set's README carries what it covers and its **known gaps** — what the tests do not "
         "show, and the task that closes it.",
         "",
-        "| set | level | tests | passed | pairs | unpaired |",
-        "|---|---|---|---|---|---|",
+        "| set | level | tests | passed | pairs | unpaired | answers kept |",
+        "|---|---|---|---|---|---|---|",
     ]
     for item in results:
         ok = sum(1 for t in item["tests"] if t["status"] == "ok")
         un = sum(1 for p in item["pairs"] if p["verdict"].startswith("UNPAIRED"))
         lines.append(
             f"| [`{item['number']:03d}-{item['level']}-{item['slug']}`](sets/{item['number']:03d}-{item['level']}-{item['slug']}/README.md) | {item['level']} | "
-            f"{len(item['tests'])} | {ok} | {len(item['pairs'])} | {un} |"
+            f"{len(item['tests'])} | {ok} | {len(item['pairs'])} | {un} | {kept_of(item['pairs'])}/{len(item['pairs'])} |"
         )
     lines += [
         "",

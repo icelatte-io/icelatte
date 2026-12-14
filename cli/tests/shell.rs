@@ -11,13 +11,13 @@ use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte::serve::{ServeHandle, ServeOptions, os_session_secret, serve};
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
+use icelatte_tests::piped;
 use serde_json::Value as Json;
-use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -167,77 +167,32 @@ fn serve_peer(db_dir: &Path, socket: &Path, keepalive_ms: u64, misses: u32) -> S
     .expect("serve")
 }
 
-struct ShellProc {
-    child: Option<evidence::Spawned>,
-    stdin: Option<std::process::ChildStdin>,
-    lines: Receiver<String>,
-    stderr: Option<thread::JoinHandle<Vec<u8>>>,
-}
-
-impl Drop for ShellProc {
-    fn drop(&mut self) {
-        self.stdin.take();
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        if let Some(h) = self.stderr.take() {
-            let _ = h.join();
-        }
-    }
-}
+/// The shell under test: a session the test drives line by line, whose
+/// whole stdout is kept as its transcript (`icelatte_tests::piped`).
+struct ShellProc(piped::Session);
 
 impl ShellProc {
     fn spawn(args: &[String]) -> Self {
         let mut argv = vec![env!("CARGO_BIN_EXE_icelatte-cli").to_string()];
         argv.extend_from_slice(args);
-        let mut child = evidence::start(&argv, |cmd: &mut Command| {
-            cmd.stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-        })
-        .expect("spawn shell");
-        let stdin = child.stdin.take().expect("stdin");
-        let stdout = child.stdout.take().expect("stdout");
-        let stderr_pipe = child.stderr.take().expect("stderr");
-
-        let (tx, rx) = mpsc::channel();
-        thread::spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            let mut buf = String::new();
-            while reader.read_line(&mut buf).unwrap_or(0) > 0 {
-                let line = buf.trim_end_matches(['\r', '\n']).to_string();
-                if tx.send(line).is_err() {
-                    break;
-                }
-                buf.clear();
-            }
-        });
-        let stderr = thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let mut r = stderr_pipe;
-            let _ = r.read_to_end(&mut bytes);
-            bytes
-        });
-
-        Self {
-            child: Some(child),
-            stdin: Some(stdin),
-            lines: rx,
-            stderr: Some(stderr),
-        }
+        Self(piped::Session::start(&argv, |cmd: &mut Command| cmd.spawn()).expect("spawn shell"))
     }
 
     fn send(&mut self, line: &str) {
-        let stdin = self.stdin.as_mut().expect("stdin open");
-        stdin.write_all(line.as_bytes()).expect("write stdin");
-        stdin.flush().expect("flush stdin");
+        self.0
+            .send(line)
+            .unwrap_or_else(|e| panic!("write stdin: {e}"));
+    }
+
+    /// The next line the shell wrote, within `wait`.
+    fn next_line(&self, wait: Duration) -> Result<String, mpsc::RecvTimeoutError> {
+        self.0
+            .next_line(wait)
+            .ok_or(mpsc::RecvTimeoutError::Timeout)
     }
 
     fn recv_line(&self, context: &str) -> String {
-        self.lines
-            .recv_timeout(STEP_TIMEOUT)
+        self.next_line(STEP_TIMEOUT)
             .unwrap_or_else(|e| panic!("timed out waiting for shell output ({context}): {e}"))
     }
 
@@ -254,8 +209,7 @@ impl ShellProc {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             let line = self
-                .lines
-                .recv_timeout(left)
+                .next_line(left)
                 .unwrap_or_else(|e| panic!("timed out waiting for ({context}); saw {seen:?}: {e}"));
             let val: Json = serde_json::from_str(&line)
                 .unwrap_or_else(|e| panic!("bad JSON ({context}): {line:?}: {e}"));
@@ -269,39 +223,21 @@ impl ShellProc {
 
     /// Assert no stdout line arrives within `wait`.
     fn assert_quiet(&self, wait: Duration, context: &str) {
-        if let Ok(line) = self.lines.recv_timeout(wait) {
+        if let Some(line) = self.0.next_line(wait) {
             panic!("expected quiet stdout ({context}), but got: {line:?}");
         }
     }
 
-    fn wait_exit(mut self, close_stdin: bool) -> (i32, String) {
-        if close_stdin {
-            self.stdin.take();
-        }
-        let mut child = self.child.take().expect("child");
-        let deadline = Instant::now() + STEP_TIMEOUT;
-        let status = loop {
-            if let Some(status) = child.try_wait().expect("try_wait") {
-                break status;
-            }
-            if Instant::now() >= deadline {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("shell did not exit within {STEP_TIMEOUT:?}");
-            }
-            thread::sleep(Duration::from_millis(10));
-        };
-        self.stdin.take();
-        let err_bytes = self
-            .stderr
-            .take()
-            .expect("stderr thread")
-            .join()
-            .expect("join stderr");
-        child.settle(Some(status), &err_bytes);
+    /// The shell's end: its exit code, and its stderr — the refusals it
+    /// logged. The transcript is whole and handed to the recorder here.
+    fn wait_exit(self, close_stdin: bool) -> (i32, String) {
+        let ended = self
+            .0
+            .finish(close_stdin, STEP_TIMEOUT)
+            .unwrap_or_else(|e| panic!("the shell did not end within {STEP_TIMEOUT:?}: {e}"));
         (
-            status.code().unwrap_or(-1),
-            String::from_utf8_lossy(&err_bytes).into_owned(),
+            ended.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&ended.log).into_owned(),
         )
     }
 }

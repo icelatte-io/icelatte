@@ -11,15 +11,14 @@ use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte::serve::{ServeHandle, ServeOptions, os_session_secret, serve};
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
+use icelatte_tests::piped;
 use serde_json::Value as Json;
-use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::sync::mpsc;
+use std::time::Duration;
 
 const KEY: &str = "pm";
 const STEP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -165,67 +164,18 @@ fn serve_peer(db_dir: &Path, socket: &Path) -> ServeHandle {
     .expect("serve")
 }
 
-/// Interactive handle to a spawned `icelatte-cli … script -` process.
-struct PipedScript {
-    child: Option<evidence::Spawned>,
-    stdin: Option<std::process::ChildStdin>,
-    lines: Receiver<String>,
-    stderr: Option<thread::JoinHandle<Vec<u8>>>,
-}
-
-impl Drop for PipedScript {
-    fn drop(&mut self) {
-        self.stdin.take();
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        if let Some(h) = self.stderr.take() {
-            let _ = h.join();
-        }
-    }
-}
+/// The piped script under test: a session the test drives line by line,
+/// whose whole stdout is kept as its transcript (`icelatte_tests::piped`).
+struct PipedScript(piped::Session);
 
 impl PipedScript {
     fn spawn(args: &[String]) -> Self {
         let mut argv = vec![env!("CARGO_BIN_EXE_icelatte-cli").to_string()];
         argv.extend_from_slice(args);
-        let mut child = evidence::start(&argv, |cmd: &mut Command| {
-            cmd.stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-        })
-        .expect("spawn piped script");
-        let stdin = child.stdin.take().expect("stdin pipe");
-        let stdout = child.stdout.take().expect("stdout pipe");
-        let stderr_pipe = child.stderr.take().expect("stderr pipe");
-
-        let (tx, rx) = mpsc::channel();
-        thread::spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            let mut buf = String::new();
-            while reader.read_line(&mut buf).unwrap_or(0) > 0 {
-                let line = buf.trim_end_matches(['\r', '\n']).to_string();
-                if tx.send(line).is_err() {
-                    break;
-                }
-                buf.clear();
-            }
-        });
-        let stderr = thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let mut r = stderr_pipe;
-            let _ = r.read_to_end(&mut bytes);
-            bytes
-        });
-
-        Self {
-            child: Some(child),
-            stdin: Some(stdin),
-            lines: rx,
-            stderr: Some(stderr),
-        }
+        Self(
+            piped::Session::start(&argv, |cmd: &mut Command| cmd.spawn())
+                .expect("spawn piped script"),
+        )
     }
 
     fn send(&mut self, text: &str) {
@@ -233,58 +183,45 @@ impl PipedScript {
     }
 
     fn send_bytes(&mut self, bytes: &[u8]) {
-        let stdin = self.stdin.as_mut().expect("stdin still open");
-        stdin.write_all(bytes).expect("write stdin");
-        stdin.flush().expect("flush stdin");
+        self.0
+            .send_bytes(bytes)
+            .unwrap_or_else(|e| panic!("write stdin: {e}"));
+    }
+
+    /// The next line the script wrote, within `wait`.
+    fn next_line(&self, wait: Duration) -> Result<String, mpsc::RecvTimeoutError> {
+        self.0
+            .next_line(wait)
+            .ok_or(mpsc::RecvTimeoutError::Timeout)
+    }
+
+    fn close_stdin(&mut self) {
+        self.0.close_stdin();
     }
 
     fn recv_json(&self, context: &str) -> Json {
         let line = self
-            .lines
-            .recv_timeout(STEP_TIMEOUT)
+            .next_line(STEP_TIMEOUT)
             .unwrap_or_else(|e| panic!("timed out waiting for streamed output ({context}): {e}"));
         serde_json::from_str(&line)
             .unwrap_or_else(|e| panic!("bad JSON line ({context}): {line:?}: {e}"))
     }
 
     fn recv_line(&self, context: &str) -> String {
-        self.lines
-            .recv_timeout(STEP_TIMEOUT)
+        self.next_line(STEP_TIMEOUT)
             .unwrap_or_else(|e| panic!("timed out waiting for streamed line ({context}): {e}"))
     }
 
-    fn close_stdin(&mut self) {
-        self.stdin.take();
-    }
-
-    fn wait_bounded(mut self, keep_stdin_open: bool) -> (i32, String) {
-        if !keep_stdin_open {
-            self.stdin.take();
-        }
-        let mut child = self.child.take().expect("child present");
-        let deadline = Instant::now() + STEP_TIMEOUT;
-        let status = loop {
-            if let Some(status) = child.try_wait().expect("try_wait") {
-                break status;
-            }
-            if Instant::now() >= deadline {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("script process did not exit within {STEP_TIMEOUT:?}");
-            }
-            thread::sleep(Duration::from_millis(10));
-        };
-        self.stdin.take();
-        let err_bytes = self
-            .stderr
-            .take()
-            .expect("stderr thread")
-            .join()
-            .expect("join stderr");
-        child.settle(Some(status), &err_bytes);
+    /// The script's end: its exit code, and its stderr. The transcript is
+    /// whole and handed to the recorder here.
+    fn wait_bounded(self, keep_stdin_open: bool) -> (i32, String) {
+        let ended = self
+            .0
+            .finish(!keep_stdin_open, STEP_TIMEOUT)
+            .unwrap_or_else(|e| panic!("the script did not end within {STEP_TIMEOUT:?}: {e}"));
         (
-            status.code().unwrap_or(-1),
-            String::from_utf8_lossy(&err_bytes).into_owned(),
+            ended.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&ended.log).into_owned(),
         )
     }
 }

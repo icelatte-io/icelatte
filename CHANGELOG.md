@@ -10,6 +10,21 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
+- **Session transcripts in the test evidence, the Docker run's transcript in the
+  evaluation kit, and two databases under two writers (T-426).** Every `shell`
+  and `script -` launch of the test suite keeps its whole output beside its log
+  (`app/<step>.stdout`), and each test holds that transcript against the lines it
+  read; a report marks a session whose answers nobody kept as unpaired, and the
+  evaluation kit refuses to be built from a report that has one.
+  `tools/test-evidence/audit-kit.py --verify-docker` now keeps the transcript of
+  the Docker acceptance run on the package as `docker/verify-docker.out` — every
+  stage from the image build to the data still there after a restart, with the
+  server container's own log — scanned like every other file of the package and
+  covered by `SHA256SUMS`. A new end-to-end test runs two writers on two
+  databases over one running `icelatte serve`: two transactions open at once, a
+  commit on one database while the other's stays open, forty writes from each
+  writer at the same time, a watch on one database hearing nothing of the
+  other's writes, and the same snapshot after a stop and a restart.
 - **Customer documentation and its delivery (T-420).** `docs/` is the published product
   documentation and the single source of truth per version: getting started (a quickstart,
   installation, a first database), six concept pages, five guides (configuration, the

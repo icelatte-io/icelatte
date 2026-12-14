@@ -6,7 +6,8 @@
     icelatte-evidence list [REPORT]         the sets of a report on one table
     icelatte-evidence show SET [REPORT]     a set's README: what it covers, its pairs, its gaps
     icelatte-evidence show SET --test NAME  one test's own log
-    icelatte-evidence pair SET CASE [STEP]  one launch: the test's record beside the application's log
+    icelatte-evidence pair SET CASE [STEP]  one launch: the test's record beside the application's
+                                            log and answers
                                             (--report DIR for an older report)
     icelatte-evidence gaps [REPORT]         every gap of every set, deduplicated
     icelatte-evidence check [REPORT]        is the report whole? (exit 1 when it is not)
@@ -170,17 +171,44 @@ def cmd_pair(args):
                 print(json.dumps(record, indent=1))
         print("-" * 78)
         print(f"the application's own log ({pair['app_log']}):")
-        log = case_dir / pair["app_log"]
-        if log.exists() and log.read_text():
-            for number, line in enumerate(log.read_text().splitlines(), 1):
-                print(f"{number:3}  {line}")
-        else:
-            print("   (empty)")
+        shown(case_dir / pair["app_log"], SHOWN)
+        print(f"the application's answers ({answers_file(pair)}):")
+        shown(case_dir / answers_file(pair), SHOWN)
+        if is_session(pair["argv"]):
+            print(
+                "(a session: its answers are the transcript of everything it wrote)"
+            )
     if args.limit and len(hits) > args.limit:
         print(f"... {len(hits) - args.limit} more — give a STEP, or raise --limit")
 
 
 GAP_HEADING = re.compile(r"^## Known gaps\n(.*?)(?=^## |\Z)", re.S | re.M)
+
+# How many lines of a log or a transcript `pair` prints.
+SHOWN = 60
+
+
+def shown(path, limit):
+    """A kept file, numbered; its first `limit` lines and how many follow."""
+    if not path.exists() or not path.read_text():
+        print("   (empty)")
+        return
+    lines = path.read_text().splitlines()
+    for number, line in enumerate(lines[:limit], 1):
+        print(f"{number:3}  {line}")
+    if len(lines) > limit:
+        print(f"... {len(lines) - limit} more lines in {path.relative_to(path.parent.parent)}")
+
+
+def is_session(argv):
+    """A multi-command session — `script` or `shell`: its stdout is a transcript."""
+    return "script" in argv[1:] or "shell" in argv[1:]
+
+
+def answers_file(pair):
+    """The pair's answers file as its record named it — by its step in a report
+    written before the recorder named it."""
+    return pair.get("stdout") or f"app/{pair['step']:04}.stdout"
 
 
 def cmd_gaps(args):
@@ -245,6 +273,12 @@ def cmd_check(args):
                 bad = [pair for pair in pairs if not (found / "evidence" / pair["case"] / pair["app_log"]).exists()]
                 if bad:
                     problems.append(f"{name}: {len(bad)} pairs name a log file that is not there")
+                bad = [
+                    pair for pair in pairs
+                    if not (found / "evidence" / pair["case"] / answers_file(pair)).exists()
+                ]
+                if bad:
+                    problems.append(f"{name}: {len(bad)} pairs name an answers file that is not there")
         for hit in scan(found):
             problems.append(f"{name}: a `{hit['shape']}` shape in {hit['file']}")
     for name in ("README.md", "INDEX.tsv"):
@@ -259,8 +293,8 @@ def cmd_check(args):
         for problem in problems:
             print("  - " + problem)
         sys.exit(1)
-    print("whole: every set has its README and one log per test, every pair is counted and its log is there,")
-    print("       no secret shape in any log, and the run finished.")
+    print("whole: every set has its README and one log per test, every pair is counted and its log and")
+    print("       answers are there, no secret shape in any log, and the run finished.")
 
 
 def main():

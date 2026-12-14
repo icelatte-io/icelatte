@@ -16,6 +16,15 @@
 //!   product wrote it (its log destination is stderr, ARCHITECTURE §12.1);
 //! - `app/<step>.stdout` — the product's answers, as the test read them.
 //!
+//! The record says where each came from. A launch the recorder piped itself
+//! keeps both whole. A test that drains the pipes itself — a session the test
+//! drives line by line, `shell` or `script -` — hands both over when the
+//! process ends ([`Spawned::settle_both`]): a session's answers are its
+//! evidence as much as its log, so none is dropped ([`Spawned::settle`] keeps
+//! the log alone and says so). [`read_lines`] reads such a pipe for the test —
+//! each line as it arrives, the whole of it kept as the transcript — and
+//! [`handed`] is what the test holds the kept files against.
+//!
 //! **The pair is one launch to one log**, by construction: one process, one
 //! stderr pipe, one file. Three attributes show the relation without taking
 //! the construction on trust: the time window (every log line carries an
@@ -30,7 +39,11 @@
 //! `NO_COLOR=1` on the child so the saved log is plain.
 //!
 //! Evidence never fails a test: a record that cannot be written is reported
-//! on the test's stderr and the launch's result is returned as it was.
+//! on the test's stderr and the launch's result is returned as it was. What
+//! was kept can be read back (`settle_both`), and a test that holds it
+//! against what it handed over fails on a difference — that assertion is the
+//! test's, and a report run owes it: a transcript that is not what the test
+//! read is not evidence.
 //!
 //! **A launched product never sees the installation of whoever runs the
 //! suite** ([`hermetic_environment`]). The search order of SPEC-02 §12.49
@@ -43,7 +56,7 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output};
@@ -80,14 +93,14 @@ fn steps() -> &'static Mutex<HashMap<String, u32>> {
     STEPS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Where a product's log came from, for the record.
+/// Where the product's log — or its answers — came from, for the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Source {
-    /// The recorder read the child's stderr pipe itself: the whole log.
+    /// The recorder read the child's pipe itself: the whole of it.
     Pipe,
-    /// The test drained the pipes and handed the log over.
+    /// The test drained the pipes and handed this one over.
     Test,
-    /// Nobody captured it: the child's stderr went elsewhere.
+    /// Nobody kept it.
     None,
 }
 
@@ -103,6 +116,31 @@ impl Source {
     fn complete(self) -> bool {
         !matches!(self, Self::None)
     }
+}
+
+/// What the recorder kept of one launch — its log and its answers, read back
+/// from the disk — in the shape of what the test handed over ([`handed`]),
+/// so that a test that drained both pipes holds the one against the other. A
+/// file that could not be read back is the error in its place, as text: held
+/// against the bytes that were handed, it is a difference.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kept {
+    /// `app/<step>.stderr.log`: the application's log.
+    pub log: Result<Vec<u8>, String>,
+    /// `app/<step>.stdout`: the application's answers.
+    pub answers: Result<Vec<u8>, String>,
+}
+
+/// What the test handed over of a launch it drained itself: `drained` as the
+/// application's log and `answers` as its answers. `None` where nothing is
+/// recorded, as [`Spawned::settle_both`] is — so
+/// `assert_eq!(child.settle_both(..), evidence::handed(..))` holds in an
+/// ordinary run too, and in a report run fails on any difference.
+pub fn handed(drained: &[u8], answers: &[u8]) -> Option<Kept> {
+    recording().then(|| Kept {
+        log: Ok(drained.to_vec()),
+        answers: Ok(answers.to_vec()),
+    })
 }
 
 /// A launch begun and not yet recorded.
@@ -233,13 +271,15 @@ fn lines_of(bytes: &[u8]) -> usize {
     bytes.iter().filter(|b| **b == b'\n').count()
 }
 
-/// Write the record of one launch.
+/// Write the record of one launch: `stdout` its answers and `stderr` its
+/// log, each with where it came from.
 fn end(
     pending: Pending,
     status: Option<&ExitStatus>,
     stdout: &[u8],
     stderr: &[u8],
     source: Source,
+    answers: Source,
 ) {
     let finished = SystemTime::now();
     let app_log = pending.dir.join(pending.app_log());
@@ -261,6 +301,7 @@ fn end(
         "pid": pending.pid,
         "stdout_bytes": stdout.len(),
         "stdout": pending.app_stdout(),
+        "answers_source": answers.name(),
         "stderr_bytes": stderr.len(),
         "app_log": pending.app_log(),
         "app_log_lines": lines_of(stderr),
@@ -377,13 +418,14 @@ where
         &output.stdout,
         &output.stderr,
         Source::Pipe,
+        Source::Pipe,
     );
     Ok(output)
 }
 
 /// A product binary started by the test and recorded when it ends. It is
 /// the `Child` (every method), plus the record: `wait_with_output` when the
-/// test piped nothing itself, `settle` when the test drained the pipes.
+/// test piped nothing itself, `settle_both` when the test drained the pipes.
 pub struct Spawned {
     child: Option<Child>,
     pending: Option<Pending>,
@@ -391,7 +433,7 @@ pub struct Spawned {
 
 impl Spawned {
     /// Wait for the end and take the output: the application's log is the
-    /// child's stderr, whole.
+    /// child's stderr, whole, and its answers its stdout.
     pub fn wait_with_output(mut self) -> io::Result<Output> {
         let child = self.child.take();
         let pending = self.pending.take();
@@ -406,13 +448,14 @@ impl Spawned {
                 &output.stdout,
                 &output.stderr,
                 Source::Pipe,
+                Source::Pipe,
             );
         }
         Ok(output)
     }
 
     /// Wait for the end. Nothing of the child's output was piped here: the
-    /// application's log is recorded as not captured.
+    /// application's log and its answers are recorded as not kept.
     pub fn wait(mut self) -> io::Result<ExitStatus> {
         let child = self.child.take();
         let pending = self.pending.take();
@@ -421,30 +464,127 @@ impl Spawned {
         };
         let status = child.wait()?;
         if let Some(pending) = pending {
-            end(pending, Some(&status), &[], &[], Source::None);
+            end(pending, Some(&status), &[], &[], Source::None, Source::None);
         }
         Ok(status)
     }
 
     /// The test drained the pipes itself and knows how the process ended
     /// (`status`, or `None` if it is still running): record that. The
-    /// application's log is `drained`.
+    /// application's log is `drained`; its answers were drained too and are
+    /// recorded as not kept — a session the test reads (`shell`, `script -`)
+    /// goes through [`Self::settle_both`], which keeps them.
     pub fn settle(mut self, status: Option<ExitStatus>, drained: &[u8]) {
         let child = self.child.take();
         let pending = self.pending.take();
-        let status = status.or_else(|| {
-            child.and_then(|mut child| {
-                child
-                    .try_wait()
-                    .map_err(|e| eprintln!("evidence: cannot ask the process: {e}"))
-                    .ok()
-                    .flatten()
-            })
-        });
+        let status = ended(child, status);
         if let Some(pending) = pending {
-            end(pending, status.as_ref(), &[], drained, Source::Test);
+            end(
+                pending,
+                status.as_ref(),
+                &[],
+                drained,
+                Source::Test,
+                Source::None,
+            );
         }
     }
+
+    /// The test drained both pipes itself and knows how the process ended
+    /// (`status`, or `None` if it is still running): record that — the
+    /// application's log is `drained`, its answers `answers`, the whole
+    /// transcript of the session. What was kept is read back from the disk
+    /// and returned, for the test to hold against [`handed`]; `None` when
+    /// nothing is being recorded. Nothing here fails a test — not a file
+    /// that cannot be read back: that is the error in its place, a
+    /// difference for the test to find. A process the test drives through a
+    /// pipe is [`crate::piped::Session`], which makes both checks.
+    pub fn settle_both(
+        mut self,
+        status: Option<ExitStatus>,
+        drained: &[u8],
+        answers: &[u8],
+    ) -> Option<Kept> {
+        let child = self.child.take();
+        let pending = self.pending.take()?;
+        let status = ended(child, status);
+        let log = pending.dir.join(pending.app_log());
+        let answers_file = pending.dir.join(pending.app_stdout());
+        end(
+            pending,
+            status.as_ref(),
+            answers,
+            drained,
+            Source::Test,
+            Source::Test,
+        );
+        Some(Kept {
+            log: kept(&log),
+            answers: kept(&answers_file),
+        })
+    }
+}
+
+/// A kept file read back: its bytes, or what stopped the reading, with the file.
+fn kept(path: &Path) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// How a settled launch ended: as the test knows, or asked of the child.
+fn ended(child: Option<Child>, status: Option<ExitStatus>) -> Option<ExitStatus> {
+    status.or_else(|| {
+        child.and_then(|mut child| {
+            child
+                .try_wait()
+                .map_err(|e| eprintln!("evidence: cannot ask the process: {e}"))
+                .ok()
+                .flatten()
+        })
+    })
+}
+
+/// One line of a pipe as a test reads it: without its end of line.
+fn line_of(raw: &[u8]) -> String {
+    String::from_utf8_lossy(raw)
+        .trim_end_matches(['\r', '\n'])
+        .to_string()
+}
+
+/// The lines of a transcript — the bytes [`read_lines`] returned — as it
+/// handed them over: split at `\n`, a `\r` before it dropped, a last line
+/// without an end of line kept; an empty transcript has none.
+pub fn transcript_lines(transcript: &[u8]) -> Vec<String> {
+    if transcript.is_empty() {
+        return Vec::new();
+    }
+    let mut lines: Vec<String> = transcript.split(|b| *b == b'\n').map(line_of).collect();
+    if transcript.last() == Some(&b'\n') {
+        lines.pop();
+    }
+    lines
+}
+
+/// Read a pipe the test drains itself on a thread of its own: each line as
+/// it arrives — without its end of line — to `to`, and the whole of what the
+/// pipe carried, byte for byte, as the thread's answer once the pipe ends:
+/// the transcript, for [`Spawned::settle_both`]. A reader that is gone stops
+/// nothing: the pipe is read to its end either way.
+pub fn read_lines<R, F>(pipe: R, mut to: F) -> thread::JoinHandle<Vec<u8>>
+where
+    R: io::Read + Send + 'static,
+    F: FnMut(String) + Send + 'static,
+{
+    thread::spawn(move || {
+        let mut pipe = BufReader::new(pipe);
+        let mut transcript = Vec::new();
+        let mut raw = Vec::new();
+        while pipe.read_until(b'\n', &mut raw).unwrap_or(0) > 0 {
+            transcript.extend_from_slice(&raw);
+            to(line_of(&raw));
+            raw.clear();
+        }
+        transcript
+    })
 }
 
 impl Deref for Spawned {
@@ -479,7 +619,14 @@ impl Drop for Spawned {
             .map_err(|e| eprintln!("evidence: cannot ask the process: {e}"))
             .ok()
             .flatten();
-        end(pending, status.as_ref(), &[], &[], Source::None);
+        end(
+            pending,
+            status.as_ref(),
+            &[],
+            &[],
+            Source::None,
+            Source::None,
+        );
     }
 }
 
@@ -508,6 +655,8 @@ mod tests {
     use super::*;
     use std::io::Read;
     use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::Duration;
 
     /// The record is written by the test binary itself, launched as a
     /// product would be — the environment is the launch's, never the
@@ -749,7 +898,7 @@ mod tests {
         assert!(!recording());
     }
 
-    /// The child half of the pair test: four launches, four ways.
+    /// The child half of the pair test: five launches, five ways.
     #[test]
     fn a_launch_is_recorded_as_a_pair() {
         if std::env::var_os(CHILD).is_none() {
@@ -816,6 +965,100 @@ mod tests {
         })
         .expect("it starts");
         assert!(child.wait().expect("it ends").success());
+        // 5. `start`, the test drains BOTH pipes and hands both over: the
+        //    answers and the log are kept apart, each as it went in, and what
+        //    was kept is read back for the test to hold against them.
+        let mut child = start(
+            &[
+                "sh",
+                "-c",
+                "printf 'answer one\\nanswer two\\n'; printf 'log one\\n' >&2",
+            ],
+            |command| {
+                command
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+            },
+        )
+        .expect("it starts");
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        child
+            .stdout
+            .take()
+            .expect("the stdout")
+            .read_to_end(&mut out)
+            .expect("the stdout");
+        child
+            .stderr
+            .take()
+            .expect("the stderr")
+            .read_to_end(&mut err)
+            .expect("the stderr");
+        let status = Child::wait(&mut child).expect("it ends");
+        assert!(status.success());
+        assert_eq!(out, b"answer one\nanswer two\n");
+        assert_eq!(err, b"log one\n");
+        assert_eq!(
+            child.settle_both(Some(status), &err, &out),
+            Some(Kept {
+                log: Ok(err.clone()),
+                answers: Ok(out.clone())
+            }),
+            "what was kept, read back, is what was handed over"
+        );
+    }
+
+    /// A transcript is the pipe, whole. Its lines come as they arrive —
+    /// before the pipe's end — and when the pipe ends the thread's answer is
+    /// every byte that went in, which [`transcript_lines`] reads back as the
+    /// same lines, in the same order.
+    #[test]
+    fn a_transcript_is_the_whole_pipe_and_its_lines_come_as_they_arrive() {
+        if product() {
+            return;
+        }
+        let (mut writer, reader) = std::os::unix::net::UnixStream::pair().expect("a pipe");
+        let (tx, rx) = mpsc::channel();
+        let transcript = read_lines(reader, move |line| {
+            let _ = tx.send(line);
+        });
+        let mut handed = Vec::new();
+        writer.write_all(b"first\r\n\n").expect("write");
+        for _ in 0..2 {
+            handed.push(
+                rx.recv_timeout(Duration::from_secs(5))
+                    .expect("a line while the pipe is still open"),
+            );
+        }
+        assert_eq!(handed, ["first", ""], "the ends of line are dropped");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "nothing more arrives until more is written"
+        );
+        let rest = b"last line, no end of line";
+        writer.write_all(rest).expect("write");
+        drop(writer);
+        assert_eq!(
+            transcript.join().expect("the reader ends"),
+            b"first\r\n\nlast line, no end of line"
+        );
+        assert_eq!(
+            transcript_lines(b"first\r\n\nlast line, no end of line"),
+            ["first", "", "last line, no end of line"]
+        );
+        assert!(transcript_lines(b"").is_empty());
+        assert_eq!(transcript_lines(b"a\n\n"), ["a", ""]);
+        assert_eq!(transcript_lines(b"a\nb\n"), ["a", "b"]);
+        assert_eq!(transcript_lines(b"a\r\n"), ["a"]);
+        assert_eq!(transcript_lines(b"\n"), [""]);
+        assert_eq!(
+            transcript_lines(b"\xff\xfe\n"),
+            ["\u{FFFD}\u{FFFD}"],
+            "bytes that are not UTF-8 are read, not stopped at"
+        );
     }
 
     /// `NO_COLOR` as the command would hand it to the child.
@@ -852,11 +1095,20 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).expect("a JSON line"))
             .collect();
-        assert_eq!(records.len(), 4, "four launches, four lines: {text}");
+        assert_eq!(records.len(), 5, "five launches, five lines: {text}");
         for (at, record) in records.iter().enumerate() {
             assert_eq!(record["step"], at + 1);
             assert_eq!(record["case"], CASE);
-            assert_eq!(record["argv"][0], exe.to_str().expect("utf8"));
+            // The fifth launch is a shell writing to both pipes; the others
+            // are this test binary, launched as a product.
+            assert_eq!(
+                record["argv"][0],
+                if at < 4 {
+                    exe.to_str().expect("utf8")
+                } else {
+                    "sh"
+                }
+            );
             assert_eq!(record["exit"], 0);
             assert!(record["signal"].is_null());
             assert_eq!(record["app_log"], format!("app/{:04}.stderr.log", at + 1));
@@ -890,27 +1142,31 @@ mod tests {
                 answers.len() as u64,
                 record["stdout_bytes"].as_u64().expect("bytes")
             );
-            // A launch whose stdout the recorder captured keeps the product's
-            // answer beside its log; `settle` kept none (the test had it).
-            if record["stdout_bytes"].as_u64().expect("bytes") > 0 {
+            // A launch of the test binary whose stdout was kept holds the
+            // product's answer beside its log.
+            if at < 4 && record["stdout_bytes"].as_u64().expect("bytes") > 0 {
                 assert!(
                     String::from_utf8_lossy(&answers).contains("a_launch_is_recorded_as_a_pair"),
                     "the product's answer is saved beside its log"
                 );
             }
         }
-        // 1. `output`: no pid to give.
+        // 1. `output`: no pid to give; the recorder piped both.
         assert_eq!(records[0]["app_log_source"], "pipe");
+        assert_eq!(records[0]["answers_source"], "pipe");
         assert_eq!(records[0]["app_log_complete"], true);
         assert!(records[0]["pid"].is_null());
         assert_eq!(records[0]["stderr_bytes"], 0, "this product logs nothing");
         // 2. `start` + `wait_with_output`: the pid was known.
         assert_eq!(records[1]["app_log_source"], "pipe");
+        assert_eq!(records[1]["answers_source"], "pipe");
         assert!(records[1]["pid"].as_u64().expect("a pid") > 0);
         assert!(records[1]["stdout_bytes"].as_u64().expect("bytes") > 0);
         // 3. `settle`: the test kept nothing of the pipes and handed the
-        //    drained stdout over as the log — the same bytes the pipes gave.
+        //    drained stdout over as the log — the same bytes the pipes gave;
+        //    the answers it did not hand over are recorded as not kept.
         assert_eq!(records[2]["app_log_source"], "test");
+        assert_eq!(records[2]["answers_source"], "none");
         assert_eq!(records[2]["stdout_bytes"], 0);
         assert_eq!(
             records[2]["stderr_bytes"], records[1]["stdout_bytes"],
@@ -922,9 +1178,32 @@ mod tests {
         );
         // 4. `start` + `wait`: nothing was piped — recorded as not captured.
         assert_eq!(records[3]["app_log_source"], "none");
+        assert_eq!(records[3]["answers_source"], "none");
         assert_eq!(records[3]["app_log_complete"], false);
         assert_eq!(records[3]["stderr_bytes"], 0);
         assert!(records[3]["pid"].as_u64().expect("a pid") > 0);
+        // 5. `settle_both`: the log and the answers are two files, each the
+        //    bytes of its own pipe — neither holds the other's.
+        assert_eq!(records[4]["app_log_source"], "test");
+        assert_eq!(records[4]["answers_source"], "test");
+        assert_eq!(records[4]["app_log_complete"], true);
+        assert!(records[4]["pid"].as_u64().expect("a pid") > 0);
+        assert_eq!(records[4]["stderr_bytes"], b"log one\n".len() as u64);
+        assert_eq!(
+            records[4]["stdout_bytes"],
+            b"answer one\nanswer two\n".len() as u64
+        );
+        assert_eq!(
+            fs::read(case.join("app/0005.stderr.log")).expect("the handed-over log"),
+            b"log one\n"
+        );
+        let answers = fs::read(case.join("app/0005.stdout")).expect("the handed-over answers");
+        assert_eq!(answers, b"answer one\nanswer two\n");
+        assert_eq!(
+            transcript_lines(&answers),
+            ["answer one", "answer two"],
+            "a transcript kept whole reads back as its lines"
+        );
         assert_eq!(
             fs::read_dir(&case).expect("the case").count(),
             2,
@@ -932,8 +1211,8 @@ mod tests {
         );
         assert_eq!(
             fs::read_dir(case.join("app")).expect("app").count(),
-            8,
-            "two files for each of the four launches"
+            10,
+            "two files for each of the five launches"
         );
         let _ = fs::remove_dir_all(&dir);
     }

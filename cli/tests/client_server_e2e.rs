@@ -15,15 +15,20 @@
 //!    `audit verify` on the server's OWN flushed JSON log file!
 //! 3. `user create|passwd|list|drop` and `database export|import|verify` under
 //!    `--config`.
+//! 4. Two databases taking two writers at once over one running `icelatte
+//!    serve` (T-426): isolation of node ids, journals, state and watches
+//!    between the two, and the same answers after a stop and a restart.
 
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
+use icelatte_tests::piped;
 use serde_json::Value as Json;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::collections::BTreeMap;
+use std::io::Write;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{OnceLock, mpsc};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -144,136 +149,88 @@ fn run_server(env: &[(&str, &str)], stdin: Option<&[u8]>, args: &[&str]) -> (i32
     run_bin(server_bin(), env, stdin, &owned)
 }
 
+/// The real `icelatte serve`, running. Its stdout — `serving …` and what
+/// else it prints — is its transcript; its log is its stderr, completed by
+/// what it wrote to its log file, when the test gave it one.
 struct RunningServer {
-    child: Option<evidence::Spawned>,
-    stderr: Option<thread::JoinHandle<Vec<u8>>>,
-    stdout: Option<thread::JoinHandle<String>>,
+    session: Option<piped::Session>,
 }
 
 impl RunningServer {
     fn start(env: &[(&str, &str)], args: &[&str], socket: &Path) -> Self {
         let mut argv = vec![server_bin().display().to_string()];
         argv.extend(args.iter().map(|s| (*s).to_string()));
-        let mut child = evidence::start(&argv, |cmd: &mut Command| {
+        let mut session = piped::Session::start(&argv, |cmd: &mut Command| {
             cmd.envs(env.iter().map(|(k, v)| (*k, *v)))
                 .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
                 .spawn()
         })
         .expect("spawn icelatte serve");
-        let stdout_pipe = child.stdout.take().expect("stdout");
-        let stderr_pipe = child.stderr.take().expect("stderr");
-
-        let (ready_tx, ready_rx) = mpsc::channel();
-        let stdout = thread::spawn(move || {
-            let mut reader = BufReader::new(stdout_pipe);
-            let mut all = String::new();
-            let mut line = String::new();
-            while reader.read_line(&mut line).unwrap_or(0) > 0 {
-                if line.contains("serving ") {
-                    let _ = ready_tx.send(());
-                }
-                all.push_str(&line);
-                line.clear();
-            }
-            all
-        });
-        let stderr = thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let mut r = stderr_pipe;
-            let _ = r.read_to_end(&mut bytes);
-            bytes
-        });
 
         let deadline = Instant::now() + STEP_TIMEOUT;
+        let mut serving = false;
         let mut ready = false;
         while Instant::now() < deadline {
-            if ready_rx.try_recv().is_ok() && socket.exists() {
+            // What it printed so far: `serving …` says the listener is up.
+            while let Some(line) = session.next_line(Duration::ZERO) {
+                if line.contains("serving ") {
+                    serving = true;
+                }
+            }
+            if serving && socket.exists() {
                 ready = true;
                 break;
             }
-            if let Some(st) = child.try_wait().expect("try_wait") {
-                let err_bytes = stderr.join().expect("stderr");
-                let out_s = stdout.join().expect("stdout");
-                child.settle(Some(st), &err_bytes);
+            if let Some(st) = session.exited().expect("ask the server") {
+                let ended = session
+                    .finish(false, STEP_TIMEOUT)
+                    .unwrap_or_else(|e| panic!("icelatte serve: {e}"));
                 panic!(
-                    "icelatte serve exited early ({st}): stdout={out_s:?} stderr={}",
-                    String::from_utf8_lossy(&err_bytes)
+                    "icelatte serve exited early ({st}): stdout={} stderr={}",
+                    String::from_utf8_lossy(&ended.transcript),
+                    String::from_utf8_lossy(&ended.log)
                 );
             }
             thread::sleep(Duration::from_millis(15));
         }
         assert!(ready, "icelatte serve did not bind {}", socket.display());
         Self {
-            child: Some(child),
-            stderr: Some(stderr),
-            stdout: Some(stdout),
+            session: Some(session),
         }
     }
 
-    fn stop_sigterm_with_log(mut self, extra_log: Option<&Path>) -> (i32, String) {
-        let mut child = self.child.take().expect("child");
-        let pid = child.id() as libc::pid_t;
+    /// `SIGTERM`, then the clean stop: the exit code and the whole log — the
+    /// server's own, and what it wrote to the files of `extra_log`.
+    fn stop_sigterm_with_log(self, extra_log: Option<&Path>) -> (i32, String) {
+        let session = self.session.expect("the server");
+        let pid = session.id() as libc::pid_t;
         // SAFETY: sending SIGTERM to our own spawned child process.
         unsafe {
             libc::kill(pid, libc::SIGTERM);
         }
-        let deadline = Instant::now() + STEP_TIMEOUT;
-        let status = loop {
-            if let Some(st) = child.try_wait().expect("try_wait") {
-                break st;
-            }
-            if Instant::now() >= deadline {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("icelatte serve did not exit after SIGTERM");
-            }
-            thread::sleep(Duration::from_millis(15));
-        };
-        let mut err_bytes = self
-            .stderr
-            .take()
-            .expect("stderr thread")
-            .join()
-            .expect("join stderr");
-        let _ = self.stdout.take().expect("stdout thread").join();
-        if let Some(dir) = extra_log
-            && let Ok(entries) = std::fs::read_dir(dir)
-        {
-            let mut files: Vec<PathBuf> =
-                entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
-            files.sort();
-            for path in files {
-                if let Ok(bytes) = std::fs::read(path) {
-                    err_bytes.extend_from_slice(&bytes);
-                }
-            }
-        }
-        child.settle(Some(status), &err_bytes);
+        let ended = session
+            .finish_with(false, STEP_TIMEOUT, || {
+                extra_log.map_or_else(Vec::new, |dir| {
+                    let entries = std::fs::read_dir(dir).expect("read log_dir");
+                    let mut files: Vec<PathBuf> =
+                        entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+                    files.sort();
+                    let mut logged = Vec::new();
+                    for path in files {
+                        logged.extend_from_slice(&std::fs::read(path).expect("a log file"));
+                    }
+                    logged
+                })
+            })
+            .unwrap_or_else(|e| panic!("icelatte serve did not exit after SIGTERM: {e}"));
         (
-            status.code().unwrap_or(-1),
-            String::from_utf8_lossy(&err_bytes).into_owned(),
+            ended.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&ended.log).into_owned(),
         )
     }
 
     fn stop_sigterm(self) -> (i32, String) {
         self.stop_sigterm_with_log(None)
-    }
-}
-
-impl Drop for RunningServer {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        if let Some(h) = self.stderr.take() {
-            let _ = h.join();
-        }
-        if let Some(h) = self.stdout.take() {
-            let _ = h.join();
-        }
     }
 }
 
@@ -511,38 +468,15 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
         "json".into(),
         "shell".into(),
     ];
-    let mut shell = evidence::start(&shell_argv, |cmd: &mut Command| {
-        cmd.env("ICELATTE_PASSWORD", PW)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+    let mut shell = piped::Session::start(&shell_argv, |cmd: &mut Command| {
+        cmd.env("ICELATTE_PASSWORD", PW).spawn()
     })
     .expect("spawn shell");
-    let mut sh_in = shell.stdin.take().expect("sh stdin");
-    let sh_out = shell.stdout.take().expect("sh stdout");
-    let sh_err_pipe = shell.stderr.take().expect("sh stderr");
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let mut reader = BufReader::new(sh_out);
-        let mut line = String::new();
-        while reader.read_line(&mut line).unwrap_or(0) > 0 {
-            if tx.send(line.trim().to_string()).is_err() {
-                break;
-            }
-            line.clear();
-        }
-    });
-    let sh_err = thread::spawn(move || {
-        let mut b = Vec::new();
-        let mut r = sh_err_pipe;
-        let _ = r.read_to_end(&mut b);
-        b
-    });
 
-    writeln!(sh_in, "watch sub --kinds action,state").expect("watch sub");
-    sh_in.flush().expect("flush");
-    let sub_line = rx.recv_timeout(STEP_TIMEOUT).expect("watch sub ack");
+    shell
+        .send("watch sub --kinds action,state\n")
+        .expect("watch sub");
+    let sub_line = shell.next_line(STEP_TIMEOUT).expect("watch sub ack");
     let sub_json: Json = serde_json::from_str(&sub_line).expect("sub json");
     assert_eq!(sub_json["subscribed"], true, "{sub_json}");
 
@@ -551,34 +485,41 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
     assert_eq!(code, 0, "action over UDS: {err}");
 
     let deadline = Instant::now() + STEP_TIMEOUT;
-    let mut saw_live_action = false;
-    while Instant::now() < deadline {
+    let mut saw_live_action = String::new();
+    while saw_live_action.is_empty() {
         let left = deadline.saturating_duration_since(Instant::now());
-        if let Ok(line) = rx.recv_timeout(left)
-            && let Ok(v) = serde_json::from_str::<Json>(&line)
-            && v["event"] == "watch"
-            && v["kind"] == "action"
-            && v["node"] == 1
-            && v["transition"] == "start"
-        {
-            saw_live_action = true;
+        if left.is_zero() {
+            break;
+        }
+        if let Some(line) = shell.next_line(left) {
+            let Ok(v) = serde_json::from_str::<Json>(&line) else {
+                continue;
+            };
+            if v["event"] == "watch"
+                && v["kind"] == "action"
+                && v["node"] == 1
+                && v["transition"] == "start"
+            {
+                saw_live_action = line;
+            }
+        } else if shell.exited().expect("ask the shell").is_some() {
             break;
         }
     }
     assert!(
-        saw_live_action,
+        !saw_live_action.is_empty(),
         "shell over TCP+TLS received live action push"
     );
-    writeln!(sh_in, ".quit").expect("quit");
-    sh_in.flush().expect("flush");
-    drop(sh_in);
-    let sh_status = std::process::Child::wait(&mut shell).expect("shell wait");
-    let sh_err_bytes = sh_err.join().expect("sh err join");
-    shell.settle(Some(sh_status), &sh_err_bytes);
+    shell.send(".quit\n").expect("quit");
+    let ended = shell.finish(true, STEP_TIMEOUT).expect("the shell ends");
     assert!(
-        sh_status.success(),
+        ended.status.success(),
         "shell exit: {}",
-        String::from_utf8_lossy(&sh_err_bytes)
+        String::from_utf8_lossy(&ended.log)
+    );
+    assert!(
+        evidence::transcript_lines(&ended.transcript).contains(&saw_live_action),
+        "the transcript holds the pushed event the test read"
     );
 
     // 4. Wire `database create second` (`served: "at once"`) + wrong password refusal.
@@ -873,21 +814,19 @@ fn t421_live_server_hot_reloads_user_create_passwd_and_keeps_verifiers_on_malfor
     assert_eq!(code, 1, "alice refused before creation: {err}");
     assert!(err.contains("AUTH_FAILED"), "{err}");
 
-    // Create alice while `icelatte serve` stays running (zero restart).
-    let (code, _, err) = run_bin(
-        &cli_bin(),
-        &[],
-        Some(b"alice-pw-1\n"),
-        &[
-            "--dir".into(),
-            host_s.clone(),
-            "user".into(),
-            "create".into(),
-            "alice".into(),
-            "--password-stdin".into(),
-        ],
+    // Create alice while `icelatte serve` stays running (zero restart). The
+    // tool logs to the Host's log file; what it logged there is its launch's.
+    let (code, _, logged) = user_verb(
+        &host_s,
+        &log_dir,
+        "alice-pw-1",
+        &["user", "create", "alice", "--password-stdin"],
     );
-    assert_eq!(code, 0, "user create alice while serving: {err}");
+    assert_eq!(code, 0, "user create alice while serving: {logged}");
+    assert!(
+        logged.contains("security.subject_created"),
+        "the launch's own log names what it did: {logged}"
+    );
 
     // Grant owner to alice over the wire as admin so alice can call `status`.
     let (code, _, err) = run_cli(
@@ -918,20 +857,17 @@ fn t421_live_server_hot_reloads_user_create_passwd_and_keeps_verifiers_on_malfor
     assert_eq!(st["key"], "demo");
 
     // Change alice's password while `icelatte serve` stays running.
-    let (code, _, err) = run_bin(
-        &cli_bin(),
-        &[],
-        Some(b"alice-pw-2\n"),
-        &[
-            "--dir".into(),
-            host_s.clone(),
-            "user".into(),
-            "passwd".into(),
-            "alice".into(),
-            "--password-stdin".into(),
-        ],
+    let (code, _, logged) = user_verb(
+        &host_s,
+        &log_dir,
+        "alice-pw-2",
+        &["user", "passwd", "alice", "--password-stdin"],
     );
-    assert_eq!(code, 0, "user passwd alice while serving: {err}");
+    assert_eq!(code, 0, "user passwd alice while serving: {logged}");
+    assert!(
+        logged.contains("security.subject_password_changed"),
+        "the launch's own log names what it did: {logged}"
+    );
 
     let (code, _, err) = run_cli(
         &[("ICELATTE_PASSWORD", "alice-pw-1")],
@@ -1021,4 +957,507 @@ fn t421_live_server_hot_reloads_user_create_passwd_and_keeps_verifiers_on_malfor
         !exported.contains("SCRAM-SHA-256$4096"),
         "no verifier leak: {exported}"
     );
+}
+
+/// A `icelatte-cli` session over the wire, in JSON: `tail` names how it is
+/// opened (`script -`, `shell`). Its whole stdout is kept as its transcript.
+fn session_on(url: &str, tail: &[&str]) -> piped::Session {
+    let mut argv = vec![
+        cli_bin().display().to_string(),
+        "--connect".to_string(),
+        url.to_string(),
+        "--format".to_string(),
+        "json".to_string(),
+    ];
+    argv.extend(tail.iter().map(|word| (*word).to_string()));
+    piped::Session::start(&argv, |cmd: &mut Command| {
+        cmd.env("ICELATTE_PASSWORD", PW).spawn()
+    })
+    .unwrap_or_else(|e| panic!("spawn icelatte-cli {tail:?}: {e}"))
+}
+
+/// The session's next answer, as JSON.
+fn answered(session: &piped::Session, what: &str) -> Json {
+    let line = session
+        .next_line(STEP_TIMEOUT)
+        .unwrap_or_else(|| panic!("no answer to `{what}` within {STEP_TIMEOUT:?}"));
+    serde_json::from_str(&line)
+        .unwrap_or_else(|e| panic!("`{what}` did not answer JSON ({line:?}): {e}"))
+}
+
+/// One command through a session: sent, then answered.
+fn command(session: &mut piped::Session, line: &str) -> Json {
+    session
+        .send(&format!("{line}\n"))
+        .unwrap_or_else(|e| panic!("write `{line}`: {e}"));
+    answered(session, line)
+}
+
+/// Every file under `dir`, by name, with its length.
+fn log_sizes(dir: &Path) -> Vec<(PathBuf, u64)> {
+    let mut sizes: Vec<(PathBuf, u64)> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok())
+                .map(|entry| {
+                    let length = entry.metadata().map_or(0, |meta| meta.len());
+                    (entry.path(), length)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    sizes.sort();
+    sizes
+}
+
+/// What the files under `dir` gained since `before` named their lengths: each
+/// file's new bytes, by name.
+fn log_gain(dir: &Path, before: &[(PathBuf, u64)]) -> Vec<u8> {
+    let mut gained = Vec::new();
+    for (path, _) in log_sizes(dir) {
+        let was = before
+            .iter()
+            .find(|(seen, _)| seen == &path)
+            .map_or(0, |(_, length)| *length);
+        if let Ok(bytes) = std::fs::read(&path)
+            && let Some(new) = bytes.get(was as usize..)
+        {
+            gained.extend_from_slice(new);
+        }
+    }
+    gained
+}
+
+/// `icelatte-cli --dir <host> <args>` with a password on stdin. The Host's
+/// configuration, beside the data, sends the tool's log to the files under
+/// `logged` (JSON): the launch's log is what they gained while it ran — kept
+/// with the launch.
+fn user_verb(host: &str, logged: &Path, password: &str, args: &[&str]) -> (i32, String, String) {
+    let mut argv = vec![
+        cli_bin().display().to_string(),
+        "--dir".to_string(),
+        host.to_string(),
+    ];
+    argv.extend(args.iter().map(|arg| (*arg).to_string()));
+    let before = log_sizes(logged);
+    let mut session = piped::Session::start(&argv, |cmd| cmd.spawn())
+        .unwrap_or_else(|e| panic!("spawn icelatte-cli {args:?}: {e}"));
+    session
+        .send(&format!("{password}\n"))
+        .expect("the password on stdin");
+    let ended = session
+        .finish_with(true, STEP_TIMEOUT, || log_gain(logged, &before))
+        .expect("it ends");
+    (
+        ended.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&ended.transcript).into_owned(),
+        String::from_utf8_lossy(&ended.log).into_owned(),
+    )
+}
+
+/// A one-shot `icelatte-cli --connect` run: the exit code, stdout, stderr.
+fn once(url: &str, args: &[&str]) -> (i32, String, String) {
+    let mut all = vec!["--connect", url, "--format", "json"];
+    all.extend_from_slice(args);
+    run_cli(&[("ICELATTE_PASSWORD", PW)], &all)
+}
+
+/// The rows of a `snapshot`'s output, without its header — what a stop and
+/// a restart must answer again, line for line.
+fn snapshot_rows(out: &str) -> Vec<&str> {
+    out.lines()
+        .filter(|line| !line.contains("\"kind\":\"snapshot\""))
+        .collect()
+}
+
+/// The titles a snapshot holds, by node.
+fn titles(rows: &[Json]) -> BTreeMap<u64, String> {
+    rows.iter()
+        .filter(|row| row["kind"] == "scalar" && row["attr"] == "title")
+        .map(|row| {
+            (
+                row["node"].as_u64().expect("a node"),
+                row["value"].as_str().expect("a title").to_string(),
+            )
+        })
+        .collect()
+}
+
+/// Two databases take two writers at once over one running `icelatte serve`
+/// (TASKS.md T-426). A database is an isolated storage domain — its own
+/// catalog, journal and node-id space (MODEL §1, SPEC-03 §1) — and a session
+/// is bound to the database its HELLO named (SPEC-02 §3, §12.54). `alpha`
+/// and `beta` are created over the wire on one Host (§12.56: born owned,
+/// served at once), and then:
+///
+/// 1. a writer on each opens a transaction — both open at once — and each
+///    database's first node is its own node 0;
+/// 2. while alpha's transaction stays open, beta commits and reads its own
+///    write back: an open transaction in one database holds the other
+///    neither up nor back. A reader of alpha sees nothing yet: alpha's write
+///    is not committed, and beta's node 0 is not alpha's;
+/// 3. alpha commits — its transaction was open all along — and node 0 is
+///    `Alpha0` through alpha and `Beta0` through beta;
+/// 4. the two writers write at the same time, each on its own thread: every
+///    answer names the node its own database gave, and the two runs of node
+///    ids are the same numbers in two databases;
+/// 5. an action on alpha moves alpha's node and leaves beta's node, the
+///    same number, where it was;
+/// 6. alpha's writes do not move beta's journal: beta's `last_lsn` is the
+///    same before and after;
+/// 7. a watch on alpha hears nothing of beta's writes and exactly one event
+///    of alpha's;
+/// 8. after a stop and a restart each database answers the same snapshot.
+#[test]
+fn two_databases_take_concurrent_writers_over_one_running_server() {
+    const ROUNDS: u64 = 40;
+    let _g = alone();
+    let base = scratch("two-databases");
+    let host_dir = base.path().join("host");
+    let run_dir = base.path().join("run");
+    make_private_dir(&run_dir);
+    let host_s = host_dir.display().to_string();
+    let run_s = run_dir.display().to_string();
+
+    let init_env = [("XDG_RUNTIME_DIR", run_s.as_str())];
+    let (code, init_out, err) = run_server(
+        &init_env,
+        Some(format!("{PW}\n").as_bytes()),
+        &[
+            "init",
+            "--dir",
+            &host_s,
+            "--profile",
+            "dev",
+            "--password-stdin",
+        ],
+    );
+    assert_eq!(code, 0, "init: {err}");
+    let sock = parse_socket_from_init(&init_out);
+    let url = |db: &str| format!("icelatte://admin@/{db}?host={}", sock.display());
+    let schema_file = base.path().join("schema.lschema");
+    std::fs::write(&schema_file, SCHEMA).expect("write schema");
+    let schema_s = schema_file.display().to_string();
+
+    let srv = RunningServer::start(&init_env, &["serve", "--dir", &host_s], &sock);
+
+    // Two databases over the wire, on the one Host: born owned, served at
+    // once, each with the schema of its own catalog.
+    let mut expected_alpha = BTreeMap::new();
+    let mut expected_beta = BTreeMap::new();
+    for (key, id) in [("alpha", 2), ("beta", 3)] {
+        let (code, out, err) = once(&url("demo"), &["database", "create", key]);
+        assert_eq!(code, 0, "database create {key}: {err}");
+        let created: Json = serde_json::from_str(out.trim()).expect("json");
+        assert_eq!(created["served"], "at once", "{created}");
+        assert_eq!(created["database_id"], id, "{created}");
+        let (code, _, err) = once(&url(key), &["schema", "apply", &schema_s]);
+        assert_eq!(code, 0, "schema apply on {key}: {err}");
+        let (code, out, err) = once(&url(key), &["status"]);
+        assert_eq!(code, 0, "status on {key}: {err}");
+        let status: Json = serde_json::from_str(out.trim()).expect("json");
+        assert_eq!(
+            (status["key"].as_str(), status["database_id"].as_u64()),
+            (Some(key), Some(id)),
+            "a session's status is its own database's: {status}"
+        );
+    }
+
+    let mut alpha = session_on(&url("alpha"), &["script", "-"]);
+    let mut beta = session_on(&url("beta"), &["script", "-"]);
+
+    // 1. Two transactions open at once, on two databases.
+    for (name, writer) in [("alpha", &mut alpha), ("beta", &mut beta)] {
+        assert_eq!(
+            command(writer, "txn begin")["txn"],
+            "open",
+            "{name}: both transactions are open at once"
+        );
+    }
+    assert_eq!(
+        command(
+            &mut alpha,
+            "create-node --graph pm --type project title=Alpha0"
+        )["node"],
+        0
+    );
+    assert_eq!(
+        command(
+            &mut beta,
+            "create-node --graph pm --type project title=Beta0"
+        )["node"],
+        0,
+        "each database's first node is its own node 0"
+    );
+
+    // 2. Beta commits and goes on writing while alpha's transaction stays open.
+    assert_eq!(
+        command(&mut beta, "txn commit")["txn"],
+        "committed",
+        "beta commits while alpha's transaction is open"
+    );
+    assert_eq!(
+        command(
+            &mut beta,
+            "create-node --graph pm --type task --parent 0 title=Beta1"
+        )["node"],
+        1
+    );
+    assert_eq!(command(&mut beta, "set-attr 1 amount 11")["set"], true);
+    let read = command(&mut beta, "read-node 1");
+    assert_eq!(
+        (
+            read["scalars"]["title"].as_str(),
+            read["scalars"]["amount"].as_i64()
+        ),
+        (Some("Beta1"), Some(11)),
+        "beta reads its own committed write: {read}"
+    );
+    // A reader of alpha sees none of it: alpha's node 0 is not committed,
+    // and beta's committed node 0 is not alpha's.
+    let (code, out, err) = once(&url("alpha"), &["read-node", "0"]);
+    assert_eq!(code, 1, "alpha's node 0 is not committed yet: {out}");
+    assert!(err.contains("NOT_FOUND"), "{err}");
+    let (code, out, err) = once(&url("beta"), &["read-node", "0"]);
+    assert_eq!(code, 0, "beta's node 0 through beta: {err}");
+    let node: Json = serde_json::from_str(out.trim()).expect("json");
+    assert_eq!(node["scalars"]["title"], "Beta0", "{node}");
+
+    // 3. Alpha commits: its transaction was open all along.
+    assert_eq!(
+        command(&mut alpha, "txn commit")["txn"],
+        "committed",
+        "alpha's transaction stayed open through beta's commit"
+    );
+    assert_eq!(
+        command(&mut alpha, "read-node 0")["scalars"]["title"],
+        "Alpha0"
+    );
+    assert_eq!(
+        command(&mut beta, "read-node 0")["scalars"]["title"],
+        "Beta0"
+    );
+    assert_eq!(
+        command(
+            &mut alpha,
+            "create-node --graph pm --type task --parent 0 title=Alpha1"
+        )["node"],
+        1
+    );
+
+    // 4. Two writers at the same time, each on a thread of its own.
+    let last = ROUNDS + 1;
+    let beta_writer = thread::spawn(move || {
+        let mut beta = beta;
+        let mut nodes = Vec::new();
+        for i in 2..=last {
+            let line = format!("create-node --graph pm --type task --parent 0 title=Beta{i}");
+            nodes.push(command(&mut beta, &line)["node"].as_u64().expect("a node"));
+        }
+        (beta, nodes)
+    });
+    let mut alpha_nodes = Vec::new();
+    for i in 2..=last {
+        let line = format!("create-node --graph pm --type task --parent 0 title=Alpha{i}");
+        alpha_nodes.push(command(&mut alpha, &line)["node"].as_u64().expect("a node"));
+    }
+    let (mut beta, beta_nodes) = match beta_writer.join() {
+        Ok(written) => written,
+        Err(panic) => std::panic::resume_unwind(panic),
+    };
+    let run: Vec<u64> = (2..=last).collect();
+    assert_eq!(alpha_nodes, run, "alpha answered its own node ids in order");
+    assert_eq!(
+        beta_nodes, run,
+        "beta answered the same ids: two node-id spaces"
+    );
+    assert_eq!(
+        command(&mut alpha, "read-node 3")["scalars"]["title"],
+        "Alpha3"
+    );
+    assert_eq!(
+        command(&mut beta, "read-node 3")["scalars"]["title"],
+        "Beta3"
+    );
+
+    // 5. An action on alpha moves alpha's node 1 and leaves beta's node 1.
+    let moved = command(&mut alpha, "action 1 start");
+    assert_eq!(
+        (moved["node"].as_u64(), moved["to"].as_str()),
+        (Some(1), Some("running")),
+        "{moved}"
+    );
+    assert_eq!(command(&mut alpha, "read-node 1")["state"], "running");
+    let untouched = command(&mut beta, "read-node 1");
+    assert_eq!(
+        (
+            untouched["state"].as_str(),
+            untouched["scalars"]["amount"].as_i64()
+        ),
+        (Some("open"), Some(11)),
+        "beta's node 1 is where it was: {untouched}"
+    );
+
+    // 6. Alpha's writes do not move beta's journal.
+    let lsn = |db: &str| {
+        let (code, out, err) = once(&url(db), &["status"]);
+        assert_eq!(code, 0, "status on {db}: {err}");
+        serde_json::from_str::<Json>(out.trim()).expect("json")["last_lsn"]
+            .as_u64()
+            .expect("last_lsn")
+    };
+    let (alpha_before, beta_before) = (lsn("alpha"), lsn("beta"));
+    for i in 0..3 {
+        let line = format!("create-node --graph pm --type project title=AlphaTail{i}");
+        command(&mut alpha, &line);
+    }
+    assert_eq!(
+        lsn("beta"),
+        beta_before,
+        "three writes on alpha moved nothing of beta's journal"
+    );
+    assert!(
+        lsn("alpha") >= alpha_before + 3,
+        "and alpha's own journal moved by at least its three writes"
+    );
+
+    // 7. A watch on alpha hears nothing of beta's writes, and one event of alpha's.
+    let mut watch = session_on(&url("alpha"), &["shell"]);
+    let subscribed = command(&mut watch, "watch sub --kinds struct");
+    assert_eq!(subscribed["subscribed"], true, "{subscribed}");
+    let watch_id = subscribed["watch_id"].as_u64().expect("a watch id");
+    for i in 0..3 {
+        let line = format!("create-node --graph pm --type project title=BetaUnseen{i}");
+        command(&mut beta, &line);
+    }
+    if let Some(line) = watch.next_line(Duration::from_millis(400)) {
+        panic!("a watch on alpha heard a write on beta: {line}");
+    }
+    let seen = command(
+        &mut alpha,
+        "create-node --graph pm --type project title=AlphaSeen",
+    )["node"]
+        .as_u64()
+        .expect("a node");
+    let event = answered(&watch, "alpha's own write reaches its watch");
+    assert_eq!(
+        (
+            event["event"].as_str(),
+            event["kind"].as_str(),
+            event["node"].as_u64(),
+            event["watch_id"].as_u64()
+        ),
+        (Some("watch"), Some("struct"), Some(seen), Some(watch_id)),
+        "{event}"
+    );
+    if let Some(line) = watch.next_line(Duration::from_millis(400)) {
+        panic!("one write, one event: {line}");
+    }
+    // `.quit` is answered by the end, not by a line.
+    watch.send(".quit\n").expect("write .quit");
+    let ended = watch.finish(true, STEP_TIMEOUT).expect("the shell ends");
+    assert!(
+        ended.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ended.log)
+    );
+
+    // Both writers end cleanly: `script -` stops at the first refusal, and
+    // neither met one. Each transcript holds its own database's answers.
+    let mut transcripts = Vec::new();
+    for (name, writer) in [("alpha", alpha), ("beta", beta)] {
+        let ended = writer
+            .finish(true, STEP_TIMEOUT)
+            .unwrap_or_else(|e| panic!("{name}'s writer did not end: {e}"));
+        assert_eq!(
+            ended.status.code(),
+            Some(0),
+            "{name}'s writer was refused: {}",
+            String::from_utf8_lossy(&ended.log)
+        );
+        transcripts.push(ended.transcript);
+    }
+    let text = |at: usize| String::from_utf8_lossy(&transcripts[at]).into_owned();
+    assert!(
+        text(0).contains("Alpha1") && !text(0).contains("Beta1"),
+        "alpha's transcript holds alpha's answers: {}",
+        text(0)
+    );
+    assert!(
+        text(1).contains("Beta1") && !text(1).contains("Alpha1"),
+        "beta's transcript holds beta's answers: {}",
+        text(1)
+    );
+
+    // What each database holds, read through fresh sessions.
+    expected_alpha.insert(0, "Alpha0".to_string());
+    expected_alpha.insert(1, "Alpha1".to_string());
+    expected_beta.insert(0, "Beta0".to_string());
+    expected_beta.insert(1, "Beta1".to_string());
+    for i in 2..=last {
+        expected_alpha.insert(i, format!("Alpha{i}"));
+        expected_beta.insert(i, format!("Beta{i}"));
+    }
+    for i in 0..3 {
+        expected_alpha.insert(last + 1 + i, format!("AlphaTail{i}"));
+    }
+    for i in 0..3 {
+        expected_beta.insert(last + 1 + i, format!("BetaUnseen{i}"));
+    }
+    expected_alpha.insert(seen, "AlphaSeen".to_string());
+    let (code, out, err) = once(&url("alpha"), &["snapshot"]);
+    assert_eq!(code, 0, "snapshot on alpha: {err}");
+    let alpha_before_stop = snapshot_rows(&out);
+    let (code, out, err) = once(&url("beta"), &["snapshot"]);
+    assert_eq!(code, 0, "snapshot on beta: {err}");
+    let beta_before_stop = snapshot_rows(&out);
+    for (name, rows, expected, running) in [
+        ("alpha", &alpha_before_stop, &expected_alpha, true),
+        ("beta", &beta_before_stop, &expected_beta, false),
+    ] {
+        let rows: Vec<Json> = rows
+            .iter()
+            .map(|line| serde_json::from_str(line).expect("json"))
+            .collect();
+        assert_eq!(
+            titles(&rows),
+            *expected,
+            "{name} holds its own nodes and no other's"
+        );
+        let nodes: Vec<u64> = rows
+            .iter()
+            .filter(|row| row["kind"] == "node")
+            .map(|row| row["node"].as_u64().expect("a node"))
+            .collect();
+        assert_eq!(
+            nodes,
+            expected.keys().copied().collect::<Vec<u64>>(),
+            "{name}: one node row per node"
+        );
+        let one = rows
+            .iter()
+            .find(|row| row["kind"] == "node" && row["node"] == 1)
+            .expect("node 1");
+        assert_eq!(
+            one["state"],
+            if running { "running" } else { "open" },
+            "{name}'s node 1: {one}"
+        );
+    }
+
+    // 8. A stop and a restart: each database answers the same, line for line.
+    let (exit, _) = srv.stop_sigterm();
+    assert_eq!(exit, 0, "clean SIGTERM with two databases served");
+    let srv = RunningServer::start(&init_env, &["serve", "--dir", &host_s], &sock);
+    for (name, before) in [("alpha", &alpha_before_stop), ("beta", &beta_before_stop)] {
+        let (code, out, err) = once(&url(name), &["snapshot"]);
+        assert_eq!(code, 0, "snapshot on {name} after the restart: {err}");
+        assert_eq!(
+            snapshot_rows(&out),
+            *before,
+            "{name} answers after the restart what it answered before the stop"
+        );
+    }
+    let (exit, _) = srv.stop_sigterm();
+    assert_eq!(exit, 0, "clean SIGTERM after the restart");
 }
