@@ -28,21 +28,29 @@
   Actions fork approval and allow-list, linear merge settings, interaction and PR limits,
   Discussions, 17 triage/severity labels, milestone `v0.1.0-alpha.2`, public Roadmap
   project, description, website (`https://icelatte.io`), and 9 topics.
+- **Completed — second-audit triage, formal decisions (`DEC-57`..`DEC-59`), and V1/post-V1 scheduling (2026-12-13):**
+  approved `DEC-57` (`SQ-85`, demand-driven `ADVANCE_TIME`), `DEC-58` (`SQ-86`, derived
+  `HISTORY` + `HistoryIndex` seam + pre-decode filtering + `advance-time` guard reporting),
+  and `DEC-59` (IANA User Port registration for `icelatte` / `24042/tcp`; runbook written in
+  `engineering/IANA-PORT-REGISTRATION.md`). Scheduled Before-V1 additions in `M4.2`
+  (`T-427` shell UX + shared TTY renderer, `T-428` verbose planner + `--explain` + Advisor,
+  `T-429` Stage 1 declarative schema compiler, `T-430` systemd host service + `install.sh`
+  bootstrap + default port alignment) and `M5` (`T-500.1` 1M+ adaptive history index research,
+  `T-504.3` V1 release packaging pipeline closing `BL-07`). Deferred to v1.x (`BL-08`–`BL-12`):
+  standalone TUI shell, Stage 2 kernel spec ledger, core DB-managed node aliases (external
+  atomic `alias <-> NodeId` map), native OS/crates/Alpine packaging, and client default port.
 - **Aligned execution sequence (AGENTS rule 16):**
-  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420 in review; T-421..T-426) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500..T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420 in review; T-421..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
-1. Review `T-420` (Supervisor); the owner decides on a task tag.
-2. Decisions recorded for the owner by `T-420` (`engineering/ledgers/BACKLOG.md`): `SQ-87`
-   (does a dependency deficit refuse an action?), and the slots of `ED-105`–`ED-114`
-   (twenty-five unread configuration keys; messages that cite internal sections;
-   `ORDER_CONFLICT` for a non-conflict; `grant` lines of a schema file; the changelog's
-   identifiers on the release-notes page; two narratives over the same examples).
-   `SQ-85` and `SQ-86` wait as before.
-3. The first `v…` tag cut after `T-420` is the first release with a documentation bundle:
+1. Submit the IANA User Port application (`icelatte` / `24042/tcp`) following
+   `engineering/IANA-PORT-REGISTRATION.md` (1–2 month Expert Review lead time).
+2. Begin `M4.2` execution in strict ascending order: `T-421 → T-422 → T-423 → T-424 → T-425 → T-426 → T-427 → T-428 → T-429` (after `SQ-88` DEC) `→ T-430`.
+3. Review `T-420` (Supervisor); owner decides on a task tag and on the open `T-420` items
+   (`SQ-87`, `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
+4. The first `v…` tag cut after `T-420` is the first release with a documentation bundle:
    the documentation site's first end-to-end fetch is against it.
-4. Then `M4.2`: `T-421 → T-422 → T-423 → T-424 → T-425 → T-426`.
 
 ## Environment & Tooling Notes
 

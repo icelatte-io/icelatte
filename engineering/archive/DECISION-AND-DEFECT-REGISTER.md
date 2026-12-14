@@ -83,6 +83,8 @@
 | SQ-81 | A write behind a failed command inside an explicit txn: one rule at every reach distance | Decided | 2026-12-10 | SPEC-02 §12.53, DEC-53, T-526 |
 | SQ-82 | Does the Host's clock count as another writer to an open explicit txn | Decided | 2026-12-11 | SPEC-02 §12.58, DEC-56, T-529 |
 | SQ-83 | A refusal inside an explicit transaction and the conflict clock | Decided | 2026-12-11 | SPEC-02 §12.57, DEC-55, T-528, SQ-84 |
+| SQ-85 | Demand-driven journal clock (`ADVANCE_TIME` on demand; 0 idle churn) | Decided | 2026-12-13 | SPEC-03 §9.16, DEC-57, T-424 |
+| SQ-86 | Derived guard/mirror transitions in `HISTORY` + `HistoryIndex` seam + `advance-time` guard reporting | Decided | 2026-12-13 | SPEC-02 §12.59, DEC-58, T-425, SQ-89 |
 
 ## Engineering defects (`ED-*`)
 

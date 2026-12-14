@@ -375,6 +375,19 @@ compliance time-travel (epoch reads + audit).
   it (`engineering/docs-delivery.md`). The community health files and `DEVELOPMENT.md`
   at the root are the public doors to the engineering documentation. The survey it rests
   on is `engineering/research/readme-and-docs-survey.md`.
+- **Second-audit V1 scope alignment and DEC-57..59 (2026-12-13):** approved `DEC-57`
+  (`SQ-85`, demand-driven `ADVANCE_TIME` keeping existing record format), `DEC-58`
+  (`SQ-86`, derived transitions in `HISTORY` via `HistoryIndex` seam + pre-decode filtering
+  + `advance-time` guard reporting; 1M+ adaptive history index research in `M5` `T-500.1`),
+  and `DEC-59` (IANA User Port registration for `icelatte` / `24042/tcp` per
+  `engineering/IANA-PORT-REGISTRATION.md`; client default port deferred to v1.x `BL-12`).
+  Extended `M4.2` (`T-420`–`T-430`) with interactive shell UX + shared TTY renderer
+  (`T-427`), verbose schema planner + `--explain` + non-blocking Schema Advisor (`T-428`),
+  Stage 1 declarative idempotent schema compiler (`T-429`), and host service installer +
+  one-line bootstrap (`T-430`), plus `M5` V1 release packaging (`T-504.3`, closing `BL-07`).
+  Deferred to v1.x (`BL-08`–`BL-12`): standalone TUI shell product, Stage 2 kernel schema
+  spec ledger, core DB-managed node aliases (external atomic `alias <-> NodeId` map with
+  zero node-model mutation), native OS/crates/Alpine packaging, and client default port.
 
 ## 11. Glossary
 

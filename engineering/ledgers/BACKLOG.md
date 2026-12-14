@@ -52,13 +52,55 @@
   query surface. A declarative query surface over graphs, nodes, and cells requires a
   dedicated architecture research phase after V1.
 
-### BL-07 — A published container image (v1.x, proposed 2026-12-13)
-- **Date:** 2026-12-13 | **Origin:** `T-420` (the quickstart's Docker path)
+### BL-07 — A published container image (scheduled in M5 `T-504.3`)
+- **Date:** 2026-12-13 | **Origin:** `T-420`, Proposal A (Part 8B) | **Target:** M5 (`T-504.3`)
 - **Summary:** `docker/up.sh` builds the server image from local release binaries and
-  runs the Compose stack. An image on a registry, and a `Dockerfile` that builds from
-  source so that a plain clone needs no toolchain, are an organization decision — the
-  registry, the account, the tag policy — to be taken before the documentation site
-  advertises `docker compose up` without a build step.
+  runs the Compose stack. Publishing the versioned container image
+  (`ghcr.io/icelatte-io/icelatte`), release binary tarballs, and standalone
+  `docker-compose.yml` per `v…` tag is scheduled in `M5` (`T-504.3`) prior to V1.0.0.
+
+### BL-08 — Standalone Interactive Shell Product (`icelatte-shell` / `lq`) and Full TUI (v1.x)
+- **Date:** 2026-12-13 | **Origin:** Audit-2 `S11` P2, Proposal B
+- **Summary:** V1 ships a complete TTY shell inside `icelatte-cli` (`T-427`: readline,
+  persistent history, multi-line editing, catalog-aware tab completion, shared TTY
+  renderer, async watch output). Splitting the shell into an independent deliverable
+  (`icelatte-shell` / `lq`) with its own repository/CI, full TUI layout with a
+  dedicated live watch pane, and interactive pickers is deferred to v1.x.
+
+### BL-09 — Kernel-Persisted Schema Spec Ledger and Outward Drift Tracking (v1.x)
+- **Date:** 2026-12-13 | **Origin:** Audit-2 `S13` Stage 2
+- **Summary:** V1 ships Stage 1 (`T-429`): a library-side declarative schema compiler
+  reconciling desired specs against the live `Catalog` into minimal `SchemaOp`s with
+  idempotent `in sync` apply. Stage 2 — persisting spec names, content hashes, applied
+  epochs, multi-file ownership boundaries, and outward drift detection inside the
+  database catalog and audit stream (amending `SPEC-01`/`02`/`03`) — is deferred to v1.x.
+
+### BL-10 — Core DB-Managed Node Aliases (v1.x)
+- **Date:** 2026-12-13 | **Origin:** Audit-2 `S14`
+- **Summary:** Database-managed human- and agent-friendly aliases for nodes across CLI,
+  shell, SDKs, and MCP. **Binding architectural invariant:** an alias is **not** a field
+  on a node and must not modify existing node, graph, or columnar `.lpart` storage
+  models; it is an external, journaled, database-scoped atomic lookup map
+  (`alias <-> NodeId`, `SPEC-01 §2` key grammar, 0..1 canonical alias per node,
+  grant-checked under containment grants, time-travel consistent as of epoch) maintained
+  alongside the database. Resolution is an atomic inline conversion `alias -> NodeId` at
+  the command boundary; compiled scripts and internal structures always carry real
+  `NodeId`s.
+
+### BL-11 — Native OS Packaging, Crates Publishing, Alpine Images, and Socket Activation (v1.x)
+- **Date:** 2026-12-13 | **Origin:** Audit-2 Proposal A (Part 8C)
+- **Summary:** V1 ships systemd host-service management (`T-430`), a Docker-style
+  `install.sh` bootstrap (`T-430`), and GitHub Release binary tarballs + container image
+  (`T-504.3`). Native `.deb` and `.rpm` release packages, Homebrew and `cargo binstall`
+  support, public `crates.io` crate publishing, `icelatte-alpine-vXX` container images,
+  and systemd UDS socket activation are deferred to v1.x.
+
+### BL-12 — Client-Side Default TCP Port (`DEC-43` Amendment, v1.x)
+- **Date:** 2026-12-13 | **Origin:** Audit-2 Proposal A.4, `DEC-59`
+- **Summary:** `DEC-43` (`SPEC-02 §12.43`) currently requires an explicit port on TCP
+  connection strings. Once IANA assigns the `icelatte` User Port (`DEC-59`, desired
+  `24042/tcp`) and the server-side default stabilizes, evaluate amending `DEC-43` in
+  v1.x so `icelatte://host/db` defaults to the IANA-assigned port.
 
 ---
 
@@ -66,8 +108,8 @@
 
 | ID | Target | Summary | Status |
 |---|---|---|---|
-| **SQ-85** | `M4.2` (`T-424`) | **Demand-driven journal clock (SPEC-03 §9.12 amendment for `ED-102`).** Commit `ADVANCE_TIME` only when (a) a timer on the wheel is due (`next_due_us <= now_us`), or (b) lazily right before a command/write requiring `written_us`, `lag_ok`, or `EpochGte` — achieving 0 bytes/s idle while keeping D1–D4 replay bit-identical | **OPEN** — awaits formal DEC approval before `T-424` |
-| **SQ-86** | `M4.2` (`T-425`) | **Derived guard/mirror transitions in `HISTORY` and `advance-time` reporting (`ED-103`).** Options: (a) derive on demand during `HISTORY` via replay/derivation trace, or (b) maintain an in-memory rebuildable derived-history projection per node; also report guard firings beside deadline firings on `advance-time` | **OPEN** — awaits formal DEC approval before `T-425` |
+| **SQ-88** | `M4.2` (`T-429`) | **Declarative schema reconciliation rules (S13 Stage 1).** Pin canonical definition equality (attribute/set/enum ordering), declarative spec file syntax, and non-destructive omission policy for catalog objects absent from a spec before implementing `T-429` | **OPEN** — awaits concise DEC before `T-429` |
+| **SQ-89** | `M5` (`T-500.1`) | **Adaptive tiered history index for 1M+ nodes (S15 Stage 2+).** Formal research (`engineering/research/history-index-survey.md`) evaluating frequency/recency-adaptive bounded memory caches (W-TinyLFU, ARC, generational hot/warm/cold promotion) paired with immutable per-segment on-disk inverted indices and Bloom/zone maps under strict consistency, lazy startup, P7 self-healing, and `audit_retain` (`T-503`); defines phased Stage 1 (M5 if needed) vs v1.x stages | **SCHEDULED** — `M5` research task `T-500.1` |
 | **SQ-87** | `M4.2` review / `M5` | **Does a dependency deficit or an inhibition refuse an action?** Verified 2026-12-13 while writing the customer documentation: `blockers <node>` reports `dependency_deficit` for `and` / `or` / `kofn` / `weighted` edges and `inhibited` for an `inhibit` edge — and a human action fires the transition regardless (each kind probed on a live Host). `evaluate_incoming` is consulted by `blockers` alone. Open: whether SPEC-01 §10 makes satisfaction a gate of an invoked action, or a report and a gate of what the engine fires alone. `docs/concepts/dependencies-and-guards.md` states the behavior as it is and changes with the decision | **OPEN** — awaits a DEC |
 | **SQ-43** | `M5` (`T-500`) | **Scale and performance targets refined.** Measure finished `M3`/`M4` implementation (including per-database multi-writer wire evaluation) to establish binding `M5` hardening gates | **SCHEDULED** — `M5` entry task `T-500` |
 | **SQ-84** | `M5` (`T-503`) | **Journal cost of authorization denials (deferred from `SQ-83` / `DEC-55`).** Every denial currently writes and syncs a single-record `AUTHZ` journal unit (`SPEC-03 §9.12a`). Evaluate moving denials to a durable non-lossy security audit stream after `ED-82` is resolved | **OPEN** — deferred to `M5` with measurements |
@@ -93,8 +135,8 @@
 | **ED-99** | `M4.2` (`T-422`) | **Missing `secrets.toml` silently loads as empty (`SecretsFile::load` on `NotFound`).** Keeping `DEC-49 D4`'s relative-path rule intact, `serve` and `user list\|passwd\|drop` must fail loudly when the configured verifier file is absent instead of returning an empty subject set or creating a split-brain file | **OPEN** — scheduled in `M4.2` `T-422` |
 | **ED-100** | `M4.2` (`T-422`) | **`AUTH_FAILED: ` emits an empty hint.** Preserving `WPT-4.5` (no user-existence oracle), emit one uniform constant hint (`"authentication failed"`) on every `AUTH_FAILED` refusal | **OPEN** — scheduled in `M4.2` `T-422` |
 | **ED-101** | `M4.2` (`T-423`) | **Documentation conflated `--lag` with `--deadline --on-deadline` and engine-only actor refusal hint is empty.** Preserve `SPEC-01 §9` semantics (`lag_ms` = cooling-off gate; `deadline_ms + on_deadline` = auto-fire), fix `docs/reference/cli.md` and `kit/README.md` examples, improve refusal hint, and add CLI deadline + lag e2e test | **OPEN** — scheduled in `M4.2` `T-423` |
-| **ED-102** | `M4.2` (`T-424`) | **Idle journal-clock churn.** `host_serve.rs` `clock_loop` commits `ADVANCE_TIME` every `timer_wheel_tick_ms` (`10 ms` dev = 300 LSNs/s; `1 ms` server = 3,000 LSNs/s) even with zero armed timers and zero writes, inflating backups and cold-start replay | **OPEN** — scheduled in `M4.2` `T-424` (gated on `SQ-85`) |
-| **ED-103** | `M4.2` (`T-425`) | **Guard-fired and mirror-copied transitions leave no `HISTORY` row and are omitted from `advance-time` `fired` count.** `history_events` scans raw journal records only, leaving derived epoch jumps unexplained in `HISTORY` | **OPEN** — scheduled in `M4.2` `T-425` (gated on `SQ-86`). When it lands, `docs/tutorials/workflow-pipeline.md` gains the `history` row of the guard firing |
+| **ED-102** | `M4.2` (`T-424`) | **Idle journal-clock churn.** `host_serve.rs` `clock_loop` commits `ADVANCE_TIME` every `timer_wheel_tick_ms` (`10 ms` dev = ~275 records/s, ~32 MB/h; `1 ms` server higher) even with zero armed timers and zero writes, inflating backups, cold-start replay, and `history` scans | **OPEN** — scheduled in `M4.2` `T-424` (`DEC-57` approved) |
+| **ED-103** | `M4.2` (`T-425`) | **Guard-fired and mirror-copied transitions leave no `HISTORY` row and are omitted from `advance-time` `fired` count; `HISTORY` scans all journal records from LSN 1.** `history_events` decodes raw journal records only, leaving derived epoch jumps unexplained and degrading scan latency with uptime | **OPEN** — scheduled in `M4.2` `T-425` (`DEC-58` approved); 1M+ adaptive history index research in `M5` `T-500.1` (`SQ-89`). When `T-425` lands, `docs/tutorials/workflow-pipeline.md` gains the `history` row of the guard firing |
 | **ED-16** | `M5` (`T-503`) | **Journal horizon cannot advance past LSN 1.** Required for retiring sealed journal segments under `audit_retain` (`SFT-6.3` retention half) | **OPEN** — scheduled in `M5` `T-503` |
 | **ED-36** | `M5` (`T-501`) | **Background assembler config keys inert until compaction worker lands.** `storage.part_target_bytes`, `merge.max_parts`, `merge.staging_bytes` are validated but consumed once background merges exist | **OPEN** — scheduled in `M5` `T-501` |
 | **ED-45** | `M5` (`T-500`) | **Watch fan-out performance baseline.** Measured 1,000 units to 5 subscribers in 0.24–0.39 s (~50 µs/fan-out); revisit against `SQ-43` latency targets | **OPEN** — benchmarked in `M5` `T-500` |
