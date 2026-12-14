@@ -54,10 +54,10 @@ in the public registry.
 
 | Field | Value to enter |
 |---|---|
-| Assignee Name | `Emergenta` — the organization behind IcelatteDB, not a person |
-| Assignee E-mail | A role mailbox on the product's domain that outlives any personal mailbox: `iana@icelatte.io`, read by the maintainers. It must exist and be read before the form is submitted: IANA writes to it for the life of the assignment, including reports of unauthorized use |
+| Assignee Name | `Emergenta` — the organization behind IcelatteDB (or `IcelatteDB` if the project domain is used; keep Assignee Name and Assignee E-mail on the same brand/domain) |
+| Assignee E-mail | Role mailbox matching the Assignee's domain: `iana@emergenta.dev` for `Emergenta` (or `iana@icelatte.io` if Assignee Name is `IcelatteDB`). It must exist and be read before submission: IANA writes to it for the life of the assignment, including reports of unauthorized use |
 | Contact Name | The project maintainer's full name (as `GOVERNANCE.md` names the maintainer) |
-| Contact E-mail | The same role mailbox, so the Expert Review correspondence reaches the project and not one person's inbox |
+| Contact E-mail | The same role mailbox (`iana@emergenta.dev` or `iana@icelatte.io`), so Expert Review correspondence reaches the project and not one person's inbox |
 
 The form asks for **no telephone number** and has no field for one; nothing of the kind
 is entered or sent.
