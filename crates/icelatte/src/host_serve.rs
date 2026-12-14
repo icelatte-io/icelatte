@@ -546,8 +546,10 @@ impl Clocks {
         tick_ms: u64,
     ) -> Result<(), HostServeError> {
         self.stop(key);
-        let clock = JournalClock::new(logical_us, tick_ms)
-            .map_err(|e| HostServeError::Config(format!("engine.timer_wheel_tick_ms: {e}")))?;
+        let clock = Arc::new(Mutex::new(JournalClock::new(logical_us, tick_ms).map_err(
+            |e| HostServeError::Config(format!("engine.timer_wheel_tick_ms: {e}")),
+        )?));
+        live.bind_clock(key, Arc::clone(&clock));
         let stop = Arc::new(AtomicBool::new(false));
         let thread = std::thread::Builder::new()
             .name(format!("icelatte-clock-{key}"))
@@ -798,16 +800,31 @@ impl Lifecycle for Registry {
     }
 }
 
-/// The Host clock loop of one database: one `ADVANCE_TIME` per tick of the
-/// timer wheel, until the Host stops or the database is dropped. It sleeps a
-/// fraction of the tick between looks — the fraction is the tick's own,
-/// not a parameter.
-fn clock_loop(live: Arc<Live>, key: String, mut clock: JournalClock, stop: Arc<AtomicBool>) {
-    let look = (clock.interval() / 8).max(Duration::from_millis(1));
+/// Demand-driven Host clock loop of one database (SPEC-03 §9.16, DEC-57):
+/// keeps the timer wheel pump in host memory and commits `ADVANCE_TIME` only
+/// when an armed wheel timer is due (`next_due_us <= to_us`). When idle with
+/// no due timers, zero LSNs are written.
+fn clock_loop(
+    live: Arc<Live>,
+    key: String,
+    clock: Arc<Mutex<JournalClock>>,
+    stop: Arc<AtomicBool>,
+) {
+    let look = {
+        let c = locked(&clock);
+        (c.interval() / 8).max(Duration::from_millis(1))
+    };
     while !stop.load(Ordering::SeqCst) {
-        if let Some(to_us) = clock.next_tick() {
-            match live.advance_time(&key, to_us) {
-                Ok(Reply::Advanced { fired, .. }) if !fired.is_empty() => {
+        let tick = {
+            let mut c = locked(&clock);
+            c.next_tick()
+        };
+        if let Some(to_us) = tick
+            && let Some(due_us) = live.next_due_us(&key)
+            && to_us >= due_us
+        {
+            match live.tick_due(&key, to_us) {
+                Ok(Some(Reply::Advanced { fired, .. })) if !fired.is_empty() => {
                     tracing::debug!(
                         target: "icelatte::clock",
                         event = "clock.deadlines_fired",
@@ -818,10 +835,6 @@ fn clock_loop(live: Arc<Live>, key: String, mut clock: JournalClock, stop: Arc<A
                 }
                 Ok(_) => {}
                 Err(ServeError::ClockBehind { now_us }) => {
-                    // An operator's `ADVANCE_TIME` moved journal time ahead
-                    // of the clock (SPEC-02 §12.54, DEC-44). The clock
-                    // follows: its origin moves to where time is, and the
-                    // next tick lands ahead of the operator's word.
                     tracing::info!(
                         target: "icelatte::clock",
                         event = "clock.re_anchored",
@@ -830,13 +843,9 @@ fn clock_loop(live: Arc<Live>, key: String, mut clock: JournalClock, stop: Arc<A
                         tick_us = to_us,
                         "journal time is ahead of the clock: an operator moved it"
                     );
-                    clock.re_anchor(now_us);
+                    locked(&clock).re_anchor(now_us);
                 }
                 Err(ServeError::Away { .. }) => {
-                    // The database is being dropped, or its kernel thread
-                    // is gone (SPEC-02 §12.56): nothing to advance until it
-                    // is served again or the Host stops it — the loop
-                    // outlives the instant, so a refused drop finds it.
                     tracing::debug!(
                         target: "icelatte::clock",
                         event = "clock.waiting",
@@ -845,8 +854,6 @@ fn clock_loop(live: Arc<Live>, key: String, mut clock: JournalClock, stop: Arc<A
                     );
                 }
                 Err(e) => {
-                    // The tick was refused for a reason of the database's
-                    // own: nothing to advance any more.
                     tracing::debug!(target: "icelatte::clock", event = "clock.stopped", database = %key, reason = %e);
                     break;
                 }

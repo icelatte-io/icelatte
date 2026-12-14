@@ -1467,3 +1467,39 @@ fn t423_init_help_and_non_empty_dir_guidance() {
         "refused init writes nothing"
     );
 }
+
+/// T-424 (audit S8): `init` prints a `starter schemas:` onboarding hint naming
+/// `schema bundle list` for both user and portable layouts.
+#[test]
+fn t424_init_report_includes_schema_bundle_list_hint() {
+    let bases = Bases::new("t424-bundle-hint");
+    let env = bases.env();
+    let (code, user_out, stderr) = run_in(&env, &["init", "--user", "--password-stdin"], "pass\n");
+    assert_eq!(code, 0, "init --user: {stderr}");
+    assert!(
+        user_out.contains("starter schemas:  icelatte-cli --db demo schema bundle list"),
+        "user layout init output must hint schema bundle list:\n{user_out}"
+    );
+
+    let portable = bases.root.join("portable");
+    let (code, dir_out, stderr) = run_in(
+        &env,
+        &[
+            "init",
+            "--dir",
+            portable.to_str().expect("utf8"),
+            "--database",
+            "work",
+            "--password-stdin",
+        ],
+        "pass\n",
+    );
+    assert_eq!(code, 0, "init --dir: {stderr}");
+    assert!(
+        dir_out.contains(&format!(
+            "starter schemas:  icelatte-cli --dir {} --db work schema bundle list",
+            portable.display()
+        )),
+        "portable layout init output must hint schema bundle list with --dir:\n{dir_out}"
+    );
+}

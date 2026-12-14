@@ -1465,13 +1465,29 @@ fn drop_closes_what_the_host_serves_and_refuses_under_a_session() {
         )
     );
 
-    // The listener lives on: the other session works, and its clock runs.
-    let before = on_alpha.status().expect("STATUS").logical_us;
+    // The listener lives on: the other session works, commits 0 LSNs while
+    // idle (DEC-57), and its own clock loop still fires an armed deadline.
+    let idle_before = on_alpha.status().expect("STATUS");
     std::thread::sleep(Duration::from_millis(60));
-    assert!(
-        on_alpha.status().expect("STATUS").logical_us > before,
-        "alpha's clock loop is not beta's"
+    let idle_after = on_alpha.status().expect("STATUS");
+    assert_eq!(
+        idle_after.last_lsn, idle_before.last_lsn,
+        "idle alpha commits zero LSNs"
     );
+    let order = Request::create_node(&mut on_alpha, "g", "order", None).expect("armed order");
+    let before = on_alpha.status().expect("STATUS").logical_us;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let now = on_alpha.status().expect("STATUS").logical_us;
+        if now >= before + 20_000 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "alpha's clock loop is not beta's: did not fire 20 ms deadline on order {order}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
 
     // An id is never reissued; an unknown key names what is registered.
     let again = on_alpha.database_create("beta").expect("created again");
@@ -2215,5 +2231,551 @@ fn t422_missing_secrets_refuses_and_auth_failed_hint_is_uniform() {
         "WPT-4.5: policy mismatch refusal is identical to credential failure"
     );
 
+    host.stop().expect("Host stops cleanly");
+}
+
+/// T-424 (audit S6; ED-102; SPEC-03 §9.16 DEC-57): an idle served Host under
+/// both `dev` (10 ms) and `server` (1 ms) profiles commits ZERO LSNs over 2 s.
+#[test]
+fn t424_idle_server_commits_zero_lsns_under_dev_and_server_profiles() {
+    let _alone = alone();
+    for profile in ["dev", "server"] {
+        let dir = test_host(&format!("t424-idle-{profile}"));
+        let mut config = load_profile(profile).expect("profile");
+        config.observability.log_dest = "stderr".into();
+        let options = kernel_options(&config, monotonic_clock());
+        two_databases(&dir, &options);
+        write_scram_auth(&dir);
+        let host = start(&command_for(&config, &dir, &["beta"])).expect("Host starts");
+
+        let mut client = session(host.socket(), "beta", &alice());
+        let before = client.status().expect("status before idle");
+        std::thread::sleep(Duration::from_secs(2));
+        let after = client.status().expect("status after 2 s idle");
+        assert_eq!(
+            after.last_lsn, before.last_lsn,
+            "{profile} profile must commit 0 LSNs while idle over 2 s"
+        );
+        assert_eq!(
+            after.logical_us, before.logical_us,
+            "{profile} profile must not advance journal time while idle"
+        );
+        client.bye().expect("BYE");
+        host.stop().expect("Host stops cleanly");
+
+        let (beta, _) = Kernel::open(&dir.join("beta"), options).expect("reopen beta");
+        assert_eq!(
+            beta.last_lsn(),
+            before.last_lsn,
+            "{profile}: journal stayed untouched across 2 s idle"
+        );
+        beta.close().expect("close");
+    }
+}
+
+/// T-424 (audit S6; ED-102; DEC-57): under the demand-driven journal clock,
+/// armed deadlines fire on time, transition lags gate until elapsed,
+/// `EpochGte` and `written_us` advance lazily on time-sensitive commands,
+/// idle windows commit 0 LSNs, and post-reopen replay matches live state.
+#[test]
+fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() {
+    use icelatte_client::read::{Answer as ReadAnswer, Read as WireRead};
+    use icelatte_client::request::Actor;
+
+    let _alone = alone();
+    let dir = test_host("t424-demand-clock");
+    let mut config = load_profile("dev").expect("dev profile");
+    config.observability.log_dest = "stderr".into();
+    let options = kernel_options(&config, monotonic_clock());
+
+    let mut h = Host::open(&dir).expect("Host");
+    h.create_database("timed", &options).expect("create timed");
+    let (mut kernel, _) = h.open_database("timed", options.clone()).expect("open");
+    let ops = vec![
+        SchemaOp::CreateGraph(GraphSchema {
+            key: key("g"),
+            display_name: "Timed".into(),
+            created_at_us: 0,
+        }),
+        SchemaOp::CreateKeyType(KeyTypeDef {
+            key: key("ordinal"),
+            density: Density::Dense,
+            axis: AxisKind::Ordinal,
+        }),
+        SchemaOp::CreateAttribute(AttributeDef {
+            key: key("title"),
+            attr_type: AttrType::Scalar(ScalarType::String),
+            required: false,
+            default: None,
+            codec_override: None,
+            monotonicity: Monotonicity::None,
+            write_scope: None,
+        }),
+        SchemaOp::CreateAttributeSet(AttributeSet {
+            key: key("meta"),
+            kind: SetKind::ScalarSet,
+            members: vec![key("title")],
+            write_scope: None,
+        }),
+        SchemaOp::CreateStateModel(
+            StateModel::new(
+                key("flow"),
+                ModelClass::Finalizing,
+                vec![
+                    State {
+                        key: key("open"),
+                        name: "Open".into(),
+                        success_terminal: false,
+                        failure_terminal: false,
+                    },
+                    State {
+                        key: key("running"),
+                        name: "Running".into(),
+                        success_terminal: false,
+                        failure_terminal: false,
+                    },
+                    State {
+                        key: key("done"),
+                        name: "Done".into(),
+                        success_terminal: true,
+                        failure_terminal: false,
+                    },
+                    State {
+                        key: key("expired"),
+                        name: "Expired".into(),
+                        success_terminal: false,
+                        failure_terminal: true,
+                    },
+                ],
+                key("open"),
+            )
+            .expect("model"),
+        ),
+        SchemaOp::CreateRule(NamedRule {
+            key: key("title_stale"),
+            form: PredicateForm::EpochGte {
+                attr: key("title"),
+                age_us: 40_000,
+            },
+        }),
+        SchemaOp::AddTransition(
+            Transition::new(
+                key("start"),
+                key("flow"),
+                key("open"),
+                key("running"),
+                vec![],
+                vec![ActorClass::Human],
+                None,
+                TransitionTiming::default(),
+                vec![],
+            )
+            .expect("start"),
+        ),
+        SchemaOp::AddTransition(
+            Transition::new(
+                key("kickoff"),
+                key("flow"),
+                key("open"),
+                key("running"),
+                vec![],
+                vec![],
+                None,
+                TransitionTiming {
+                    lag_ms: None,
+                    deadline_ms: Some(40),
+                    on_deadline: Some(key("expire")),
+                },
+                vec![],
+            )
+            .expect("kickoff"),
+        ),
+        SchemaOp::AddTransition(
+            Transition::new(
+                key("expire"),
+                key("flow"),
+                key("open"),
+                key("expired"),
+                vec![],
+                vec![],
+                None,
+                TransitionTiming::default(),
+                vec![],
+            )
+            .expect("expire"),
+        ),
+        SchemaOp::AddTransition(
+            Transition::new(
+                key("lag_finish"),
+                key("flow"),
+                key("running"),
+                key("done"),
+                vec![],
+                vec![ActorClass::Human],
+                None,
+                TransitionTiming {
+                    lag_ms: Some(40),
+                    deadline_ms: None,
+                    on_deadline: None,
+                },
+                vec![],
+            )
+            .expect("lag_finish"),
+        ),
+        SchemaOp::AddTransition(
+            Transition::new(
+                key("stale_finish"),
+                key("flow"),
+                key("running"),
+                key("done"),
+                vec![key("title_stale")],
+                vec![ActorClass::Human],
+                None,
+                TransitionTiming::default(),
+                vec![],
+            )
+            .expect("stale_finish"),
+        ),
+        SchemaOp::CreateNodeType(NodeType {
+            key: key("task"),
+            display_name: "Task".into(),
+            parent_type: None,
+            state_model: key("flow"),
+            attribute_sets: vec![key("meta")],
+            key_type: key("ordinal"),
+            state_locks: vec![],
+        }),
+        SchemaOp::CreateRole(Role {
+            key: key("owner"),
+            scopes: vec![
+                Scope::ReadSubtree,
+                Scope::WriteStructure,
+                Scope::WriteAttribute,
+                Scope::InvokeAction,
+                Scope::Administer,
+            ],
+        }),
+    ];
+    kernel
+        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .expect("schema");
+    kernel
+        .execute(
+            0,
+            &subject(),
+            &Command::Grant {
+                grant: Grant {
+                    role: key("owner"),
+                    subject: "alice".into(),
+                    target: GrantTarget::Database,
+                },
+            },
+        )
+        .expect("grant");
+    kernel.close().expect("close");
+    write_scram_auth(&dir);
+
+    let host = start(&command_for(&config, &dir, &["timed"])).expect("Host starts");
+    let mut client = session(host.socket(), "timed", &alice());
+    let state_of = |c: &mut icelatte_client::Session<icelatte_client::Stream>, node: u32| match c
+        .read(WireRead::Node { node })
+        .expect("node_read")
+    {
+        ReadAnswer::Node(view) => view.state.unwrap_or_default(),
+        other => panic!("expected node view: {other:?}"),
+    };
+
+    // 1. Deadline auto-fires under Case 1 (`clock_loop` due timer), then idle
+    //    window commits 0 LSNs.
+    let deadline_node =
+        Request::create_node(&mut client, "g", "task", None).expect("deadline_node");
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        if state_of(&mut client, deadline_node) == "expired" {
+            break;
+        }
+        assert!(Instant::now() < until, "deadline did not fire");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let after_deadline = client.status().expect("status after deadline");
+    std::thread::sleep(Duration::from_millis(150));
+    let after_idle = client.status().expect("status after idle");
+    assert_eq!(
+        after_idle.last_lsn, after_deadline.last_lsn,
+        "0 LSNs committed while idle after deadline cleared"
+    );
+
+    // 2. Lag cooling-off gate: refused immediately, allowed after 40 ms elapses.
+    let lag_node = Request::create_node(&mut client, "g", "task", None).expect("lag_node");
+    let start_ack = Request::Action {
+        node: lag_node,
+        transition: "start".into(),
+        actor: Actor::Human,
+        payload: None,
+    }
+    .send_with(&mut client)
+    .expect("start lag_node");
+    assert_eq!(start_ack.frame_type, FrameType::Ack);
+    let early = Request::Action {
+        node: lag_node,
+        transition: "lag_finish".into(),
+        actor: Actor::Human,
+        payload: None,
+    }
+    .send_with(&mut client)
+    .expect_err("lag blocks immediate finish");
+    assert!(early.is_refused(codes::ORDER_CONFLICT), "{early}");
+    std::thread::sleep(Duration::from_millis(80));
+    let done_ack = Request::Action {
+        node: lag_node,
+        transition: "lag_finish".into(),
+        actor: Actor::Human,
+        payload: None,
+    }
+    .send_with(&mut client)
+    .expect("lag elapsed -> finish succeeds");
+    assert_eq!(done_ack.frame_type, FrameType::Ack);
+    assert_eq!(state_of(&mut client, lag_node), "done");
+
+    // 3. `EpochGte` + `written_us` with a COMPLETELY EMPTY timer wheel:
+    //    first let `lag_finish`'s 40 ms lag timer clear, then write `title`,
+    //    verify 0 LSNs commit over an 80 ms idle wait, and prove lazy Case 2
+    //    clock sync right before `Action` satisfies `EpochGte(40 ms)`.
+    let stale_node = Request::create_node(&mut client, "g", "task", None).expect("stale_node");
+    Request::Action {
+        node: stale_node,
+        transition: "start".into(),
+        actor: Actor::Human,
+        payload: None,
+    }
+    .send_with(&mut client)
+    .expect("start stale_node");
+    std::thread::sleep(Duration::from_millis(60));
+    Request::AttrSet {
+        node: stale_node,
+        attr: "title".into(),
+        value: Value::str("fresh").expect("str"),
+    }
+    .send_with(&mut client)
+    .expect("set title");
+    let too_fresh = Request::Action {
+        node: stale_node,
+        transition: "stale_finish".into(),
+        actor: Actor::Human,
+        payload: None,
+    }
+    .send_with(&mut client)
+    .expect_err("title is not 40 ms old yet");
+    assert!(
+        too_fresh.is_refused(codes::REQUIREMENTS_UNMET),
+        "{too_fresh}"
+    );
+
+    let lsn_before_stale_wait = client.status().expect("status before wait").last_lsn;
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(
+        client.status().expect("status after wait").last_lsn,
+        lsn_before_stale_wait,
+        "wheel is empty during EpochGte wait: 0 idle LSNs committed"
+    );
+    let stale_ok = Request::Action {
+        node: stale_node,
+        transition: "stale_finish".into(),
+        actor: Actor::Human,
+        payload: None,
+    }
+    .send_with(&mut client)
+    .expect("EpochGte passes solely via lazy Case 2 clock sync");
+    assert_eq!(stale_ok.frame_type, FrameType::Ack);
+    assert_eq!(state_of(&mut client, stale_node), "done");
+
+    let final_status = client.status().expect("final status");
+    client.bye().expect("BYE");
+    host.stop().expect("Host stops cleanly");
+
+    // 4. Reopen and verify replay reproduces every node state and logical_us.
+    let (reopened, _) = Kernel::open(&dir.join("timed"), options).expect("reopen timed");
+    assert_eq!(reopened.logical_us(), final_status.logical_us);
+    assert_eq!(
+        reopened
+            .state()
+            .machine()
+            .state_key_of(NodeId(deadline_node))
+            .expect("deadline_node state"),
+        key("expired")
+    );
+    assert_eq!(
+        reopened
+            .state()
+            .machine()
+            .state_key_of(NodeId(lag_node))
+            .expect("lag_node state"),
+        key("done")
+    );
+    assert_eq!(
+        reopened
+            .state()
+            .machine()
+            .state_key_of(NodeId(stale_node))
+            .expect("stale_node state"),
+        key("done")
+    );
+    reopened.close().expect("close");
+}
+
+/// T-424 (DEC-57): an operator `ADVANCE_TIME` that jumps close to an ALREADY
+/// armed future deadline re-anchors the Host clock immediately so the deadline
+/// fires on the remaining delta with zero subsequent client writes.
+#[test]
+fn t424_operator_advance_time_re_anchors_clock_for_already_armed_deadline() {
+    use icelatte_client::read::{Answer as ReadAnswer, Read as WireRead};
+
+    let _alone = alone();
+    let dir = test_host("t424-reanchor-armed");
+    let mut config = load_profile("dev").expect("dev profile");
+    config.observability.log_dest = "stderr".into();
+    let options = kernel_options(&config, monotonic_clock());
+
+    let mut h = Host::open(&dir).expect("Host");
+    h.create_database("long", &options).expect("create long");
+    let (mut kernel, _) = h.open_database("long", options.clone()).expect("open");
+    let ops = vec![
+        SchemaOp::CreateGraph(GraphSchema {
+            key: key("g"),
+            display_name: "Long".into(),
+            created_at_us: 0,
+        }),
+        SchemaOp::CreateKeyType(KeyTypeDef {
+            key: key("ordinal"),
+            density: Density::Dense,
+            axis: AxisKind::Ordinal,
+        }),
+        SchemaOp::CreateStateModel(
+            StateModel::new(
+                key("flow"),
+                ModelClass::Finalizing,
+                vec![
+                    State {
+                        key: key("open"),
+                        name: "Open".into(),
+                        success_terminal: false,
+                        failure_terminal: false,
+                    },
+                    State {
+                        key: key("done"),
+                        name: "Done".into(),
+                        success_terminal: true,
+                        failure_terminal: false,
+                    },
+                    State {
+                        key: key("expired"),
+                        name: "Expired".into(),
+                        success_terminal: false,
+                        failure_terminal: true,
+                    },
+                ],
+                key("open"),
+            )
+            .expect("model"),
+        ),
+        SchemaOp::AddTransition(
+            Transition::new(
+                key("finish"),
+                key("flow"),
+                key("open"),
+                key("done"),
+                vec![],
+                vec![ActorClass::Human],
+                None,
+                TransitionTiming {
+                    lag_ms: None,
+                    deadline_ms: Some(10_000),
+                    on_deadline: Some(key("expire")),
+                },
+                vec![],
+            )
+            .expect("finish"),
+        ),
+        SchemaOp::AddTransition(
+            Transition::new(
+                key("expire"),
+                key("flow"),
+                key("open"),
+                key("expired"),
+                vec![],
+                vec![],
+                None,
+                TransitionTiming::default(),
+                vec![],
+            )
+            .expect("expire"),
+        ),
+        SchemaOp::CreateNodeType(NodeType {
+            key: key("task"),
+            display_name: "Task".into(),
+            parent_type: None,
+            state_model: key("flow"),
+            attribute_sets: vec![],
+            key_type: key("ordinal"),
+            state_locks: vec![],
+        }),
+        SchemaOp::CreateRole(Role {
+            key: key("owner"),
+            scopes: vec![
+                Scope::ReadSubtree,
+                Scope::WriteStructure,
+                Scope::WriteAttribute,
+                Scope::InvokeAction,
+                Scope::Administer,
+            ],
+        }),
+    ];
+    kernel
+        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .expect("schema");
+    kernel
+        .execute(
+            0,
+            &subject(),
+            &Command::Grant {
+                grant: Grant {
+                    role: key("owner"),
+                    subject: "alice".into(),
+                    target: GrantTarget::Database,
+                },
+            },
+        )
+        .expect("grant");
+    kernel.close().expect("close");
+    write_scram_auth(&dir);
+
+    let host = start(&command_for(&config, &dir, &["long"])).expect("Host starts");
+    let mut client = session(host.socket(), "long", &alice());
+
+    // Arm a 10 s deadline at `armed_us`.
+    let node = Request::create_node(&mut client, "g", "task", None).expect("task");
+    let armed_us = client.status().expect("status").logical_us;
+    // Operator jumps to 30 ms BEFORE the 10 s deadline; no subsequent write!
+    let jump_to = armed_us + 9_970_000;
+    let adv = client.advance_time(jump_to).expect("operator advance_time");
+    assert!(adv.fired.is_empty(), "30 ms left before deadline");
+
+    // Host clock must fire the deadline within 1 s (NOT wait 10 s!).
+    let by = Instant::now() + Duration::from_secs(1);
+    loop {
+        let state = match client.read(WireRead::Node { node }).expect("node_read") {
+            ReadAnswer::Node(view) => view.state.unwrap_or_default(),
+            other => panic!("unexpected: {other:?}"),
+        };
+        if state == "expired" {
+            break;
+        }
+        assert!(
+            Instant::now() < by,
+            "Host clock failed to re-anchor on operator ADVANCE_TIME: still `{state}` after 1 s"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    client.bye().expect("BYE");
     host.stop().expect("Host stops cleanly");
 }

@@ -433,17 +433,18 @@ checkpoint makes a stream seek again.
   snapshot does not carry), and the lag counts from the open — never earlier than the
   truth; a restart may lengthen a cooling-off, never shorten it. Without a checkpoint
   the whole journal replays and the moment is exact.
-- **[D] The Host clock**: journal time follows the Host's monotonic clock, one
-  `ADVANCE_TIME` per timer-wheel tick (`engine.timer_wheel_tick_ms` is the configured
-  interval; no new parameter). `to_us` = journal time at the clock's origin + monotonic
-  elapsed, so a reopen continues from the restored time and never moves back
-  (`icelatte::clock::JournalClock`; the loop that runs it is T-319's `serve`).
-  **[D]** When an operator's `ADVANCE_TIME` moves journal time ahead of the clock, the
-  Host's next tick lands behind the journal: the kernel refuses it `NOT_MONOTONE` and
-  the kernel thread tells the clock where time is (`TickRefused::Behind { now_us }`);
-  the clock re-anchors there (`JournalClock::re_anchor`) and continues — a full
-  interval of quiet first, the next tick ahead of the operator's word. Before T-515 any
-  error from a tick ended the loop, at debug level (ED-91, §11).
+- **[S] The Host clock is demand-driven (SPEC-03 §9.16, DEC-57; T-424)**: journal time
+  follows the Host's monotonic clock (`engine.timer_wheel_tick_ms` is the configured
+  poll interval; no new parameter), but `ADVANCE_TIME` is committed ONLY in three cases:
+  (1) a timer entry on the wheel is due (`next_due_us <= now_us`), (2) lazily immediately
+  prior to a time-sensitive auto-commit write or `TXN_BEGIN` (`written_us`, `lag_ok`,
+  `EpochGte`, timer arming), or (3) explicit operator `ADVANCE_TIME`. An idle Host
+  commits zero `ADVANCE_TIME` LSNs. `to_us` = journal time at the clock's origin +
+  monotonic elapsed, so a reopen continues from the restored time and never moves back
+  (`icelatte::clock::JournalClock`). **[D]** When an operator's `ADVANCE_TIME` moves
+  journal time ahead of the clock, the kernel thread immediately re-anchors the shared
+  `JournalClock` (`JournalClock::re_anchor`) so already-armed future deadlines fire on
+  the remaining delta without waiting for another write.
 - **[D] Recovery rebuilds time from the journal**: `logical_us` is the last
   `ADVANCE_TIME` at or before the read epoch — before the checkpoint too, since the
   journal is never truncated (ED-15/ED-16) — and a restored cell's `written_us` is the

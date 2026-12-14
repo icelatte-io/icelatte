@@ -79,7 +79,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, sync_channel};
 use std::sync::{
     Arc, Mutex, MutexGuard, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak,
@@ -515,10 +515,13 @@ impl Live {
                 database: key.clone(),
             })?;
         let (tx, rx) = sync_channel::<Request>(self.queue_bound.max(1));
+        let initial_due = kernel.next_due_us().unwrap_or(NO_DUE_TIMER);
         let db = Arc::new(Db {
             key: key.clone(),
             requests: tx,
             retired: AtomicBool::new(false),
+            next_due_us: AtomicU64::new(initial_due),
+            host_clock: Mutex::new(None),
         });
         {
             let mut map = exclusive(&self.databases);
@@ -599,6 +602,45 @@ impl Live {
         }
     }
 
+    /// Bind a demand-driven Host clock (`JournalClock`) to a served database
+    /// so time-sensitive writes can lazily advance journal time without
+    /// periodic idle commits (SPEC-03 §9.16, DEC-57).
+    pub fn bind_clock(&self, database: &str, clock: Arc<Mutex<crate::clock::JournalClock>>) {
+        if let Some(db) = self.database(database) {
+            *locked(&db.host_clock) = Some(clock);
+        }
+    }
+
+    /// Earliest armed timer (`fire_at_us`) currently on the database's timer
+    /// wheel, or `None` when no timer is armed or the database is not served.
+    pub fn next_due_us(&self, database: &str) -> Option<u64> {
+        let due = self.database(database)?.next_due_us.load(Ordering::Acquire);
+        (due != NO_DUE_TIMER).then_some(due)
+    }
+
+    /// Demand-driven clock tick (SPEC-03 §9.16, DEC-57): advance journal time
+    /// to `to_us` ONLY if a timer on the wheel is due (`next_due_us <= to_us`).
+    /// Returns `Ok(None)` without committing any LSN when no timer is due.
+    pub fn tick_due(&self, database: &str, to_us: u64) -> Result<Option<Reply>, ServeError> {
+        let db = self.database(database).ok_or_else(|| ServeError::Away {
+            database: database.into(),
+        })?;
+        let (tx, rx) = sync_channel(1);
+        db.requests
+            .send(Request::TickDue { to_us, reply: tx })
+            .map_err(|_| ServeError::Away {
+                database: database.into(),
+            })?;
+        rx.recv()
+            .map_err(|_| ServeError::Away {
+                database: database.into(),
+            })?
+            .map_err(|refused| match refused {
+                TickRefused::Behind { now_us } => ServeError::ClockBehind { now_us },
+                TickRefused::Other(e) => ServeError::Kernel(e.to_string()),
+            })
+    }
+
     /// `Kernel::advance_time` on a served database, through its kernel
     /// thread (SPEC-03 §9.12). The database away — being dropped, or its
     /// thread gone — is `Away`: the caller says which, and waits.
@@ -660,6 +702,8 @@ type ReadAnswer = Result<(ReadReply, Option<Budget>), Vec<u8>>;
 /// schema epoch the catalog stands at (§12.33).
 type PlanAnswer = Result<(Vec<icelatte_schema::txn::OpResult>, u64), Vec<u8>>;
 
+const NO_DUE_TIMER: u64 = u64::MAX;
+
 /// One served database's line to its kernel thread.
 struct Db {
     key: String,
@@ -668,6 +712,11 @@ struct Db {
     /// §12.56): a connection that picked the database just before answers
     /// its client by name instead of closing without a word.
     retired: AtomicBool,
+    /// Earliest armed timer (`fire_at_us`), or [`NO_DUE_TIMER`] when empty.
+    next_due_us: AtomicU64,
+    /// Shared Host monotonic clock (SPEC-03 §9.16, DEC-57), bound by the Host
+    /// when a clock loop manages this database.
+    host_clock: Mutex<Option<Arc<Mutex<crate::clock::JournalClock>>>>,
 }
 
 /// Why a kernel thread did not, or will not, close its database for a DROP.
@@ -776,11 +825,17 @@ enum Request {
     Retire {
         reply: SyncSender<Result<(), Retire>>,
     },
-    /// The Host clock loop's tick (SPEC-03 §9.12): journal time advances to
-    /// `to_us` under the Host's own subject.
+    /// Explicit advance of journal time to `to_us` under the Host's subject
+    /// (SPEC-03 §9.12).
     AdvanceTime {
         to_us: u64,
         reply: SyncSender<Result<Reply, TickRefused>>,
+    },
+    /// Demand-driven clock tick (SPEC-03 §9.16, DEC-57): commits `ADVANCE_TIME`
+    /// only when a wheel timer is due (`next_due_us <= to_us`).
+    TickDue {
+        to_us: u64,
+        reply: SyncSender<Result<Option<Reply>, TickRefused>>,
     },
     /// A read (SPEC-02 §8): run as the session's subject, answered with the
     /// reply or the refusal. For a `CURSOR_FETCH` whose budget was omitted,
@@ -4576,12 +4631,10 @@ fn kernel_thread(
             }
             Request::AdvanceTime { to_us, reply } => {
                 let answer = kernel.advance_time(0, &Subject::trusted(TIME_SUBJECT), to_us);
-                // A tick that fired deadlines committed a unit like any
-                // other: its events reach the watches now.
-                if let Ok(Reply::Advanced { fired, .. }) = &answer
-                    && !fired.is_empty()
-                {
+                if answer.is_ok() {
                     fan_out(&kernel, &mut sessions);
+                    re_anchor_host_clock(&db, kernel.logical_us());
+                    update_next_due(&db, &kernel);
                 }
                 // A tick behind journal time is not a fault: an operator's
                 // word moved time ahead (DEC-44). The clock is told where
@@ -4595,6 +4648,28 @@ fn kernel_thread(
                         TickRefused::Other(e)
                     }
                 });
+                let _ = reply.send(answer);
+            }
+            Request::TickDue { to_us, reply } => {
+                let current_us = kernel.logical_us();
+                let answer = if to_us <= current_us {
+                    Err(TickRefused::Behind { now_us: current_us })
+                } else if kernel.next_due_us().is_some_and(|due| due <= to_us) {
+                    match kernel.advance_time(0, &Subject::trusted(TIME_SUBJECT), to_us) {
+                        Ok(advanced) => {
+                            fan_out(&kernel, &mut sessions);
+                            update_next_due(&db, &kernel);
+                            Ok(Some(advanced))
+                        }
+                        Err(e) if e.code == codes::NOT_MONOTONE => Err(TickRefused::Behind {
+                            now_us: kernel.logical_us(),
+                        }),
+                        Err(e) => Err(TickRefused::Other(e)),
+                    }
+                } else {
+                    update_next_due(&db, &kernel);
+                    Ok(None)
+                };
                 let _ = reply.send(answer);
             }
             Request::Open {
@@ -4870,7 +4945,17 @@ fn kernel_thread(
                         );
                     }),
                 };
-                let result = result.and_then(|cmd| kernel.execute(session, &subject, &cmd));
+                let result = result.and_then(|cmd| {
+                    // DEC-57 (Case 2): lazily advance journal time immediately
+                    // before an auto-commit write that observes or stamps
+                    // logical time (`written_us`, `lag_ok`, `EpochGte`, timer
+                    // arming). Explicit operator `ADVANCE_TIME` and writes
+                    // staged inside an open explicit txn are skipped here.
+                    if is_time_sensitive_write(frame_type) && !kernel.in_txn(session) {
+                        sync_clock_if_needed(&db, &mut kernel, &mut sessions);
+                    }
+                    kernel.execute(session, &subject, &cmd)
+                });
                 if !was_ended
                     && result.is_err()
                     && kernel.txn_ended(session).is_some()
@@ -4897,6 +4982,10 @@ fn kernel_thread(
                         error_from(request_id, &e)
                     });
                 if committed {
+                    if frame_type == FrameType::AdvanceTime {
+                        re_anchor_host_clock(&db, kernel.logical_us());
+                    }
+                    update_next_due(&db, &kernel);
                     fan_out(&kernel, &mut sessions);
                 }
                 let _ = reply.send(answer);
@@ -4933,10 +5022,15 @@ fn kernel_thread(
                     e
                 };
                 let outcome = match begin {
-                    Some(true) => kernel
-                        .begin_txn(session)
-                        .map(|()| TlvMap::new())
-                        .map_err(|e| naming(e, false)),
+                    Some(true) => {
+                        if kernel.ended_refusal(session).is_none() && !kernel.in_txn(session) {
+                            sync_clock_if_needed(&db, &mut kernel, &mut sessions);
+                        }
+                        kernel
+                            .begin_txn(session)
+                            .map(|()| TlvMap::new())
+                            .map_err(|e| naming(e, false))
+                    }
                     Some(false) => kernel.commit_txn(session).map(|lsns| {
                         let mut t = TlvMap::new();
                         t.put_u64(FIRST_LSN, lsns.first);
@@ -4956,6 +5050,7 @@ fn kernel_thread(
                     s.txn_aborted = None;
                 }
                 if begin == Some(false) && outcome.is_ok() {
+                    update_next_due(&db, &kernel);
                     fan_out(&kernel, &mut sessions);
                 }
                 let _ =
@@ -5333,6 +5428,64 @@ fn expire_resumable(
 /// order — into that session's own queue (§12.21). A unit that does not
 /// fit the window waits (the watch keeps its place); a watch whose place
 /// the kernel's cache no longer holds is dropped and named.
+fn is_time_sensitive_write(frame_type: FrameType) -> bool {
+    matches!(
+        frame_type,
+        FrameType::CreateNode
+            | FrameType::DeleteNode
+            | FrameType::Link
+            | FrameType::Unlink
+            | FrameType::AttrSet
+            | FrameType::RowAppend
+            | FrameType::CellsAppend
+            | FrameType::Action
+    )
+}
+
+fn update_next_due(db: &Db, kernel: &Kernel) {
+    db.next_due_us.store(
+        kernel.next_due_us().unwrap_or(NO_DUE_TIMER),
+        Ordering::Release,
+    );
+}
+
+fn re_anchor_host_clock(db: &Db, logical_us: u64) {
+    let clock = locked(&db.host_clock).clone();
+    if let Some(clock) = clock {
+        let mut guard = locked(&clock);
+        if guard.now_us() < logical_us {
+            guard.re_anchor(logical_us);
+        }
+    }
+}
+
+fn sync_clock_if_needed(db: &Db, kernel: &mut Kernel, sessions: &mut BTreeMap<u64, SessionState>) {
+    let clock = locked(&db.host_clock).clone();
+    let Some(clock) = clock else {
+        return;
+    };
+    let now_us = {
+        let mut guard = locked(&clock);
+        let cur = guard.now_us();
+        let k_us = kernel.logical_us();
+        if cur < k_us {
+            guard.re_anchor(k_us);
+            return;
+        }
+        if cur == k_us {
+            return;
+        }
+        cur
+    };
+    if kernel
+        .advance_time(0, &Subject::trusted(TIME_SUBJECT), now_us)
+        .is_ok()
+    {
+        fan_out(kernel, sessions);
+        update_next_due(db, kernel);
+    }
+}
+
 fn fan_out(kernel: &Kernel, sessions: &mut BTreeMap<u64, SessionState>) {
     let floor = kernel.watch_cache_floor();
     for state in sessions.values_mut() {

@@ -496,6 +496,17 @@ impl Initialized {
             ),
             false => "a second subject: icelatte-cli user create <name>".to_string(),
         });
+        lines.push(match portable {
+            true => format!(
+                "starter schemas:  icelatte-cli --dir {} --db {} schema bundle list",
+                show(&self.roots.data_dir),
+                self.database
+            ),
+            false => format!(
+                "starter schemas:  icelatte-cli --db {} schema bundle list",
+                self.database
+            ),
+        });
         lines.join("\n") + "\n"
     }
 }

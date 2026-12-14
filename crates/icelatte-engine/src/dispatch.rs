@@ -437,6 +437,12 @@ impl Machine {
         self.logical_us
     }
 
+    /// Earliest armed timer (`fire_at_us`) on the engine's timer wheel, or
+    /// `None` when no timer is armed (SPEC-03 §9.16, DEC-57).
+    pub fn next_due_us(&self) -> Option<u64> {
+        self.wheel.next_due_us()
+    }
+
     /// Recovery (SPEC-03 §9.12): journal time IS the last `ADVANCE_TIME`
     /// record, so open restores it from the journal — forward only, like
     /// every other move of journal time.

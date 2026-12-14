@@ -318,6 +318,12 @@ impl TimerWheel {
         })
     }
 
+    /// Earliest `fire_at_us` armed on the wheel (deadline, lag, or guard lag),
+    /// or `None` when the wheel is empty (SPEC-03 §9.16, DEC-57).
+    pub fn next_due_us(&self) -> Option<u64> {
+        self.heap.keys().next().copied()
+    }
+
     /// Pop all entries due at or before `now_us`, chronologically.
     pub fn advance(&mut self, now_us: u64) -> Vec<Due> {
         let mut due = Vec::new();

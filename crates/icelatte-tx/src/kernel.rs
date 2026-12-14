@@ -1500,6 +1500,12 @@ impl Kernel {
         self.state.machine().logical_us()
     }
 
+    /// Earliest armed timer (`fire_at_us`) on the engine's timer wheel, or
+    /// `None` when no timer is armed (SPEC-03 §9.16, DEC-57).
+    pub fn next_due_us(&self) -> Option<u64> {
+        self.state.machine().next_due_us()
+    }
+
     // -- write path ------------------------------------------------------------
 
     /// Execute one command. Auto-commit, unless `session` holds the explicit

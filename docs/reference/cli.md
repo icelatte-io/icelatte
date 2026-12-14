@@ -674,14 +674,16 @@ socket        /run/icelatte/icelatte.sock
 to start:   icelatte serve
 to connect: database `demo` as `admin`, by scram_sha_256 with its password, on the socket above
 a second subject: icelatte-cli user create <name>
+starter schemas:  icelatte-cli --db demo schema bundle list
 ```
 
-For a portable Host the last three lines name `--dir <dir>`:
+For a portable Host the last four lines name `--dir <dir>`:
 
 ```
 to start:   icelatte serve --dir /work/scratch
 to connect: database `demo` as `admin`, by scram_sha_256 with its password, on the socket above
 a second subject: icelatte-cli --dir /work/scratch user create <name>
+starter schemas:  icelatte-cli --dir /work/scratch --db demo schema bundle list
 ```
 
 - `--config-dir <dir>`, `--data-dir <dir>` and `--socket <path>` move a root

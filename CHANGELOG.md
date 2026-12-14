@@ -697,6 +697,13 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **Demand-driven journal clock eliminating idle journal churn and `init` schema-bundle
+  hint (ED-102; T-424, DEC-57).** `icelatte serve` now commits zero `ADVANCE_TIME` LSNs
+  while idle (0 bytes/s idle instead of ~32 MB/h), journaling `ADVANCE_TIME` strictly when
+  an armed timer on the wheel is due, lazily before time-sensitive writes or `TXN_BEGIN`,
+  or on explicit operator `ADVANCE_TIME` (preserving D1–D4 replay identity and the binary
+  journal format). `icelatte init` now prints a `starter schemas:` line pointing to
+  `schema bundle list`.
 - **Engine-only transition refusal hint, timer/lag documentation, and `init` data-dir
   guidance (ED-101; T-423).** Invoking an engine-only transition now returns `FORBIDDEN`
   naming guard edges and deadline timers (and non-empty actor mismatches list allowed

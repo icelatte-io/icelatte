@@ -183,3 +183,4 @@
 | ED-99 | Missing `secrets.toml` silently loaded as empty (`SecretsFile::load` on `NotFound`), permitting silent empty server startup and split-brain credential creation on copied configs | Fixed | 2026-12-14 | T-422, SPEC-02 §12.62, DEC-61 |
 | ED-100 | Data-plane `AUTH_FAILED` refusals emitted an empty hint (`AUTH_FAILED: `) | Fixed | 2026-12-14 | T-422, SPEC-02 §12.62, DEC-61, WPT-4.5 |
 | ED-101 | Documentation conflated `--lag` with `--deadline --on-deadline` and engine-only actor refusal hint was empty | Fixed | 2026-12-14 | T-423, SPEC-01 §9 (SGT-9.3, SGT-9.4) |
+| ED-102 | Idle journal-clock churn (~275 records/s, ~32 MB/h in `dev`) inflated backups, cold-start replay, and `history` scans | Fixed | 2026-12-14 | T-424, SPEC-03 §9.16, DEC-57 |

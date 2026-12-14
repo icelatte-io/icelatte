@@ -59,6 +59,7 @@ certificate   /home/alex/my-host/tls/server-cert.pem   SELF-SIGNED, for developm
 to start:   icelatte serve --dir /home/alex/my-host
 to connect: database `demo` as `admin`, by scram_sha_256 with its password, on the socket above, or on 127.0.0.1:7432 after STARTTLS (trust the certificate above, or ask a client for tls = require)
 a second subject: icelatte-cli --dir /home/alex/my-host user create <name>
+starter schemas:  icelatte-cli --dir /home/alex/my-host --db demo schema bundle list
 ```
 
 A second terminal starts the Host:
