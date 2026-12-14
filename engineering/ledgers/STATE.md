@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-13 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-14 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -64,14 +64,52 @@
 
 ## Immediate Next Actions
 
-1. Submit the IANA User Port application (`icelatte` / `24042/tcp`) following
-   `engineering/IANA-PORT-REGISTRATION.md` (filled local copy in `.local-research/iana/`;
-   1–2 month Expert Review lead time).
-2. Continue `M4.2` in strict ascending order: `T-426 → T-427 → T-428 → T-429` (after `SQ-88` DEC) `→ T-430`.
-3. Review `T-420` (Supervisor); owner decides on a task tag and on the open `T-420` items
-   (`SQ-87`, `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
-4. The first `v…` tag cut after `T-420` is the first release with a documentation bundle:
-   the documentation site's first end-to-end fetch is against it.
+1. **Resume `M4.2` at `T-426`** (the next task in strict order; nothing of it is
+   started): evidence transcript persistence (`evidence::Spawned::settle_both`, so
+   `shell` and `script -` keep their stdout in `app/*.stdout`), a two-database
+   concurrent-writer e2e on one running `icelatte serve`, and the
+   `verify-docker.sh` transcript. Then `T-427 → T-428 → T-429` (after the `SQ-88`
+   DEC) `→ T-430`. Every task: contract review first, mutants, full workspace,
+   docs gate, `examples/run.sh`, ledgers, CHANGELOG.
+2. **Owner:** submit the IANA User Port application (`icelatte` / `24042/tcp`) —
+   the filled copy is gitignored in `.local-research/iana/application-2026-12-14.md`;
+   one identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
+   `iana@icelatte.io`); the form has no phone field; 1–2 month Expert Review.
+3. **Supervisor review** of `T-420`..`T-425` (all pushed; `main` is `1dafb89`).
+   Owner decides on task tags and on the open `T-420` items (`SQ-87`,
+   `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
+4. The first `v…` tag cut after `T-420` is the first release with a documentation
+   bundle: the documentation site's (under development, `icelatte.io`) first
+   end-to-end fetch is against it.
+
+## Session Notes (2026-12-13 → 2026-12-14)
+
+- **Working agreement with the owner:** commit each finished task with its task id,
+   push to `origin/main` (admin bypass of the PR ruleset is intended for this flow),
+   report in short plain lines (the terminal drops long bold lines), then continue
+   in sequence unless told to stop. Decisions were taken point by point on the
+   auditor's nine items and are recorded as `DEC-57`..`DEC-61` and `BL-08`..`BL-12`.
+- **Product direction from the owner, binding on `T-427`..`T-430`:** the shell and
+  the CLI must behave as a colleague, not as an adversary — every refusal says what
+  is wrong and the way out (the `NotInvokable` hint of `T-423` is the model). The
+  shell is for real users, not for tests: TTY output may change freely; piped,
+  `NO_COLOR` and `--format json` output stays byte-stable. No shell-local aliases.
+- **Mutation runs** (`tools/mutation/mutate2.py`, isolated copy under
+  `/tmp/opencode/mutcopy`, target `/tmp/opencode/mut-target`): `mutsync.sh`, then the
+  baseline of the mutant's own test in the copy, then the detached run and
+  `wait_on.sh`. A surviving mutant has so far always meant a weak test, never an
+  equivalent mutant — strengthen the test, do not retire the mutant.
+- **Long runs** go detached (`setsid nohup … &`) with the log under `/tmp/opencode/`
+  and are polled in slices (AGENTS rule 15).
+- **Auditor material** (read-only, never tracked): `~/dev/isolated/icelatte-reports/
+  004-2026-12-12-second-audit-kit/` (`AUDIT-REPORT.md`, `PROPOSAL-install-and-shell-
+  2026-12-13.md`, `RECOVERY-EVIDENCE-2026-12-13.md`) and `~/dev/isolated/SESSION-NOTE-
+  2026-12-13.md`. The triage matrix is `/tmp/opencode/auditor-2026-12-13-matrix.txt`.
+  Expect kit `005` for the final audit: `S1`–`S4` fixes with regression tests,
+  the `S6`/`S15` cure, shell readline with pty transcript evidence, install modes
+  and the port, the service unit.
+- **Open for `T-429`:** `SQ-88` (declarative schema reconciliation rules) needs its
+  concise DEC before any code.
 
 ## Environment & Tooling Notes
 
@@ -88,3 +126,8 @@
 - **Reporting style:** Use structured Markdown with headings, tables, and highlights.
 - **Observed, not started by this session:** a `icelatte serve` from another checkout
   (`~/dev/sandbox/icelatte`) was running throughout; it holds that checkout's databases.
+- **Mutation specs by task:** `tools/mutation/mutants_t421.py` .. `mutants_t425.py`
+  (14, 9, 5, 10, 10 mutants — all killed).
+- **Counts at handoff:** 961 workspace tests green; `main` == `origin/main` at
+  `1dafb89`; working tree clean; CI green on every push since the Actions allow-list
+  was fixed.
