@@ -338,6 +338,35 @@ pub struct EngineState {
     /// one began at, and the steps taken in all. Live work only — a scratch
     /// cloned for a txn or a reader carries a copy nobody reads.
     work: Workload,
+    /// Derived motions no journal record names (SPEC-02 §12.59, DEC-58): the
+    /// guard firings and the mirror copies every applied unit's quiesce
+    /// produced, by the unit's last LSN — the rows `HISTORY` shows beside
+    /// the journaled ones. Rebuildable from the journal alone: replay runs
+    /// the same quiesce and fills the same ledger (P7).
+    derived: Vec<(u64, DerivedMotion)>,
+    /// The first LSN the ledger covers. A state that applied every unit
+    /// from LSN 1 covers all of them (1); one opened from a checkpoint
+    /// applied only the units after it, and covers `created_lsn + 1` — what
+    /// lies before is in the snapshot's effects, not in this ledger.
+    derived_from: u64,
+    /// The derived motions of the unit applied last — what an
+    /// `ADVANCE_TIME`'s reply reports beside its deadline firings (DEC-58).
+    last_unit_derived: Vec<DerivedMotion>,
+}
+
+/// One derived motion of a node (SPEC-02 §12.59, DEC-58): what the engine
+/// did with no record of its own — a guard's firing of `tau`, or a
+/// mirror's copy of the source's state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DerivedMotion {
+    pub node: NodeId,
+    /// `guard_fired` or `mirrored`.
+    pub kind: &'static str,
+    pub transition: Option<Key>,
+    pub from: Option<Key>,
+    pub to: Key,
+    /// The author the engine fired as (`guard`); a mirror copies by no one.
+    pub author: Option<String>,
 }
 
 /// The propagation's work on the units a state applied.
@@ -396,7 +425,44 @@ impl EngineState {
             work: Workload::default(),
             indices: IndexStore::default(),
             touched: BTreeSet::new(),
+            derived: Vec::new(),
+            derived_from: 1,
+            last_unit_derived: Vec::new(),
         })
+    }
+
+    /// The state was opened from a checkpoint at `created_lsn`: only the
+    /// units after it were applied, so the ledger covers `created_lsn + 1`
+    /// on (SPEC-02 §12.59, DEC-58).
+    pub fn opened_after_checkpoint(&mut self, created_lsn: u64) {
+        self.derived_from = created_lsn.saturating_add(1);
+    }
+
+    /// The first LSN the derived ledger covers.
+    pub fn derived_from(&self) -> u64 {
+        self.derived_from
+    }
+
+    /// Adopt derived motions collected by a replay of the journal before
+    /// this state's coverage (a prefix read): they come first, ascending,
+    /// and the ledger now covers from `from`.
+    pub fn adopt_derived_prefix(&mut self, from: u64, mut prefix: Vec<(u64, DerivedMotion)>) {
+        prefix.extend(std::mem::take(&mut self.derived));
+        self.derived = prefix;
+        self.derived_from = from;
+    }
+
+    /// The derived motions of the unit applied last, by the engine's firing
+    /// order — the guard firings and mirror copies an `ADVANCE_TIME` unit's
+    /// quiesce produced (DEC-58).
+    pub fn take_last_unit_derived(&mut self) -> Vec<DerivedMotion> {
+        std::mem::take(&mut self.last_unit_derived)
+    }
+
+    /// The derived motions applied so far, by the LSN of the unit that
+    /// produced them — ascending (SPEC-02 §12.59, DEC-58).
+    pub fn derived_motions(&self) -> &[(u64, DerivedMotion)] {
+        &self.derived
     }
 
     pub fn catalog(&self) -> &Catalog {
@@ -2066,12 +2132,17 @@ impl EngineState {
 
     /// Run the propagation worklist to quiescence (derived state) and collect
     /// the derivations as events. Deterministic: replay quiesces identically.
-    pub fn quiesce(&mut self) -> Result<usize, TxError> {
+    /// Every derivation is kept in the derived ledger under `unit_lsn` — the
+    /// unit's last LSN, which is the epoch the motion belongs to (SPEC-02
+    /// §12.59, DEC-58). A scratch (planning, an open txn) records nothing: its
+    /// work is applied again when the unit commits.
+    pub fn quiesce_at(&mut self, unit_lsn: Option<u64>) -> Result<usize, TxError> {
         let depth = self.prop.worklist_depth();
         let steps = self
             .prop
             .quiesce()
             .map_err(|e| invariant(format!("propagation failed: {e}")))?;
+        self.last_unit_derived.clear();
         self.work.depth_max = self.work.depth_max.max(depth);
         self.work.depth_last = depth;
         self.work.steps += steps as u64;
@@ -2087,6 +2158,18 @@ impl EngineState {
                 cancelled,
             } = d
             {
+                let motion = DerivedMotion {
+                    node: target,
+                    kind: "guard_fired",
+                    transition: Some(transition.clone()),
+                    from: Some(from.clone()),
+                    to: to.clone(),
+                    author: Some(subject.clone()),
+                };
+                self.last_unit_derived.push(motion.clone());
+                if let Some(lsn) = unit_lsn {
+                    self.derived.push((lsn, motion));
+                }
                 self.touch(target);
                 let (node_type, _) = self.node_refs(target)?;
                 self.pending.push(Event {
@@ -2180,6 +2263,18 @@ impl EngineState {
                 ..
             } = d
             {
+                let motion = DerivedMotion {
+                    node: target,
+                    kind: "mirrored",
+                    transition: None,
+                    from: from.clone(),
+                    to: state.clone(),
+                    author: None,
+                };
+                self.last_unit_derived.push(motion.clone());
+                if let Some(lsn) = unit_lsn {
+                    self.derived.push((lsn, motion));
+                }
                 self.touch(target);
                 let (node_type, _) = self.node_refs(target)?;
                 self.pending.push(Event::state(
@@ -2195,6 +2290,11 @@ impl EngineState {
             }
         }
         Ok(steps)
+    }
+
+    /// [`Self::quiesce_at`] for a scratch: no LSN, nothing recorded.
+    pub fn quiesce(&mut self) -> Result<usize, TxError> {
+        self.quiesce_at(None)
     }
 
     /// The single mutation primitive. Live execution and journal replay both

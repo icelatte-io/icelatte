@@ -721,6 +721,20 @@ checkpoint makes a stream seek again.
   reads the policy table, the secrets file and the identity map together and
   all-or-nothing: one that does not load is the caller's error and nothing
   applies. The keys' own values stay `restart`; an open session is untouched.
+- **[S] Derived motions are in `HISTORY`, and `ADVANCE_TIME` reports the
+  guards it fired** (§12.59, DEC-58; T-425): the engine state keeps a ledger
+  of every derived motion its quiesces produced — a guard's firing, a
+  mirror's copy — under the LSN of its unit's COMMIT; no record is written
+  (P7) and replay fills the same ledger. A state opened from a checkpoint
+  covers `created_lsn + 1` on; a history that reaches before it replays the
+  journal's prefix once, read-only. `HISTORY` answers journaled events and
+  derived rows ascending by LSN (`guard_fired` | `mirrored`, author
+  `guard` | absent); the scan skips non-history kinds before their payload
+  is allocated, stops at the range's end, and answers are cached behind
+  `HistoryIndex` (strictly consistent, bounded to 64, dropped on every
+  commit). `ADVANCE_TIME`'s `fired` holds its deadline firings and then the
+  guard firings its own quiesce produced. The ledger's growth is the input
+  of the scale research `T-500.1` (SQ-89), not its answer.
 - **[S] A missing secrets file is refused and `AUTH_FAILED` carries a uniform
   hint** (§12.62, DEC-61; T-422): preserving DEC-49 D4's config-relative path
   rule, an absent `auth.verifier_path` is refused by name in `icelatte serve`,

@@ -72,6 +72,7 @@ blockers 0
 action 2 start
 action 2 complete
 read-node 0
+history 0
 ```
 
 ```sh
@@ -117,7 +118,13 @@ attr   value
 title  "Release 1.0"
 ```
 
-No command told the project to close. Its state is a consequence of what was recorded for its tasks, and a replay of the journal closes it again at the same point.
+No command told the project to close. Its state is a consequence of what was recorded for its tasks, and a replay of the journal closes it again at the same point. `history 0` records the derived guard firing alongside the project's journaled events:
+
+```text
+$ icelatte-cli history 0
+…
+…   guard_fired  guard fired `settle` active → closed  guard
+```
 
 A person who tries to close it by hand is refused — `settle` is not theirs to fire:
 

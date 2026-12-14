@@ -34,6 +34,7 @@
 
 use crate::command::{Command, Reply};
 use crate::error::{KernelError, TxError, codes, invariant};
+use crate::history::{BoundedHistoryIndex, HistoryIndex, HistoryStats};
 use crate::index::IndexStats;
 use crate::metrics::{Metrics, MetricsSnapshot, OpKind, Outcome, ReadKind};
 use crate::read::{
@@ -44,7 +45,7 @@ use crate::read::{
     select_nodes_from, value_bytes,
 };
 use crate::records::{Record, RecordData};
-use crate::state::{EngineState, Event, Subject, Verdict};
+use crate::state::{DerivedMotion, EngineState, Event, Subject, Verdict};
 use icelatte_core::arrays::GraphArrays;
 use icelatte_core::ids::{AttrId, EdgeId, GraphId, NodeId};
 use icelatte_core::value::Value;
@@ -58,7 +59,7 @@ use icelatte_storage::backup::{self, ExportReport};
 use icelatte_storage::codecs::{
     CodecChain, ColumnKind, FramePolicy, codec_by_name, default_chain, default_has_frame,
 };
-use icelatte_storage::journal::{self, JournalTxn, JournalWriter, RecordKind, TxnLsns};
+use icelatte_storage::journal::{self, JournalTxn, JournalWriter, LsnRange, RecordKind, TxnLsns};
 use icelatte_storage::machine::{self, MachineFacts};
 use icelatte_storage::manifest::{self, Manifest};
 use icelatte_storage::part::{Part, PartBuilder, PartCell, PartImage, PartValueType};
@@ -382,6 +383,12 @@ pub struct Kernel {
     /// Every `ADVANCE_TIME` as `(lsn, to_us)` since the database was made —
     /// the sidecar's table (SPEC-03 §9.12b).
     advance_times: Vec<(u64, u64)>,
+    /// Node histories answered since the last committed unit, behind the
+    /// `HistoryIndex` seam (SPEC-02 §12.59, DEC-58): bounded, dropped whole
+    /// when a unit commits.
+    history: BoundedHistoryIndex,
+    /// Pre-checkpoint derived-motion prefix is replayed at most once per open.
+    history_prefix_replayed: bool,
     /// The counters (SPEC-02 §11), shared with the admin plane that reads
     /// them while the kernel runs.
     metrics: Arc<Metrics>,
@@ -471,12 +478,19 @@ fn storage(reason: impl std::fmt::Display) -> TxError {
 /// diff. `lsns[i]` is the LSN stamped on `records[i]` (a placeholder for
 /// scratch applies — the scratch is never published). Returns how many
 /// timer-wheel entries elapsed during any `ADVANCE_TIME` record in the unit.
-fn apply_unit(state: &mut EngineState, records: &[Record], lsns: &[u64]) -> Result<usize, TxError> {
+fn apply_unit(
+    state: &mut EngineState,
+    records: &[Record],
+    lsns: &[u64],
+    unit_lsn: Option<u64>,
+) -> Result<usize, TxError> {
     let mut due_timers = 0usize;
     for (rec, lsn) in records.iter().zip(lsns) {
         due_timers += state.apply(rec, *lsn)?;
     }
-    state.quiesce()?;
+    // The derived ledger is filled under the unit's last LSN (DEC-58); a
+    // scratch passes `None` and records nothing.
+    state.quiesce_at(unit_lsn)?;
     state.end_unit()?;
     Ok(due_timers)
 }
@@ -554,6 +568,9 @@ fn load(dir: &Path, upto_lsn: Option<u64>) -> Result<Loaded, TxError> {
     // Every cell is loaded: the IndexDef views are rebuilt from it, never
     // trusted from anywhere (SPEC-01 §12 — rebuild source = journal).
     state.rebuild_indices()?;
+    // The ledger of derived motions covers only the units the replay below
+    // applies — those after the checkpoint (SPEC-02 §12.59, DEC-58).
+    state.opened_after_checkpoint(manifest.created_lsn);
     // The machine-local facts (SPEC-03 §9.12b): from the snapshot's sidecar
     // when it has one — the journal is then read only from the checkpoint's
     // rotation on — else from a scan of the whole journal from LSN 1.
@@ -802,6 +819,47 @@ fn rebuild_from_journal(dir: &Path) -> Result<EngineState, TxError> {
     Ok(state)
 }
 
+/// The derived motions of the journal's first units, through `upto_lsn` —
+/// a read-only replay from LSN 1 into a fresh state, run when a history
+/// asks for LSNs a checkpoint put behind the live ledger (SPEC-02 §12.59,
+/// DEC-58). The state it builds is thrown away; only the ledger is kept.
+/// Uses `journal::scan` bounded to `upto_lsn` so later segments are never read.
+fn rebuild_derived_prefix(dir: &Path, upto_lsn: u64) -> Result<Vec<(u64, DerivedMotion)>, TxError> {
+    let mut state = EngineState::fresh(SchemaState::new(Catalog::fresh()))?;
+    let mut recovery = Recovery {
+        created_lsn: 0,
+        guards: BTreeMap::new(),
+        txns_replayed: 0,
+        epoch: 0,
+        times: Vec::new(),
+    };
+    let mut failure: Option<TxError> = None;
+    journal::scan(
+        &journal_dir(dir),
+        &|_| false,
+        LsnRange {
+            from: None,
+            to: Some(upto_lsn),
+        },
+        |txn| {
+            if failure.is_none()
+                && let Err(e) = recovery.on_txn(txn, &mut state, Some(upto_lsn))
+            {
+                failure = Some(e);
+            }
+        },
+    )?;
+    if let Some(e) = failure {
+        return Err(e);
+    }
+    Ok(state
+        .derived_motions()
+        .iter()
+        .filter(|(lsn, _)| *lsn <= upto_lsn)
+        .cloned()
+        .collect())
+}
+
 impl Kernel {
     // -- lifecycle -------------------------------------------------------------
 
@@ -855,6 +913,8 @@ impl Kernel {
             auto_checkpoints: 0,
             checkpoint_failures: 0,
             advance_times: Vec::new(),
+            history: BoundedHistoryIndex::default(),
+            history_prefix_replayed: false,
             metrics: Arc::new(Metrics::default()),
             propagation_steps_counted: 0,
         };
@@ -960,6 +1020,8 @@ impl Kernel {
             auto_checkpoints: 0,
             checkpoint_failures: 0,
             advance_times: loaded.times,
+            history: BoundedHistoryIndex::default(),
+            history_prefix_replayed: false,
             metrics: Arc::new(Metrics::default()),
             propagation_steps_counted: 0,
         };
@@ -1590,9 +1652,27 @@ impl Kernel {
             let mut records = planned.records;
             records.extend(allow);
             self.check_record_sizes(&records)?;
+            let mut reply = planned.reply;
             self.commit_unit(records)
                 .map_err(|e| KernelError::new(codes::INTERNAL, "", e.to_string()))?;
-            return Ok(planned.reply);
+            // DEC-58 (SPEC-02 §12.59): the unit's own quiesce may have fired
+            // guards — a lag the advance elapsed unblocked one. They belong
+            // to the advance as much as its deadline firings do, and the
+            // reply said nothing of them (the audit's S7).
+            if let Reply::Advanced { fired, .. } = &mut reply {
+                fired.extend(
+                    self.state
+                        .take_last_unit_derived()
+                        .into_iter()
+                        .filter(|motion| motion.kind == "guard_fired")
+                        .filter_map(|motion| {
+                            motion.transition.clone().map(|tau| (motion.node, tau))
+                        }),
+                );
+            } else {
+                self.state.take_last_unit_derived();
+            }
+            return Ok(reply);
         }
         // The scratch is this session's private view until commit.
         let planned = {
@@ -1629,7 +1709,7 @@ impl Kernel {
                 ));
             };
             let zeros = vec![0u64; planned.records.len()];
-            let applied = apply_unit(&mut open.scratch, &planned.records, &zeros).map(|_| ());
+            let applied = apply_unit(&mut open.scratch, &planned.records, &zeros, None).map(|_| ());
             open.records.extend(planned.records);
             // The allow record closes the unit: the facts keep the LSNs they
             // would have had under a trusted subject.
@@ -1836,7 +1916,7 @@ impl Kernel {
             (self.options.clock)(),
         );
         let rebuilds = self.state.indices().rebuilds();
-        let applied = apply_unit(&mut self.state, &records, &lsns.records);
+        let applied = apply_unit(&mut self.state, &records, &lsns.records, Some(lsns.last));
         // The unit's own propagation: the state's steps are cumulative, the
         // metrics take what this unit added.
         let workload = self.state.workload();
@@ -1864,6 +1944,7 @@ impl Kernel {
         if let Err(e) = self.publish(lsns.last) {
             return Err(self.poison(e));
         }
+        self.history.invalidate();
         if unit_changes_state(&records, due_timers) {
             self.state.write_seq += 1;
         } else if let Some(to_us) = advanced_to
@@ -2932,46 +3013,105 @@ impl Kernel {
         Ok(())
     }
 
-    /// The node's journal-derived history: every decoded record that names
-    /// it, ascending by LSN, optionally inside an LSN range.
+    /// Observable counters of the history index seam (DEC-58; M5 `T-500.1`).
+    pub fn history_stats(&self) -> HistoryStats {
+        self.history.stats()
+    }
+
+    /// The node's history (SPEC-02 §8, §12.59 — DEC-58): every journaled
+    /// record that names it and every derived motion the engine made to it,
+    /// ascending by LSN, optionally inside an LSN range.
+    ///
+    /// Three parts, one answer. (1) The journal is scanned for the kinds a
+    /// history can show ([`crate::history::is_history_kind`]) — a record of
+    /// any other kind is passed over before its payload is allocated, and so
+    /// is every LSN outside the range; the scan stops at the range's end.
+    /// (2) The derived ledger the state filled as it applied its units — the
+    /// guard firings and the mirror copies no record names — is read beside
+    /// it. (3) A state opened from a checkpoint replayed only the units
+    /// after it: a history that reaches before that point replays the
+    /// journal's prefix once, read-only, to collect the derived motions the
+    /// checkpoint put behind the ledger — the journal is the authority (P7),
+    /// so the same database answers the same live and reopened. The answer
+    /// is cached behind the `HistoryIndex` seam, bounded, and dropped whole
+    /// whenever a unit commits.
     fn history(
-        &self,
+        &mut self,
         node: NodeId,
         range: Option<(u64, u64)>,
     ) -> Result<Vec<HistoryEvent>, TxError> {
+        let wanted = LsnRange {
+            from: range.map(|(from, _)| from),
+            to: range.map(|(_, to)| to),
+        };
+        if let Some(events) = self.history.lookup(node, wanted) {
+            return Ok(events);
+        }
+        let reaches_before = self.state.derived_from() > 1
+            && wanted
+                .from
+                .is_none_or(|from| from < self.state.derived_from());
+        if reaches_before && !self.history_prefix_replayed {
+            self.history_prefix_replayed = true;
+            self.history.record_prefix_replay();
+            let upto = self.state.derived_from().saturating_sub(1);
+            match rebuild_derived_prefix(&self.dir, upto) {
+                Ok(prefix) => self.state.adopt_derived_prefix(1, prefix),
+                Err(TxError::Storage { .. }) => {}
+                Err(e) => return Err(e),
+            }
+        }
         let mut decoded: Vec<(u64, Record)> = Vec::new();
         let mut failure: Option<TxError> = None;
-        journal::recover(&journal_dir(&self.dir), |txn| {
-            if failure.is_some() {
-                return;
-            }
-            for rec in &txn.records {
-                if rec.kind == RecordKind::Commit {
-                    continue;
+        let info = journal::scan(
+            &journal_dir(&self.dir),
+            &|kind| !crate::history::is_history_kind(kind),
+            wanted,
+            |txn| {
+                if failure.is_some() {
+                    return;
                 }
-                match Record::decode(rec.kind, &rec.payload) {
-                    Ok(record) => decoded.push((rec.lsn, record)),
-                    Err(e) => {
-                        failure = Some(invariant(format!(
-                            "journal record lsn {} ({:?}) does not decode: {e}",
-                            rec.lsn, rec.kind
-                        )))
+                for rec in &txn.records {
+                    if rec.kind == RecordKind::Commit {
+                        continue;
+                    }
+                    match Record::decode(rec.kind, &rec.payload) {
+                        Ok(record) => decoded.push((rec.lsn, record)),
+                        Err(e) => {
+                            failure = Some(invariant(format!(
+                                "journal record lsn {} ({:?}) does not decode: {e}",
+                                rec.lsn, rec.kind
+                            )))
+                        }
                     }
                 }
-            }
-        })?;
+            },
+        )?;
+        self.history.record_skipped(info.records_skipped);
         if let Some(e) = failure {
             return Err(e);
         }
-        if let Some((from, to)) = range {
-            decoded.retain(|(lsn, _)| *lsn >= from && *lsn <= to);
-        }
-        Ok(history_events(node, &decoded, &|edge| {
+        let mut events = history_events(node, &decoded, &|edge| {
             u32::try_from(edge)
                 .ok()
                 .and_then(|id| self.state.arrays().edge_slot(EdgeId(id)))
                 .map(|r| (r.src.0, r.dst.0))
-        }))
+        });
+        events.extend(
+            self.state
+                .derived_motions()
+                .iter()
+                .filter(|(lsn, motion)| motion.node == node && wanted.holds(*lsn))
+                .map(|(lsn, motion)| HistoryEvent {
+                    lsn: *lsn,
+                    kind: motion.kind,
+                    detail: crate::history::derived_detail(motion),
+                    author: motion.author.clone(),
+                }),
+        );
+        events.sort_by_key(|event| event.lsn);
+        self.history.store(node, wanted, events.clone());
+        Ok(events)
     }
 
     /// Runs decoded by the cached parts since open / last checkpoint — the
@@ -3114,7 +3254,7 @@ impl Recovery {
             due_timers += state.apply(rec, *lsn)?;
         }
         self.epoch = txn.last_lsn;
-        state.quiesce()?;
+        state.quiesce_at(Some(txn.last_lsn))?;
         state.end_unit()?;
         // Recovery recomputes what live execution already published.
         let _ = state.take_events();

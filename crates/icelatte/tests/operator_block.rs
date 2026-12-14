@@ -966,3 +966,75 @@ fn a_listener_without_a_registry_refuses_the_database_lifecycle_by_name() {
     );
     kernel.close().expect("close");
 }
+
+/// T-425 (DEC-58; audit S4 + S7): over the wire, `ADVANCE_TIME` reports a
+/// lagged guard firing in `fired`, and `HISTORY` returns the derived
+/// `guard_fired` row with author `guard`.
+#[test]
+fn t425_wire_advance_time_reports_guard_firing_and_history_shows_it() {
+    use icelatte_client::request::Guard;
+    use icelatte_engine::dispatch::kinds;
+
+    let fx = database("t425-wire-guard-advance");
+    let handle = start(&fx, Tune::default(), uds_peer_engine(), false);
+    let mut session = peer(&fx);
+    schema(
+        &mut session,
+        vec![SchemaOp::AddTransition(
+            Transition::new(
+                key("auto_finish"),
+                key("task_flow"),
+                key("running"),
+                key("done"),
+                vec![],
+                vec![],
+                None,
+                TransitionTiming::default(),
+                vec![],
+            )
+            .expect("auto_finish"),
+        )],
+    );
+    let project = create(&mut session, "project", None, "p");
+    let src = create(&mut session, "task", Some(project), "s");
+    let dst = create(&mut session, "task", Some(project), "d");
+    action(&mut session, src, "start");
+    action(&mut session, dst, "start");
+    Request::Link {
+        src,
+        dst,
+        kind: kinds::GUARD,
+        aux: 0,
+        guard: Some(Guard {
+            sigma: "failed".into(),
+            tau: "auto_finish".into(),
+            lag_ms: Some(50),
+            predicate: None,
+        }),
+    }
+    .send_with(&mut session)
+    .expect("guard link");
+    action(&mut session, src, "fail");
+
+    let adv = session.advance_time(100_000).expect("ADVANCE_TIME");
+    assert_eq!(
+        adv.fired,
+        vec![(dst, "auto_finish".to_string())],
+        "wire ADVANCE_TIME reports guard firing"
+    );
+    assert_eq!(state_over_wire(&mut session, dst).as_deref(), Some("done"));
+
+    let history = session.history(dst, None).expect("wire HISTORY");
+    let guard_row = history
+        .iter()
+        .find(|row| row.kind == "guard_fired")
+        .unwrap_or_else(|| panic!("expected guard_fired row over wire: {history:?}"));
+    assert_eq!(guard_row.author.as_deref(), Some("guard"));
+    assert!(
+        guard_row.detail.contains("auto_finish") && guard_row.detail.contains("running → done"),
+        "{guard_row:?}"
+    );
+
+    let kernel = finished(handle, session);
+    kernel.close().expect("close");
+}

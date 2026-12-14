@@ -84,7 +84,7 @@
 | SQ-82 | Does the Host's clock count as another writer to an open explicit txn | Decided | 2026-12-11 | SPEC-02 §12.58, DEC-56, T-529 |
 | SQ-83 | A refusal inside an explicit transaction and the conflict clock | Decided | 2026-12-11 | SPEC-02 §12.57, DEC-55, T-528, SQ-84 |
 | SQ-85 | Demand-driven journal clock (`ADVANCE_TIME` on demand; 0 idle churn) | Decided | 2026-12-13 | SPEC-03 §9.16, DEC-57, T-424 |
-| SQ-86 | Derived guard/mirror transitions in `HISTORY` + `HistoryIndex` seam + `advance-time` guard reporting | Decided | 2026-12-13 | SPEC-02 §12.59, DEC-58, T-425, SQ-89 |
+| SQ-86 | Derived guard/mirror transitions in `HISTORY` + `HistoryIndex` seam + `advance-time` guard reporting | Closed | 2026-12-14 | SPEC-02 §12.59, DEC-58, T-425, SQ-89 |
 
 ## Engineering defects (`ED-*`)
 
@@ -184,3 +184,4 @@
 | ED-100 | Data-plane `AUTH_FAILED` refusals emitted an empty hint (`AUTH_FAILED: `) | Fixed | 2026-12-14 | T-422, SPEC-02 §12.62, DEC-61, WPT-4.5 |
 | ED-101 | Documentation conflated `--lag` with `--deadline --on-deadline` and engine-only actor refusal hint was empty | Fixed | 2026-12-14 | T-423, SPEC-01 §9 (SGT-9.3, SGT-9.4) |
 | ED-102 | Idle journal-clock churn (~275 records/s, ~32 MB/h in `dev`) inflated backups, cold-start replay, and `history` scans | Fixed | 2026-12-14 | T-424, SPEC-03 §9.16, DEC-57 |
+| ED-103 | Guard-fired and mirror-copied transitions left no `HISTORY` row, `advance-time` omitted guard firings from `fired`, and `HISTORY` decoded every journal record from LSN 1 | Fixed | 2026-12-14 | T-425, SPEC-02 §12.59, DEC-58 |

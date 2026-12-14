@@ -1816,3 +1816,317 @@ fn a_snapshot_counts_each_vectors_cells_as_of_its_epoch_and_scope() {
     assert_eq!(snapshot(&mut reopened).vectors, live);
     reopened.close().expect("close");
 }
+
+/// T-425 (audit S4, S7, S15 Stage 0; DEC-58, SPEC-02 §12.59):
+/// - `HISTORY` surfaces guard-fired (`guard_fired`, author `guard`) and
+///   mirror-copied (`mirrored`) state motions without adding extra journal records;
+/// - `advance_time` reports guard firings beside deadline firings;
+/// - pre-decode filtering skips non-history records (`ADVANCE_TIME`, `SchemaTxn`,
+///   `Grant`, `Authz`) and `BoundedHistoryIndex` caches repeat queries and
+///   invalidates strictly on commit;
+/// - checkpoint + reopen produces byte-identical `HISTORY` (via lazy prefix replay).
+#[test]
+fn t425_history_shows_guard_mirror_and_advance_time_guard_firings_live_and_reopened() {
+    use icelatte_engine::algebra::GuardParams;
+    use icelatte_schema::entities::{Transition, TransitionTiming};
+    use icelatte_schema::txn::SchemaOp;
+
+    let (dir, mut kernel, _project, tasks) = populated("t425-history", 3);
+    let [source, guard_target, lag_target] = [tasks[0], tasks[1], tasks[2]];
+
+    // Add engine-only `lag_done` transition (running -> done, no actors).
+    kernel
+        .execute(
+            0,
+            &subject(),
+            &Command::SchemaTxn {
+                ops: vec![SchemaOp::AddTransition(
+                    Transition::new(
+                        key("lag_done"),
+                        key("task_flow"),
+                        key("running"),
+                        key("done"),
+                        vec![],
+                        vec![],
+                        None,
+                        TransitionTiming::default(),
+                        vec![],
+                    )
+                    .expect("lag_done"),
+                )],
+            },
+        )
+        .expect("schema");
+
+    // Mirror target: a project node that mirrors `source`'s state.
+    let echo = match kernel
+        .execute(
+            0,
+            &subject(),
+            &Command::CreateNode {
+                graph: key("pm"),
+                node_type: key("project"),
+                parent: None,
+                attrs: vec![(key("title"), Value::str("echo").unwrap())],
+            },
+        )
+        .expect("echo")
+    {
+        Reply::Created(id) => id,
+        other => panic!("{other:?}"),
+    };
+
+    // Move tasks to `running`.
+    for n in [source, guard_target, lag_target] {
+        kernel
+            .execute(
+                0,
+                &subject(),
+                &Command::Action {
+                    node: n,
+                    transition: key("start"),
+                    actor: ActorClass::Human,
+                    payload: None,
+                },
+            )
+            .expect("start");
+    }
+
+    // Immediate guard: source `failed` -> fires `auto_done` on `guard_target`.
+    kernel
+        .execute(
+            0,
+            &subject(),
+            &Command::Link {
+                src: source,
+                dst: guard_target,
+                kind: kinds::GUARD,
+                aux: 0,
+                guard: Some(GuardParams::new(key("failed"), key("auto_done"))),
+            },
+        )
+        .expect("guard link");
+    // Mirror: source state copies onto `echo`.
+    kernel
+        .execute(
+            0,
+            &subject(),
+            &Command::Link {
+                src: source,
+                dst: echo,
+                kind: kinds::MIRROR,
+                aux: 0,
+                guard: None,
+            },
+        )
+        .expect("mirror link");
+    // Lagged guard: source `failed` + 50 ms lag -> fires `lag_done` on `lag_target`.
+    kernel
+        .execute(
+            0,
+            &subject(),
+            &Command::Link {
+                src: source,
+                dst: lag_target,
+                kind: kinds::GUARD,
+                aux: 0,
+                guard: Some(GuardParams {
+                    sigma: key("failed"),
+                    tau: key("lag_done"),
+                    lag_ms: Some(50),
+                    predicate: None,
+                }),
+            },
+        )
+        .expect("lagged guard link");
+
+    // Trigger source -> `failed`: fires `guard_target` immediately, mirrors `echo`,
+    // and arms the 50 ms guard lag on `lag_target`.
+    kernel
+        .execute(
+            0,
+            &subject(),
+            &Command::Action {
+                node: source,
+                transition: key("fail"),
+                actor: ActorClass::Human,
+                payload: None,
+            },
+        )
+        .expect("fail source");
+
+    // Advance time 20 ms (lag not elapsed -> 0 fired), then 100 ms (guard fires
+    // `lag_done` on `lag_target` and MUST be reported in `Reply::Advanced::fired`!).
+    match kernel
+        .advance_time(0, &subject(), 20_000)
+        .expect("advance 20ms")
+    {
+        Reply::Advanced { fired, .. } => assert!(fired.is_empty(), "not due yet: {fired:?}"),
+        other => panic!("{other:?}"),
+    }
+    match kernel
+        .advance_time(0, &subject(), 100_000)
+        .expect("advance 100ms")
+    {
+        Reply::Advanced { to_us, fired } => {
+            assert_eq!(to_us, 100_000);
+            assert_eq!(
+                fired,
+                vec![(lag_target, key("lag_done"))],
+                "S7: advance-time reports guard firing beside deadline firings"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+
+    let history_of = |k: &mut Kernel, n: NodeId, range: Option<(u64, u64)>| match read(
+        k,
+        &Read::History { node: n, range },
+    ) {
+        ReadReply::History(events) => events,
+        other => panic!("{other:?}"),
+    };
+
+    // 1. Live HISTORY assertions for immediate guard, mirror, and time-fired guard.
+    let guard_hist = history_of(&mut kernel, guard_target, None);
+    let guard_row = guard_hist
+        .iter()
+        .find(|e| e.kind == "guard_fired")
+        .unwrap_or_else(|| panic!("expected guard_fired row in {guard_hist:?}"));
+    assert_eq!(guard_row.author.as_deref(), Some("guard"));
+    assert!(
+        guard_row.detail.contains("auto_done") && guard_row.detail.contains("running → done"),
+        "{guard_row:?}"
+    );
+
+    let mirror_hist = history_of(&mut kernel, echo, None);
+    let mirror_row = mirror_hist
+        .iter()
+        .find(|e| e.kind == "mirrored" && e.detail.contains("→ failed"))
+        .unwrap_or_else(|| panic!("expected mirrored row in {mirror_hist:?}"));
+    assert_eq!(mirror_row.author, None);
+
+    let lag_hist = history_of(&mut kernel, lag_target, None);
+    let lag_row = lag_hist
+        .iter()
+        .find(|e| e.kind == "guard_fired")
+        .unwrap_or_else(|| panic!("expected lagged guard_fired row in {lag_hist:?}"));
+    assert_eq!(lag_row.author.as_deref(), Some("guard"));
+    assert!(
+        lag_row.detail.contains("lag_done") && lag_row.detail.contains("running → done"),
+        "{lag_row:?}"
+    );
+
+    // 2. Pre-decode skip + cache hit + invalidation on commit.
+    let stats_after_misses = kernel.history_stats();
+    assert!(
+        stats_after_misses.records_skipped > 0,
+        "pre-decode scan must skip ADVANCE_TIME / SchemaTxn records: {stats_after_misses:?}"
+    );
+    let cached_again = history_of(&mut kernel, guard_target, None);
+    assert_eq!(cached_again, guard_hist);
+    assert_eq!(
+        kernel.history_stats().cache_hits,
+        stats_after_misses.cache_hits + 1,
+        "repeat history query served from HistoryIndex cache"
+    );
+
+    // A subsequent write must invalidate the cache so strict consistency holds.
+    set(
+        &mut kernel,
+        guard_target,
+        "title",
+        Value::str("post-cache").unwrap(),
+    );
+    let guard_hist = history_of(&mut kernel, guard_target, None);
+    assert!(
+        guard_hist
+            .iter()
+            .any(|e| e.kind == "attr_set" && e.detail.contains("post-cache")),
+        "commit invalidated HistoryIndex cache: {guard_hist:?}"
+    );
+
+    // Range narrows cleanly onto the derived guard_fired row alone.
+    let single = history_of(
+        &mut kernel,
+        guard_target,
+        Some((guard_row.lsn, guard_row.lsn)),
+    );
+    assert_eq!(single, vec![guard_row.clone()]);
+
+    // 3. Checkpoint + close + reopen: HISTORY MUST stay byte-identical (live == replay).
+    kernel.checkpoint().expect("checkpoint");
+    kernel.close().expect("close");
+
+    let (mut reopened, _) = Kernel::open(&dir, options()).expect("reopen");
+    assert_eq!(
+        history_of(&mut reopened, guard_target, None),
+        guard_hist,
+        "guard history identical after checkpoint + reopen"
+    );
+    assert_eq!(
+        reopened.history_stats().prefix_replays,
+        1,
+        "pre-checkpoint derived prefix replayed lazily once"
+    );
+    assert_eq!(
+        history_of(&mut reopened, echo, None),
+        mirror_hist,
+        "mirror history identical after checkpoint + reopen"
+    );
+    assert_eq!(
+        history_of(&mut reopened, lag_target, None),
+        lag_hist,
+        "lagged guard history identical after checkpoint + reopen"
+    );
+    assert_eq!(
+        reopened.history_stats().prefix_replays,
+        1,
+        "subsequent history reads reuse adopted prefix without replaying again"
+    );
+    assert_eq!(
+        history_of(
+            &mut reopened,
+            guard_target,
+            Some((guard_row.lsn, guard_row.lsn))
+        ),
+        single,
+        "ranged derived query identical after checkpoint + reopen"
+    );
+    reopened.close().expect("close reopened");
+}
+
+#[test]
+fn t425_bounded_history_index_caps_capacity_and_invalidates() {
+    use icelatte_storage::journal::LsnRange;
+    use icelatte_tx::{BoundedHistoryIndex, HistoryEvent, HistoryIndex};
+
+    let mut idx = BoundedHistoryIndex::with_capacity(2);
+    let r = LsnRange::default();
+    let row = |lsn| {
+        vec![HistoryEvent {
+            lsn,
+            kind: "node_added",
+            detail: "created".into(),
+            author: None,
+        }]
+    };
+    assert_eq!(idx.lookup(NodeId(0), r), None);
+    idx.store(NodeId(0), r, row(1));
+    idx.store(NodeId(1), r, row(2));
+    assert_eq!(idx.len(), 2);
+    assert_eq!(idx.lookup(NodeId(0), r), Some(row(1)));
+    assert_eq!(idx.stats().cache_hits, 1);
+
+    // Inserting a 3rd entry evicts the oldest (NodeId(0)), capping memory at 2.
+    idx.store(NodeId(2), r, row(3));
+    assert_eq!(idx.len(), 2);
+    assert_eq!(idx.lookup(NodeId(0), r), None);
+    assert_eq!(idx.lookup(NodeId(1), r), Some(row(2)));
+    assert_eq!(idx.lookup(NodeId(2), r), Some(row(3)));
+
+    // Commit invalidation clears every cached entry.
+    idx.invalidate();
+    assert!(idx.is_empty());
+    assert_eq!(idx.lookup(NodeId(1), r), None);
+}

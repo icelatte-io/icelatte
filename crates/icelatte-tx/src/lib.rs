@@ -22,6 +22,7 @@ pub mod authz;
 pub mod command;
 pub mod error;
 pub mod handle;
+pub mod history;
 pub mod index;
 pub mod kernel;
 pub mod lock;
@@ -34,6 +35,7 @@ pub mod state;
 pub use command::{Command, Reply};
 pub use error::{KernelError, TxError, codes};
 pub use handle::{KernelHandle, WriterPool, conflict_domain, shutdown_shared};
+pub use history::{BoundedHistoryIndex, HistoryIndex, HistoryStats};
 pub use index::{IndexStats, IndexStore, IndexView};
 pub use kernel::TXN_ABORTED;
 pub use kernel::holder_of;
@@ -52,7 +54,9 @@ pub use read::{
     VectorPreview, VectorSpan, blockers_of, graph_view, node_view, select_nodes, select_nodes_from,
 };
 pub use records::{Record, RecordData, RecordError, Row};
-pub use state::{Cause, EngineState, Event, EventKind, Planned, References, StructKind, Subject};
+pub use state::{
+    Cause, DerivedMotion, EngineState, Event, EventKind, Planned, References, StructKind, Subject,
+};
 
 /// Sort a conflict domain ascending — the ordered-acquisition discipline
 /// that makes concurrent multi-key locking deadlock-free (ARCHITECTURE §8).

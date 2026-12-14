@@ -98,6 +98,7 @@ has '^pending_guard  settle      guard pending for `settle`: source 1 must reach
 has '^pending_guard  settle      guard pending for `settle`: source 2 must reach `done`$' "$WORK/workflow.out"
 has '^state   closed$' "$WORK/workflow.out"
 has '^title  "Release 1.0"$' "$WORK/workflow.out"
+has 'guard_fired +guard fired `settle` active → closed +guard$' "$WORK/workflow.out"
 
 echo "==> 4. The workflow tutorial: a deadline fires by itself"
 fresh deadline

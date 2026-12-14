@@ -52,15 +52,22 @@
   time-sensitive writes/`TXN_BEGIN`, or explicit operator `ADVANCE_TIME` (with immediate
   clock re-anchoring); `init` prints `starter schemas: … schema bundle list`. 10 of 10
   mutants killed.
+- **In review — `T-425`, derived motions in `HISTORY`, the `HistoryIndex` seam,
+  pre-decode scan filtering, `advance-time` guard reporting (2026-12-14, `DEC-58`,
+  ED-103):** a derived ledger under each unit's COMMIT LSN, a read-only prefix
+  replay after a checkpoint, `journal::scan` (skip before allocation, stop at the
+  range's end), a 64-answer strictly consistent cache, `fired` holding guard
+  firings. 10 of 10 mutants killed; `live == checkpoint + reopen` byte-identical.
+  The ledger's growth at 1M+ nodes is `T-500.1`'s (SQ-89) input.
 - **Aligned execution sequence (AGENTS rule 16):**
-  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-424 in review; T-425..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-425 in review; T-426..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
 1. Submit the IANA User Port application (`icelatte` / `24042/tcp`) following
    `engineering/IANA-PORT-REGISTRATION.md` (filled local copy in `.local-research/iana/`;
    1–2 month Expert Review lead time).
-2. Continue `M4.2` in strict ascending order: `T-425 → T-426 → T-427 → T-428 → T-429` (after `SQ-88` DEC) `→ T-430`.
+2. Continue `M4.2` in strict ascending order: `T-426 → T-427 → T-428 → T-429` (after `SQ-88` DEC) `→ T-430`.
 3. Review `T-420` (Supervisor); owner decides on a task tag and on the open `T-420` items
    (`SQ-87`, `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
 4. The first `v…` tag cut after `T-420` is the first release with a documentation bundle:

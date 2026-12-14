@@ -697,6 +697,15 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **Derived transitions in `history`, a faster `history` scan, and `advance-time`
+  reporting guard firings (ED-103; T-425, DEC-58).** `history <node>` now lists the
+  state motions the engine derives with no command of anyone's — a guard's firing
+  (`guard_fired`, author `guard`) and a mirror's copy (`mirrored`) — beside the
+  journaled events, ascending by LSN, identically before and after a checkpoint and
+  a restart. The scan passes over records a history cannot show before reading
+  their payload, stops at `--to`, and repeats are answered from a small cache that
+  a committed write drops. `advance-time` now reports the guards the advance fired
+  beside its deadline firings, so `fired` is never empty when a node moved.
 - **Demand-driven journal clock eliminating idle journal churn and `init` schema-bundle
   hint (ED-102; T-424, DEC-57).** `icelatte serve` now commits zero `ADVANCE_TIME` LSNs
   while idle (0 bytes/s idle instead of ~32 MB/h), journaling `ADVANCE_TIME` strictly when

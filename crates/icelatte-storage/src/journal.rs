@@ -96,6 +96,20 @@ pub struct JournalTxn {
     pub records: Vec<JournalRecord>,
 }
 
+/// Which LSNs a scan hands over: `from`..=`to`, either end open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LsnRange {
+    pub from: Option<u64>,
+    pub to: Option<u64>,
+}
+
+impl LsnRange {
+    /// Whether `lsn` lies in the range.
+    pub fn holds(&self, lsn: u64) -> bool {
+        self.from.is_none_or(|from| lsn >= from) && self.to.is_none_or(|to| lsn <= to)
+    }
+}
+
 #[derive(Debug)]
 pub enum JournalError {
     Io(io::Error),
@@ -245,6 +259,9 @@ pub struct RecoveryInfo {
     pub torn_tail_dropped: u64,
     /// Highest segment number (0 when the journal is empty).
     pub highest_segment: u32,
+    /// Non-framing records skipped before payload allocation during [`scan`]
+    /// (0 for a full [`recover`]).
+    pub records_skipped: u64,
 }
 
 /// Is there an intact frame at or after `from` — a frame whose CRC holds,
@@ -278,6 +295,8 @@ fn intact_frame_follows(data: &[u8], from: usize, next_lsn: u64) -> bool {
 struct TxnBuilder {
     first_lsn: u64,
     records: Vec<JournalRecord>,
+    /// Whether this transaction keeps any record for the scan.
+    keeps: bool,
 }
 
 /// Replay a journal directory in order, invoking `on_txn` per committed txn.
@@ -301,6 +320,41 @@ pub fn recover_from(
     dir: &Path,
     from_segment: Option<u32>,
     first_lsn: Option<u64>,
+    on_txn: impl FnMut(&JournalTxn),
+) -> Result<RecoveryInfo, JournalError> {
+    recover_scanning(
+        dir,
+        from_segment,
+        first_lsn,
+        &|_| false,
+        LsnRange::default(),
+        on_txn,
+    )
+}
+
+/// A scan of the journal for a reader that wants some records only (SPEC-02
+/// §12.59, DEC-58): every frame is verified exactly as recovery verifies it
+/// — CRC, kind, LSN continuity, the BEGIN/COMMIT structure, a torn tail of
+/// the active segment — and nothing is modified; but a record whose kind
+/// `skip` names is passed over before its payload is copied, and so is one
+/// outside `range`. A transaction is handed over as it commits, the records
+/// it keeps ascending by LSN, its COMMIT last; `last_lsn` is always the
+/// commit's, so a reader still sees where in the journal the unit lies.
+pub fn scan(
+    dir: &Path,
+    skip: &dyn Fn(RecordKind) -> bool,
+    range: LsnRange,
+    on_txn: impl FnMut(&JournalTxn),
+) -> Result<RecoveryInfo, JournalError> {
+    recover_scanning(dir, None, None, skip, range, on_txn)
+}
+
+fn recover_scanning(
+    dir: &Path,
+    from_segment: Option<u32>,
+    first_lsn: Option<u64>,
+    skip: &dyn Fn(RecordKind) -> bool,
+    range: LsnRange,
     mut on_txn: impl FnMut(&JournalTxn),
 ) -> Result<RecoveryInfo, JournalError> {
     let mut segs = list_segments(dir)?;
@@ -383,7 +437,7 @@ pub fn recover_from(
             let txn_id = u64::from_le_bytes([
                 body[9], body[10], body[11], body[12], body[13], body[14], body[15], body[16],
             ]);
-            let payload = body[17..].to_vec();
+            let payload = &body[17..];
             if lsn != next_lsn {
                 return Err(JournalError::LsnGap {
                     segment: seg,
@@ -400,6 +454,7 @@ pub fn recover_from(
                             TxnBuilder {
                                 first_lsn: lsn,
                                 records: Vec::new(),
+                                keeps: false,
                             },
                         )
                         .is_some()
@@ -443,12 +498,16 @@ pub fn recover_from(
                             ),
                         });
                     }
-                    b.records.push(JournalRecord {
-                        kind,
-                        lsn,
-                        txn_id,
-                        payload,
-                    });
+                    if b.keeps
+                        || (range.from.is_none() && range.to.is_none() && !skip(RecordKind::Commit))
+                    {
+                        b.records.push(JournalRecord {
+                            kind,
+                            lsn,
+                            txn_id,
+                            payload: payload.to_vec(),
+                        });
+                    }
                     let txn = JournalTxn {
                         txn_id,
                         first_lsn: b.first_lsn,
@@ -457,14 +516,31 @@ pub fn recover_from(
                     };
                     info.txns_applied += 1;
                     on_txn(&txn);
+                    // Past a bounded scan's upper LSN: no later record can
+                    // fall in range, so later segments are never read.
+                    if let Some(to) = range.to
+                        && lsn >= to
+                        && open.is_empty()
+                    {
+                        break 'segments;
+                    }
                 }
                 _ => match open.get_mut(&txn_id) {
-                    Some(b) => b.records.push(JournalRecord {
-                        kind,
-                        lsn,
-                        txn_id,
-                        payload,
-                    }),
+                    // A skipped kind or out-of-range LSN is passed over
+                    // before its payload is allocated or copied.
+                    Some(b) => {
+                        if !skip(kind) && range.holds(lsn) {
+                            b.keeps = true;
+                            b.records.push(JournalRecord {
+                                kind,
+                                lsn,
+                                txn_id,
+                                payload: payload.to_vec(),
+                            });
+                        } else {
+                            info.records_skipped += 1;
+                        }
+                    }
                     None => {
                         return Err(JournalError::Corrupt {
                             segment: seg,
