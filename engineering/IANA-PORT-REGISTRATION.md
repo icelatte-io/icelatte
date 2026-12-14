@@ -45,12 +45,31 @@ Open `https://www.iana.org/form/ports-services` and enter the following values.
 
 ### Assignee and Contact Person
 
+The two roles differ (RFC 6335 §8.1.1). The **Assignee** is the organization responsible
+for the assignment for its whole life — the registry publishes it as a handle, and an
+organization's outlives a person's role in the project. The **Contact** is the person the
+Internet community writes to with questions, and the one authorized to submit changes on
+the Assignee's behalf; where the two disagree, the Assignee decides. Both are published
+in the public registry.
+
 | Field | Value to enter |
 |---|---|
-| Assignee Name | `Emergenta` (or the legal entity / project owner responsible for the assignment) |
-| Assignee E-mail | Official maintainer or organization contact address (e.g., `iana@emergenta.dev` or `security@emergenta.dev` — must accept IANA review mail reliably) |
-| Contact Name | Project maintainer full name |
-| Contact E-mail | Maintainer email address authorized to respond to Expert Review and submit modifications |
+| Assignee Name | `Emergenta` — the organization behind IcelatteDB, not a person |
+| Assignee E-mail | A role mailbox on the product's domain that outlives any personal mailbox: `iana@icelatte.io`, read by the maintainers. It must exist and be read before the form is submitted: IANA writes to it for the life of the assignment, including reports of unauthorized use |
+| Contact Name | The project maintainer's full name (as `GOVERNANCE.md` names the maintainer) |
+| Contact E-mail | The same role mailbox, so the Expert Review correspondence reaches the project and not one person's inbox |
+
+The form asks for **no telephone number** and has no field for one; nothing of the kind
+is entered or sent.
+
+If the role mailbox cannot be created before the submission, a personal address is
+accepted — the record is then corrected through the *Modify a Port Number Assignment*
+form (`https://www.iana.org/form/port-modification`) once the mailbox exists. Creating
+the mailbox first is the shorter path: it is one modification fewer on a permanent record.
+
+**Personal data never enters this repository.** The repository is public: the filled-in
+form, with its names and addresses, is kept outside the tracked files, and this guide
+names no address or telephone number.
 
 ### Resource Request
 
@@ -69,28 +88,41 @@ Open `https://www.iana.org/form/ports-services` and enter the following values.
 Paste into the **Reference** field:
 
 ```text
-IcelatteDB native binary client-server database wire protocol (SPEC-02).
-Public specification:
+IcelatteDB native binary client/server database wire protocol.
+Public specification (the normative document, in the project's public repository):
 https://github.com/icelatte-io/icelatte/blob/main/engineering/specs/SPEC-02-wire-protocol.md
 
-Framing: length-prefixed binary frames consisting of a 1-byte frame type tag and a 4-byte
-big-endian payload length followed by TLV-encoded fields (u16 tag, u32 length, value) or
-Apache Arrow IPC record batches for cursor and snapshot streams.
+Framing: every message is one frame: [u8 type][u32 length][payload], integers
+little-endian; the payload is a sequence of typed fields ([u16 tag][u32 length][value])
+or, for bulk reads, Apache Arrow IPC record batches. A closed registry of frame types
+covers control (handshake, authentication, flow control, keepalive), transactions,
+writes, reads, results, and server-pushed change notifications.
 
 Session lifecycle:
-1. Client sends HELLO carrying protocol major/minor version and capability flags.
-2. Server replies PARAMS with negotiated version, capabilities, and max frame size.
-3. On TCP, client upgrades the same connection via STARTTLS (TLS 1.3) prior to
-   authentication.
-4. Client authenticates via AUTH (SCRAM-SHA-256-PLUS bound to the TLS channel,
-   SCRAM-SHA-256, or mutual-TLS client certificate); server replies READY with session
-   identifier, resume token, and flow-control credits.
-5. Authenticated session multiplexes typed graph-database commands (node/edge mutations,
-   attribute writes, state-machine actions, atomic schema transactions, explicit
-   transactions, windowed cursor fetches returning Arrow IPC batches, and server-pushed
-   change-data-capture watches) with explicit credit-based flow control (WINDOW_UPDATE)
-   and bidirectional PING/PONG keepalives.
+1. The client sends HELLO carrying the protocol version (major and minor packed in one
+   32-bit integer), capability flags, and a random value.
+2. The server answers PARAMS: its protocol version, the capabilities it supports, the
+   lifetime of a resumption token, and the largest frame it accepts.
+3. On TCP, when PARAMS granted the STARTTLS capability, the client sends STARTTLS and
+   the same connection becomes a TLS connection (TLS 1.3 preferred, TLS 1.2 accepted)
+   before anything is authenticated.
+4. The client authenticates in AUTH frames: SCRAM-SHA-256 (RFC 7677), or
+   SCRAM-SHA-256-PLUS with the tls-server-end-point channel binding (RFC 5929) under
+   TLS, or a client certificate verified against the host's certificate authority and
+   mapped to a subject. No cleartext-password method exists on TCP. The server answers
+   READY with a session identifier, an optional resumption token, and a random value.
+5. The authenticated session sends typed database commands (node and edge creation,
+   deletion and linking; attribute writes; state-machine actions; schema dry runs and
+   schema transactions; explicit multi-command transactions; windowed cursor reads) and
+   receives acknowledgements and Arrow batches, with explicit credit-based flow control
+   (WINDOW_UPDATE) in both directions, bidirectional PING/PONG keepalives, and
+   server-pushed change notifications (watches) over the same session. A connection
+   that was lost resumes its session with the token, after authenticating again.
 ```
+
+The URL names the specification on the `main` branch. Once a release tag exists, pin it
+to the tag (`.../blob/v<X.Y.Z>/engineering/specs/SPEC-02-wire-protocol.md`) — a reference
+a reviewer reads should not move.
 
 ---
 
@@ -139,13 +171,14 @@ Not applicable. Only TCP is requested.
 ```text
 Security is enforced at the protocol layer (SPEC-02 sections 3 and 4):
 - Transport confidentiality and server authentication: in-band STARTTLS upgrading the
-  TCP connection to TLS 1.3 on the same port prior to authentication. The reference
-  client refuses TCP connections that omit an explicit TLS policy and supports strict
-  hostname and CA verification (verify_full).
-- Client authentication: SCRAM-SHA-256-PLUS with TLS channel binding
-  (tls-server-end-point) to prevent credential relay attacks, plus optional mutual-TLS
-  client certificates mapped to database subjects. Plaintext passwords are never sent
-  on the wire.
+  TCP connection to TLS on the same port before anything is authenticated (TLS 1.3
+  preferred, TLS 1.2 accepted). The reference client refuses a TCP connection whose
+  string names no TLS policy, and supports verification of the server certificate
+  against a CA with and without hostname checking (verify_ca, verify_full).
+- Client authentication: SCRAM-SHA-256 (RFC 7677), or SCRAM-SHA-256-PLUS with the
+  tls-server-end-point channel binding (RFC 5929) under TLS to prevent credential
+  relay, plus mutual-TLS client certificates mapped to database subjects. A cleartext
+  password never crosses the wire: no such method exists on TCP.
 - Authorization and audit: every command is checked against host policy rules and
   per-database containment-tree grants in the kernel, with allow/deny decisions
   recorded in a tamper-evident security audit log.
@@ -170,12 +203,13 @@ port, only one TCP port assignment is needed.
 ### 8) Please explain the state of development of your protocol.
 
 ```text
-The wire protocol specification (SPEC-02 v1.0) is frozen and publicly documented in the
-open-source repository (https://github.com/icelatte-io/icelatte, Apache-2.0 license).
-A complete reference server (icelatte), command-line client and interactive shell
-(icelatte-cli), Rust client library (icelatte-client), connection pooler
-(icelatte-pooler), and Docker Compose stack are implemented and tested (0.1.0-alpha.2)
-with automated wire-protocol conformance tests and golden frame-registry tests.
+The wire protocol specification (version 1.0) is frozen and published in the project's
+public open-source repository (https://github.com/icelatte-io/icelatte, Apache-2.0
+license). A reference server (icelatte), a command-line client with an interactive
+shell (icelatte-cli), a Rust client library (icelatte-client), a connection pooler
+(icelatte-pooler) and a Docker Compose stack are implemented and tested at version
+0.1.0-alpha.2, with conformance tests over live connections and golden tests that pin
+every frame type, tag and error code of the specification.
 ```
 
 ### 9) If SCTP is requested, is there an existing TCP and/or UDP service name or port number assignment?
