@@ -710,6 +710,16 @@ checkpoint makes a stream seek again.
   misses, the credit a new session's READY grants — applies at once through
   `ServeHandle::reload`; `max_frame` and the rest wait for a restart. The
   Host process has no trigger for it yet (ED-52: the admin plane's).
+- **[S] The auth files are read again when they change** (§12.61, DEC-60;
+  T-421): a Host started from a configuration looks at the secrets file and
+  the identity map at every authentication, on both planes, and before
+  `ListSubjects`; a file whose identity changed is read again. A replacement
+  that does not load (malformed, too open, absent) changes nothing — the
+  verifiers and the map in force stay, one warning per change — and an
+  absent secrets file is never an empty subject set. `ReloadPolicyTable`
+  reads the policy table, the secrets file and the identity map together and
+  all-or-nothing: one that does not load is the caller's error and nothing
+  applies. The keys' own values stay `restart`; an open session is untouched.
 - **[D] The Host clock's call** (`ServeHandle::advance_time`) crosses the
   database's own queue; journal time moves under the Host's subject `host`,
   and a tick that fired deadlines is a committed unit like any other — its

@@ -1689,6 +1689,8 @@ fn a_host_serves_several_databases_and_hello_picks_one() {
             proxy_protocol: false,
             admin: None,
             policy_table_path: None,
+            verifier_path: None,
+            identity_map_path: None,
             lifecycle: None,
         },
     )
@@ -1802,6 +1804,8 @@ fn a_database_joins_a_running_listener_and_leaves_it() {
             proxy_protocol: false,
             admin: None,
             policy_table_path: None,
+            verifier_path: None,
+            identity_map_path: None,
             lifecycle: None,
         },
     )

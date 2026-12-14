@@ -420,6 +420,16 @@ pub fn start(command: &ServeCommand) -> Result<RunningHost, HostServeError> {
                 &config.auth.policy_table_path,
                 "auth.policy_table_path",
             )?),
+            verifier_path: Some(under(
+                located,
+                &config.auth.verifier_path,
+                "auth.verifier_path",
+            )?),
+            identity_map_path: Some(under(
+                located,
+                &config.auth.identity_map_path,
+                "auth.identity_map_path",
+            )?),
         },
     )?);
 

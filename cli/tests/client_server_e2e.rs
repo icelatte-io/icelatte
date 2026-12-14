@@ -788,3 +788,205 @@ fn user_and_backup_workflows_under_config_file() {
     assert_eq!(imp["verified"], true);
     assert_eq!(imp["state"], tag);
 }
+
+#[test]
+fn t421_live_server_hot_reloads_user_create_passwd_and_keeps_verifiers_on_malformed() {
+    let _g = alone();
+    let base = scratch("t421-live-reload");
+    let host_dir = base.path().join("host");
+    let run_dir = base.path().join("run");
+    let log_dir = base.path().join("logs");
+    make_private_dir(&run_dir);
+    std::fs::create_dir_all(&log_dir).expect("mkdir logs");
+    let host_s = host_dir.display().to_string();
+    let run_s = run_dir.display().to_string();
+
+    let init_env = [("XDG_RUNTIME_DIR", run_s.as_str())];
+    let (code, init_out, err) = run_server(
+        &init_env,
+        Some(format!("{PW}\n").as_bytes()),
+        &[
+            "init",
+            "--dir",
+            &host_s,
+            "--profile",
+            "dev",
+            "--password-stdin",
+        ],
+    );
+    assert_eq!(code, 0, "init: {err}");
+    let sock = parse_socket_from_init(&init_out);
+
+    let log_dest = log_dir.join("server.log");
+    let cfg_path = host_dir.join("config.toml");
+    let cfg = std::fs::read_to_string(&cfg_path).expect("read config");
+    let cfg = cfg
+        .replace(
+            "log_dest = \"stderr\"",
+            &format!("log_dest = \"{}\"", log_dest.display()),
+        )
+        .replace("log_format = \"text\"", "log_format = \"json\"");
+    std::fs::write(&cfg_path, cfg).expect("configure json file log");
+
+    let srv = RunningServer::start(&init_env, &["serve", "--dir", &host_s], &sock);
+
+    let admin_url = format!("icelatte://admin@/demo?host={}", sock.display());
+    let alice_url = format!("icelatte://alice@/demo?host={}", sock.display());
+
+    // Before `user create alice`, alice is refused AUTH_FAILED.
+    let (code, _, err) = run_cli(
+        &[("ICELATTE_PASSWORD", "alice-pw-1")],
+        &["--connect", &alice_url, "status"],
+    );
+    assert_eq!(code, 1, "alice refused before creation: {err}");
+    assert!(err.contains("AUTH_FAILED"), "{err}");
+
+    // Create alice while `icelatte serve` stays running (zero restart).
+    let (code, _, err) = run_bin(
+        &cli_bin(),
+        &[],
+        Some(b"alice-pw-1\n"),
+        &[
+            "--dir".into(),
+            host_s.clone(),
+            "user".into(),
+            "create".into(),
+            "alice".into(),
+            "--password-stdin".into(),
+        ],
+    );
+    assert_eq!(code, 0, "user create alice while serving: {err}");
+
+    // Grant owner to alice over the wire as admin so alice can call `status`.
+    let (code, _, err) = run_cli(
+        &[("ICELATTE_PASSWORD", PW)],
+        &[
+            "--connect",
+            &admin_url,
+            "grant",
+            "--role",
+            "owner",
+            "--subject",
+            "alice",
+            "--target",
+            "database",
+        ],
+    );
+    assert_eq!(code, 0, "grant owner to alice: {err}");
+
+    let (code, out, err) = run_cli(
+        &[("ICELATTE_PASSWORD", "alice-pw-1")],
+        &["--connect", &alice_url, "--format", "json", "status"],
+    );
+    assert_eq!(
+        code, 0,
+        "alice authenticates immediately without restart: {err}"
+    );
+    let st: Json = serde_json::from_str(out.trim()).expect("status json");
+    assert_eq!(st["key"], "demo");
+
+    // Change alice's password while `icelatte serve` stays running.
+    let (code, _, err) = run_bin(
+        &cli_bin(),
+        &[],
+        Some(b"alice-pw-2\n"),
+        &[
+            "--dir".into(),
+            host_s.clone(),
+            "user".into(),
+            "passwd".into(),
+            "alice".into(),
+            "--password-stdin".into(),
+        ],
+    );
+    assert_eq!(code, 0, "user passwd alice while serving: {err}");
+
+    let (code, _, err) = run_cli(
+        &[("ICELATTE_PASSWORD", "alice-pw-1")],
+        &["--connect", &alice_url, "status"],
+    );
+    assert_eq!(code, 1, "old password refused immediately: {err}");
+    assert!(err.contains("AUTH_FAILED"), "{err}");
+
+    let (code, _, err) = run_cli(
+        &[("ICELATTE_PASSWORD", "alice-pw-2")],
+        &["--connect", &alice_url, "status"],
+    );
+    assert_eq!(
+        code, 0,
+        "new password authenticates immediately without restart: {err}"
+    );
+
+    // Corrupt secrets.toml with malformed TOML (mode 0600); running server must
+    // keep the previous verifiers intact for both admin and alice.
+    let secrets_path = host_dir.join("secrets.toml");
+    let bad_tmp = host_dir.join("secrets.malformed.tmp");
+    std::fs::write(&bad_tmp, "[subjects.corrupt\nscram_sha_256 = \"broken\"\n")
+        .expect("write malformed secrets");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bad_tmp, std::fs::Permissions::from_mode(0o600)).expect("0600");
+    }
+    std::fs::rename(&bad_tmp, &secrets_path).expect("swap malformed secrets");
+
+    let (code, _, err) = run_cli(
+        &[("ICELATTE_PASSWORD", "alice-pw-2")],
+        &["--connect", &alice_url, "status"],
+    );
+    assert_eq!(
+        code, 0,
+        "alice still authenticates after malformed replacement: {err}"
+    );
+    let (code, _, err) = run_cli(
+        &[("ICELATTE_PASSWORD", PW)],
+        &["--connect", &admin_url, "status"],
+    );
+    assert_eq!(
+        code, 0,
+        "admin still authenticates after malformed replacement: {err}"
+    );
+
+    let (exit, _) = srv.stop_sigterm_with_log(Some(&log_dir));
+    assert_eq!(exit, 0, "clean SIGTERM");
+
+    let log_files: Vec<PathBuf> = std::fs::read_dir(&log_dir)
+        .expect("read log_dir")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .collect();
+    assert!(!log_files.is_empty(), "server wrote JSON log");
+    let log_file_s = log_files[0].display().to_string();
+    let export_file = base.path().join("t421-audit.jsonl");
+    let export_s = export_file.display().to_string();
+
+    let (code, _, err) = run_cli(
+        &[],
+        &[
+            "--format",
+            "json",
+            "audit",
+            "export",
+            "--log",
+            &log_file_s,
+            "--to",
+            &export_s,
+        ],
+    );
+    assert_eq!(code, 0, "audit export: {err}");
+
+    let (code, out, err) = run_cli(&[], &["--format", "json", "audit", "verify", &export_s]);
+    assert_eq!(code, 0, "audit verify: {err}");
+    let ver: Json = serde_json::from_str(out.trim()).expect("verify json");
+    assert_eq!(ver["verified"], true, "{ver}");
+
+    let exported = std::fs::read_to_string(&export_file).expect("read export");
+    assert!(exported.contains("security.secrets_reloaded"), "{exported}");
+    assert_eq!(
+        exported.matches("security.secrets_reload_failed").count(),
+        1,
+        "broken secrets file warns once per file change, not once per connection: {exported}"
+    );
+    assert!(
+        !exported.contains("SCRAM-SHA-256$4096"),
+        "no verifier leak: {exported}"
+    );
+}

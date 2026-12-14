@@ -77,6 +77,8 @@ Nothing is merged, and no profile is the default: when nothing is found, every p
 
 A few keys belong to a class a *running listener* may take from a reload without a restart — the keepalive, the credit windows, the authentication cooldown, the metrics interval, the log level and the slow-cursor threshold. The reference marks them `live`.
 
+The three `auth` files below are different: their paths are fixed at start, but their **content is read again when the file changes** — a subject created with `icelatte-cli user create` while the Host runs authenticates on the next connection. A replacement that does not load (malformed, or readable by other users) changes nothing: the previous content stays in force and a warning names the file. The admin plane's `ReloadPolicyTable` re-reads all three together; see [Security and grants](../concepts/security-and-grants.md).
+
 ## What the `auth` files are
 
 Three keys name files the policy depends on: `auth.policy_table_path` (who may authenticate, and how), `auth.verifier_path` (the subjects' password verifiers) and `auth.identity_map_path` (peer credentials and certificate names to subjects). Their forms are described in [Security and grants](../concepts/security-and-grants.md). The TLS material is named by `auth.tls_cert_file`, `auth.tls_key_file` and `auth.tls_ca_file`.

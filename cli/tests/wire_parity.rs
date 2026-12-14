@@ -308,6 +308,8 @@ fn served(dir: &Path, socket: &Path) -> ServeHandle {
             tls: None,
             admin: None,
             policy_table_path: None,
+            verifier_path: None,
+            identity_map_path: None,
             proxy_protocol: false,
             lifecycle: None,
         },

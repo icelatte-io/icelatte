@@ -388,6 +388,9 @@ compliance time-travel (epoch reads + audit).
   Deferred to v1.x (`BL-08`–`BL-12`): standalone TUI shell product, Stage 2 kernel schema
   spec ledger, core DB-managed node aliases (external atomic `alias <-> NodeId` map with
   zero node-model mutation), native OS/crates/Alpine packaging, and client default port.
+  `T-421` landed the same day as `DEC-60` (`SPEC-02 §12.61`): a serving Host reads its
+  secrets file and identity map again when they change — a replacement that does not
+  load changes nothing, and `ReloadPolicyTable` reads the three auth files all-or-nothing.
 
 ## 11. Glossary
 

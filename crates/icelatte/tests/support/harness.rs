@@ -181,6 +181,8 @@ struct Tune {
     /// `auth.policy_table_path`: the file the admin plane's
     /// `ReloadPolicyTable` re-reads; `None` = nothing to re-read.
     policy_table: Option<PathBuf>,
+    verifier_path: Option<PathBuf>,
+    identity_map_path: Option<PathBuf>,
 }
 
 impl Default for Tune {
@@ -201,6 +203,8 @@ impl Default for Tune {
             admin: None,
             admin_tls: None,
             policy_table: None,
+            verifier_path: None,
+            identity_map_path: None,
         }
     }
 }
@@ -384,6 +388,8 @@ fn try_start(
             tls: tune.tls.clone(),
             proxy_protocol: tune.proxy,
             policy_table_path: tune.policy_table.clone(),
+            verifier_path: tune.verifier_path.clone(),
+            identity_map_path: tune.identity_map_path.clone(),
             admin: tune.admin.map(|address| AdminListen {
                 address,
                 threads: 1,

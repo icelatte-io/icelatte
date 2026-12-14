@@ -385,6 +385,29 @@ fn an_absent_file_loads_empty() {
     assert!(file.verifier("nobody").is_none());
 }
 
+/// T-421: the strict loader refuses an absent file by name — what a serving
+/// Host and the admin reload read, so a vanished verifier store is never an
+/// empty subject set in force.
+#[test]
+fn an_absent_file_is_refused_by_the_strict_loader() {
+    let (path, _dir) = temp_file("absent-strict");
+    let _ = std::fs::remove_file(&path);
+    let err = SecretsFile::load_strict(&path).expect_err("refused");
+    assert_eq!(err.kind(), "io");
+    assert!(err.to_string().contains(path.to_str().unwrap_or("")));
+
+    let mut file = SecretsFile::default();
+    file.set_password("alice", "pw", &[0x01; 16]).expect("set");
+    file.save(&path).expect("save");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("0644");
+        let err = SecretsFile::load_strict(&path).expect_err("too open refused");
+        assert_eq!(err.kind(), "too_open");
+    }
+}
+
 /// Every password gets a fresh 16-byte salt.
 #[test]
 fn a_fresh_salt_is_16_random_bytes() {

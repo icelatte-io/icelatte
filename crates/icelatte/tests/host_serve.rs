@@ -1898,3 +1898,203 @@ fn dec_56_explicit_txn_commits_without_retry_under_server_1ms_clock() {
     assert_eq!(beta.state().arrays().len(), 1);
     beta.close().expect("close");
 }
+
+#[test]
+fn t421_hot_reload_secrets_and_identity_without_restart() {
+    let _alone = alone();
+    let dir = test_host("t421-hot-reload");
+    let mut config = load_profile("dev").expect("dev profile");
+    config.observability.log_dest = "stderr".into();
+    config.auth.failure_threshold = 50;
+    let options = kernel_options(&config, monotonic_clock());
+    two_databases(&dir, &options);
+
+    std::fs::write(
+        dir.join("policies.toml"),
+        "[[rules]]\n\
+         listener = \"uds\"\n\
+         database = \"any\"\n\
+         subject = \"*\"\n\
+         source = \"any\"\n\
+         tls = \"any\"\n\
+         method = [\"scram_sha_256\", \"uds_peer\"]\n\
+         scope = [\"all\"]\n",
+    )
+    .expect("policy table");
+
+    let secrets_path = dir.join("secrets.toml");
+    let mut secrets = SecretsFile::default();
+    secrets
+        .set_password("alice", "s3cret", &[0x42; 16])
+        .expect("alice verifier");
+    secrets.save(&secrets_path).expect("initial secrets");
+
+    let uid = {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(&secrets_path).expect("meta").uid()
+    };
+    let identity_path = dir.join("identity.toml");
+    std::fs::write(&identity_path, format!("[uds]\n\"{uid}\" = \"alice\"\n"))
+        .expect("initial identity map");
+
+    let host = start(&command_for(&config, &dir, &["beta"])).expect("Host starts");
+    let try_open = |who: &Credentials<'_>| {
+        let string = icelatte_client::connect::parse(&connection_string(host.socket(), "beta"))
+            .expect("connection string");
+        let opts = Options {
+            capabilities: Capabilities::PIPELINE | Capabilities::WATCH,
+            client_max_frame: 64 * 1024,
+            budget: Duration::from_secs(10),
+            resume: None,
+            layout_sockets: None,
+        };
+        icelatte_client::open(&string, who, &opts)
+    };
+
+    let s = try_open(&alice()).expect("alice authenticates initially");
+    s.bye().expect("bye");
+    assert_eq!(refused(try_open(&bob())).0, codes::AUTH_FAILED);
+
+    secrets
+        .set_password("bob", "bob-pw-1", &[0x43; 16])
+        .expect("bob verifier");
+    secrets.save(&secrets_path).expect("save with bob");
+    let bob_v1 = Credentials::Password {
+        username: "bob",
+        password: "bob-pw-1",
+        binding: None,
+    };
+    let s = try_open(&bob_v1).expect("bob authenticates immediately without restart");
+    s.bye().expect("bye");
+
+    secrets
+        .set_password("bob", "bob-pw-2", &[0x44; 16])
+        .expect("bob updated verifier");
+    secrets.save(&secrets_path).expect("save bob pw 2");
+    assert_eq!(refused(try_open(&bob_v1)).0, codes::AUTH_FAILED);
+    let bob_v2 = Credentials::Password {
+        username: "bob",
+        password: "bob-pw-2",
+        binding: None,
+    };
+    let s = try_open(&bob_v2).expect("bob new password works without restart");
+    s.bye().expect("bye");
+
+    // Malformed TOML replacement must keep previous verifiers intact.
+    let bad_tmp = dir.join("secrets.bad.tmp");
+    std::fs::write(&bad_tmp, "[subjects.broken\nnot valid toml\n").expect("write bad toml");
+    std::fs::set_permissions(&bad_tmp, std::fs::Permissions::from_mode(0o600)).expect("0600");
+    std::fs::rename(&bad_tmp, &secrets_path).expect("replace with malformed");
+    let s = try_open(&bob_v2).expect("previous bob verifier survives malformed replacement");
+    s.bye().expect("bye");
+    let s = try_open(&alice()).expect("previous alice verifier survives malformed replacement");
+    s.bye().expect("bye");
+
+    // Too-open permissions (0644) on a fresh inode carrying a new subject
+    // must be rejected: the new subject is refused and previous verifiers stay.
+    let mut open_secrets = secrets.clone();
+    open_secrets
+        .set_password("eve", "eve-pw", &[0x45; 16])
+        .expect("eve verifier");
+    let open_tmp = dir.join("secrets.open.tmp");
+    std::fs::write(&open_tmp, open_secrets.to_text().expect("text")).expect("write too-open copy");
+    std::fs::set_permissions(&open_tmp, std::fs::Permissions::from_mode(0o644))
+        .expect("chmod 0644");
+    std::fs::rename(&open_tmp, &secrets_path).expect("replace with too-open copy");
+    let eve = Credentials::Password {
+        username: "eve",
+        password: "eve-pw",
+        binding: None,
+    };
+    assert_eq!(
+        refused(try_open(&eve)).0,
+        codes::AUTH_FAILED,
+        "subject from a 0644 secrets file must not be loaded"
+    );
+    let s = try_open(&bob_v2).expect("previous verifier survives too-open secrets file");
+    s.bye().expect("bye");
+
+    // Deleting secrets.toml while serving must keep previous verifiers intact.
+    std::fs::remove_file(&secrets_path).expect("remove secrets");
+    let s = try_open(&bob_v2).expect("previous verifier survives deleted secrets file");
+    s.bye().expect("bye");
+
+    // Restoring secrets.toml with bob dropped takes effect immediately.
+    assert!(secrets.remove("bob"));
+    secrets.save(&secrets_path).expect("save without bob");
+    assert_eq!(refused(try_open(&bob_v2)).0, codes::AUTH_FAILED);
+    let s = try_open(&alice()).expect("alice still works after bob dropped");
+    s.bye().expect("bye");
+
+    // Hot reload of identity.toml for UDS peer credentials.
+    let mut peer = try_open(&Credentials::Peer).expect("uds peer maps to alice initially");
+    let created = Request::create_node(&mut peer, "pm", "project", None).expect("alice can write");
+    peer.bye().expect("bye");
+
+    // Remap our uid to `bob` (who has no grants on beta) via atomic replace.
+    let id_tmp = dir.join("identity.tmp");
+    std::fs::write(&id_tmp, format!("[uds]\n\"{uid}\" = \"bob\"\n")).expect("write id tmp");
+    std::fs::rename(&id_tmp, &identity_path).expect("replace identity");
+    let mut peer_bob = try_open(&Credentials::Peer).expect("uds peer now maps to bob");
+    let err = Request::create_node(&mut peer_bob, "pm", "project", None)
+        .expect_err("bob has no write grant on alpha");
+    assert!(
+        err.is_refused(codes::FORBIDDEN),
+        "expected FORBIDDEN: {err}"
+    );
+    peer_bob.bye().expect("bye");
+
+    // Malformed identity.toml must keep the previous mapping (`bob`) intact.
+    std::fs::write(&identity_path, "[uds\nnot valid toml = = =\n").expect("write bad identity");
+    let mut peer_still_bob = try_open(&Credentials::Peer).expect("previous bob identity survives");
+    let err = Request::create_node(&mut peer_still_bob, "pm", "project", None)
+        .expect_err("still mapped to bob after malformed identity.toml");
+    assert!(
+        err.is_refused(codes::FORBIDDEN),
+        "expected FORBIDDEN: {err}"
+    );
+    peer_still_bob.bye().expect("bye");
+
+    // Remap back to `alice` (atomic replace) and confirm writes succeed again.
+    std::fs::write(&id_tmp, format!("[uds]\n\"{uid}\" = \"alice\"\n")).expect("restore id tmp");
+    std::fs::rename(&id_tmp, &identity_path).expect("restore identity");
+    let mut peer_alice = try_open(&Credentials::Peer).expect("uds peer back to alice");
+    let second =
+        Request::create_node(&mut peer_alice, "pm", "project", None).expect("alice writes again");
+    assert_ne!(created, second);
+    peer_alice.bye().expect("bye");
+
+    // A replacement that keeps the file's length and its modification time
+    // — a deploy that preserves mtimes — is still seen: the file itself is
+    // another one (`alice` and `carol` are the same length).
+    let before = std::fs::metadata(&identity_path)
+        .expect("the map's metadata")
+        .modified()
+        .expect("the map's mtime");
+    let same_time_tmp = dir.join("identity.sametime.tmp");
+    std::fs::write(&same_time_tmp, format!("[uds]\n\"{uid}\" = \"carol\"\n"))
+        .expect("write the carol map");
+    let handle = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&same_time_tmp)
+        .expect("open the carol map");
+    handle.set_modified(before).expect("the same mtime");
+    drop(handle);
+    std::fs::rename(&same_time_tmp, &identity_path).expect("swap in the carol map");
+    let after = std::fs::metadata(&identity_path).expect("the new map's metadata");
+    assert_eq!(
+        after.modified().expect("mtime"),
+        before,
+        "the test kept the mtime: only the file's identity differs"
+    );
+    let mut peer_carol = try_open(&Credentials::Peer).expect("uds peer now maps to carol");
+    let err = Request::create_node(&mut peer_carol, "pm", "project", None)
+        .expect_err("carol has no grant on beta");
+    assert!(
+        err.is_refused(codes::FORBIDDEN),
+        "expected FORBIDDEN: {err}"
+    );
+    peer_carol.bye().expect("bye");
+
+    host.stop().expect("Host stops cleanly");
+}

@@ -1390,3 +1390,286 @@ fn an_ops_payload_the_wire_refuses_is_refused_before_the_kernel() {
     );
     let _ = host.handle.shutdown().expect("shutdown");
 }
+
+/// T-421 (audit S1): `ReloadPolicyTable` re-reads the secrets file and the
+/// identity map beside the policy table, all-or-nothing — a subject added on
+/// disk authenticates on the next connection with no restart; a file that
+/// does not load is refused by name and leaves the policy, the verifiers and
+/// the identity map in force exactly as they were.
+#[test]
+fn t421_reload_policy_table_reloads_secrets_and_identity_atomically() {
+    capture_logs();
+    let fx = database("admin-auth-reload");
+    let policy_path = fx.dir.join("policies.toml");
+    let secrets_path = fx.dir.join("secrets.toml");
+    let identity_path = fx.dir.join("identity.toml");
+    let uid = my_uid();
+    let pid = std::process::id();
+
+    const ADMIN_RULE: &str = "[[rules]]\n\
+         listener = \"admin\"\n\
+         method = \"client_cert\"\n\
+         tls = \"verify_full\"\n\
+         subject = \"admin*\"\n\
+         scope = [\"administer\"]\n";
+    let policy_with = |methods: &str| {
+        format!(
+            "[[rules]]\nlistener = \"uds\"\nmethod = {methods}\nscope = [\"all\"]\n{ADMIN_RULE}"
+        )
+    };
+    std::fs::write(
+        &policy_path,
+        policy_with("[\"uds_peer\", \"scram_sha_256\"]"),
+    )
+    .expect("policy table");
+
+    let mut secrets = icelatte_wire::secrets::SecretsFile::default();
+    secrets
+        .set_password("alice", "pw-alice", &[0x11; 16])
+        .expect("alice verifier");
+    secrets.save(&secrets_path).expect("secrets file");
+
+    let identity_initial =
+        format!("[uds]\n\"{uid}:{pid}\" = \"alice\"\n[certs]\n\"admin\" = \"admin\"\n");
+    std::fs::write(&identity_path, &identity_initial).expect("identity map");
+
+    let host = admin_host_tuned(
+        fx,
+        false,
+        |tune| {
+            tune.policy_table = Some(policy_path.clone());
+            tune.verifier_path = Some(secrets_path.clone());
+            tune.identity_map_path = Some(identity_path.clone());
+        },
+        |engine| {
+            engine.scram_verifiers = secrets.clone().into_map();
+        },
+    );
+    let admin = host.admin_client();
+
+    let list_subjects = || {
+        let mut client = host.schema_admin(Some(&admin));
+        host.runtime
+            .block_on(client.list_subjects(ListSubjectsRequest {}))
+            .expect("list_subjects")
+            .into_inner()
+            .subjects
+    };
+    let reload = || {
+        let mut client = host.schema_admin(Some(&admin));
+        host.runtime
+            .block_on(client.reload_policy_table(ReloadPolicyTableRequest {}))
+            .map(|answer| answer.into_inner().rules)
+    };
+    // A SCRAM session on the data plane as `who`: the session when the
+    // policy admits SCRAM and the verifier map knows `who`.
+    let scram = |who: &'static str, password: &'static str| {
+        let string = format!("host={} dbname=db", host.fx.sock.display());
+        let parsed = icelatte_client::connect::parse(&string).expect("the connection string");
+        let options = icelatte_client::Options {
+            capabilities: icelatte_wire::handshake::Capabilities::PIPELINE
+                | icelatte_wire::handshake::Capabilities::WATCH,
+            client_max_frame: 64 * 1024,
+            budget: Duration::from_secs(10),
+            resume: None,
+            layout_sockets: None,
+        };
+        icelatte_client::open(
+            &parsed,
+            &icelatte_client::Credentials::Password {
+                username: who,
+                password,
+                binding: None,
+            },
+            &options,
+        )
+    };
+
+    assert_eq!(list_subjects(), vec!["admin", "alice"]);
+
+    // Before a reload the engine's own table is in force: it admits
+    // `uds_peer` alone, so SCRAM is refused whatever the file says.
+    assert!(scram("alice", "pw-alice").is_err());
+
+    // `bob` joins the secrets file and `carol` the identity map: one reload
+    // takes in the table, the verifiers and the map together.
+    secrets
+        .set_password("bob", "pw-bob", &[0x22; 16])
+        .expect("bob verifier");
+    secrets.save(&secrets_path).expect("save secrets with bob");
+    std::fs::write(
+        &identity_path,
+        format!(
+            "[uds]\n\"{uid}:{pid}\" = \"alice\"\n[certs]\n\"admin\" = \"admin\"\n\"carol\" = \"carol\"\n"
+        ),
+    )
+    .expect("update identity");
+    assert_eq!(reload().expect("the reload"), 2);
+    assert_eq!(list_subjects(), vec!["admin", "alice", "bob", "carol"]);
+    let bob = scram("bob", "pw-bob").expect("bob authenticates after the reload");
+    bob.bye().expect("bye");
+
+    // The table on disk narrows to `uds_peer` and the secrets file is
+    // malformed: the reload is refused by name, and NOTHING of it applies —
+    // the table in force still admits SCRAM, the verifiers still know bob.
+    std::fs::write(&policy_path, policy_with("\"uds_peer\"")).expect("narrowed table");
+    let bad_tmp = host.fx.dir.join("secrets.bad");
+    std::fs::write(&bad_tmp, "[subjects.bad\nnot toml\n").expect("bad secrets");
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&bad_tmp, std::fs::Permissions::from_mode(0o600)).expect("0600");
+    }
+    std::fs::rename(&bad_tmp, &secrets_path).expect("replace secrets");
+    let err = reload().expect_err("malformed secrets rejected");
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    assert!(err.message().contains("parse"), "{}", err.message());
+    assert_eq!(list_subjects(), vec!["admin", "alice", "bob", "carol"]);
+    let still = scram("bob", "pw-bob").expect("the table in force still admits SCRAM");
+    still.bye().expect("bye");
+
+    // The secrets file restored, the identity map malformed: refused again,
+    // and still nothing applies.
+    secrets.save(&secrets_path).expect("restore secrets");
+    std::fs::write(&identity_path, "[certs\nbroken\n").expect("bad identity");
+    let err = reload().expect_err("malformed identity rejected");
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    assert_eq!(list_subjects(), vec!["admin", "alice", "bob", "carol"]);
+    let still = scram("bob", "pw-bob").expect("still admitted");
+    still.bye().expect("bye");
+
+    // Every file whole: the narrowed table now applies — SCRAM is refused,
+    // the peer credentials still name alice.
+    std::fs::write(&identity_path, &identity_initial).expect("restore identity");
+    assert_eq!(reload().expect("the reload"), 2);
+    assert!(
+        scram("bob", "pw-bob").is_err(),
+        "the table no longer admits SCRAM"
+    );
+    assert!(uds_session_admitted_result(&host));
+
+    // The automatic path — no `ReloadPolicyTable` — tested over ONE persistent
+    // admin gRPC client so `authenticate` does not run between RPCs:
+    // (a) `ListSubjects` refreshes `secrets.toml` itself on the open channel.
+    let mut persistent = host.schema_admin(Some(&admin));
+    let before_list = host
+        .runtime
+        .block_on(persistent.list_subjects(ListSubjectsRequest {}))
+        .expect("list before")
+        .into_inner()
+        .subjects;
+    assert_eq!(before_list, vec!["admin", "alice", "bob"]);
+
+    secrets
+        .set_password("dave", "pw-dave", &[0x33; 16])
+        .expect("dave verifier");
+    secrets.save(&secrets_path).expect("save secrets with dave");
+    let after_list = host
+        .runtime
+        .block_on(persistent.list_subjects(ListSubjectsRequest {}))
+        .expect("list after on same channel")
+        .into_inner()
+        .subjects;
+    assert_eq!(after_list, vec!["admin", "alice", "bob", "dave"]);
+
+    // Force-reload path on `ReloadPolicyTable`: an in-place edit preserving
+    // inode, mtime, and byte length (same-length names) is skipped by stamp
+    // polling but MUST be picked up by an explicit `ReloadPolicyTable`.
+    let sec_mtime = std::fs::metadata(&secrets_path)
+        .expect("secrets meta")
+        .modified()
+        .expect("secrets mtime");
+    let sec_text = std::fs::read_to_string(&secrets_path).expect("read secrets");
+    let sec_patched = sec_text.replace("[subjects.dave]", "[subjects.dora]");
+    assert_eq!(sec_patched.len(), sec_text.len());
+    {
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&secrets_path)
+            .expect("open secrets in place");
+        f.write_all(sec_patched.as_bytes()).expect("write secrets");
+        f.set_modified(sec_mtime).expect("preserve secrets mtime");
+    }
+
+    let id_text = format!(
+        "[uds]\n\"{uid}:{pid}\" = \"alice\"\n[certs]\n\"admin\" = \"admin\"\n\"carol\" = \"carol\"\n"
+    );
+    std::fs::write(&identity_path, &id_text).expect("write carol identity");
+    assert_eq!(
+        host.runtime
+            .block_on(persistent.list_subjects(ListSubjectsRequest {}))
+            .expect("list with carol")
+            .into_inner()
+            .subjects,
+        vec!["admin", "alice", "bob", "carol", "dave"]
+    );
+    let id_mtime = std::fs::metadata(&identity_path)
+        .expect("id meta")
+        .modified()
+        .expect("id mtime");
+    let id_patched = id_text.replace("\"carol\" = \"carol\"", "\"clara\" = \"clara\"");
+    assert_eq!(id_patched.len(), id_text.len());
+    {
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&identity_path)
+            .expect("open identity in place");
+        f.write_all(id_patched.as_bytes()).expect("write identity");
+        f.set_modified(id_mtime).expect("preserve identity mtime");
+    }
+
+    // Stamp did not change, so `ListSubjects` still sees dave + carol;
+    // explicit `ReloadPolicyTable` forces re-read of both files.
+    assert_eq!(
+        host.runtime
+            .block_on(persistent.list_subjects(ListSubjectsRequest {}))
+            .expect("list before force reload")
+            .into_inner()
+            .subjects,
+        vec!["admin", "alice", "bob", "carol", "dave"]
+    );
+    host.runtime
+        .block_on(persistent.reload_policy_table(ReloadPolicyTableRequest {}))
+        .expect("explicit force reload");
+    assert_eq!(
+        host.runtime
+            .block_on(persistent.list_subjects(ListSubjectsRequest {}))
+            .expect("list after force reload")
+            .into_inner()
+            .subjects,
+        vec!["admin", "alice", "bob", "clara", "dora"]
+    );
+
+    // (b) A certificate named by the identity map is admitted on the admin
+    // listener at once — and was refused while the map did not know it.
+    let admin2 = host.pki.client("admin2", &[]);
+    assert!(
+        host.liveness(Some(&admin2)).is_err(),
+        "the certificate `admin2` is refused while the identity map does not name it"
+    );
+    let id_tmp = host.fx.dir.join("identity.admin2.tmp");
+    std::fs::write(
+        &id_tmp,
+        format!(
+            "[uds]\n\"{uid}:{pid}\" = \"alice\"\n[certs]\n\"admin\" = \"admin\"\n\"admin2\" = \"admin\"\n"
+        ),
+    )
+    .expect("the identity map naming admin2");
+    std::fs::rename(&id_tmp, &identity_path).expect("swap the identity map");
+    host.liveness(Some(&admin2))
+        .expect("`admin2` is admitted at once once the map names it");
+
+    let _ = host.handle.shutdown().expect("shutdown");
+}
+
+/// Whether a fresh UDS connection is admitted by peer credentials (READY).
+fn uds_session_admitted_result(host: &AdminHost) -> bool {
+    let mut conn = Conn::uds(&host.fx.sock);
+    hello(&mut conn, PIPELINE | WATCH, 131_072);
+    auth(&mut conn, "uds_peer", 1, "");
+    let reply = conn.recv().expect("a reply");
+    reply.frame_type == FrameType::Ready
+}

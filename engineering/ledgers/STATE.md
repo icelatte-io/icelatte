@@ -39,14 +39,19 @@
   `T-504.3` V1 release packaging pipeline closing `BL-07`). Deferred to v1.x (`BL-08`–`BL-12`):
   standalone TUI shell, Stage 2 kernel spec ledger, core DB-managed node aliases (external
   atomic `alias <-> NodeId` map), native OS/crates/Alpine packaging, and client default port.
+- **In review — `T-421`, hot reload of the auth files (2026-12-13, `DEC-60`):** a
+  serving Host reads `secrets.toml` and `identity.toml` again when they change (at
+  authentication on both planes, before `ListSubjects`, and through
+  `ReloadPolicyTable`, all-or-nothing); a file that does not load changes nothing.
+  951 tests in the workspace, 14 of 14 mutants killed; not yet pushed.
 - **Aligned execution sequence (AGENTS rule 16):**
-  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420 in review; T-421..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420, T-421 in review; T-422..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
 1. Submit the IANA User Port application (`icelatte` / `24042/tcp`) following
    `engineering/IANA-PORT-REGISTRATION.md` (1–2 month Expert Review lead time).
-2. Begin `M4.2` execution in strict ascending order: `T-421 → T-422 → T-423 → T-424 → T-425 → T-426 → T-427 → T-428 → T-429` (after `SQ-88` DEC) `→ T-430`.
+2. Continue `M4.2` in strict ascending order: `T-422 → T-423 → T-424 → T-425 → T-426 → T-427 → T-428 → T-429` (after `SQ-88` DEC) `→ T-430`.
 3. Review `T-420` (Supervisor); owner decides on a task tag and on the open `T-420` items
    (`SQ-87`, `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
 4. The first `v…` tag cut after `T-420` is the first release with a documentation bundle:

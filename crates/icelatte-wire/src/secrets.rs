@@ -84,6 +84,18 @@ impl fmt::Display for SecretsError {
     }
 }
 
+impl SecretsError {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Parse { .. } => "parse",
+            Self::Malformed { .. } => "malformed",
+            Self::TooOpen { .. } => "too_open",
+            Self::Io { .. } => "io",
+            Self::Random { .. } => "random",
+        }
+    }
+}
+
 impl std::error::Error for SecretsError {}
 
 fn io(path: &Path, e: std::io::Error) -> SecretsError {
@@ -157,6 +169,14 @@ impl SecretsFile {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(e) => return Err(io(path, e)),
         };
+        check_private(path)?;
+        Self::parse(&text)
+    }
+
+    /// Load an existing secrets file strictly: an absent file is refused with
+    /// an I/O error rather than returning an empty subject set.
+    pub fn load_strict(path: &Path) -> Result<Self, SecretsError> {
+        let text = fs::read_to_string(path).map_err(|e| io(path, e))?;
         check_private(path)?;
         Self::parse(&text)
     }

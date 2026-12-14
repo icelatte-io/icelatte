@@ -1292,6 +1292,8 @@ fn wpt_10_6_the_keepalive_reloads_live_and_the_frame_clamp_waits_for_a_restart()
         proxy_protocol: false,
         admin: None,
         policy_table_path: None,
+        verifier_path: None,
+        identity_map_path: None,
         lifecycle: None,
     };
     let applied = handle.reload(&next);

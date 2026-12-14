@@ -78,7 +78,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, sync_channel};
 use std::sync::{
@@ -257,6 +257,12 @@ pub struct ServeOptions {
     /// the admin plane's `ReloadPolicyTable` re-reads. `None` = the Host was
     /// not started from a config, and nothing is re-read.
     pub policy_table_path: Option<PathBuf>,
+    /// `auth.verifier_path`, resolved against the Host directory: checked on
+    /// authentication and on `ReloadPolicyTable` for mtime/inode changes.
+    pub verifier_path: Option<PathBuf>,
+    /// `auth.identity_map_path`, resolved against the Host directory: checked
+    /// on authentication and on `ReloadPolicyTable` for mtime/inode changes.
+    pub identity_map_path: Option<PathBuf>,
     /// `network.proxy_protocol`: the TCP listener sits behind a sender of
     /// PROXY v2 headers (§12.20), read before HELLO — the address the
     /// header names is the connection's `source`.
@@ -892,8 +898,13 @@ pub fn serve_many(
         stopping: Arc::clone(&stopping),
         queue_bound: options.queue_bound,
     });
+    let auth_files = AuthFiles::initial(
+        options.verifier_path.as_deref(),
+        options.identity_map_path.as_deref(),
+    );
     let shared = Arc::new(Shared {
         auth: Mutex::new(auth),
+        auth_files: Mutex::new(auth_files),
         hot: Arc::clone(&hot),
         options,
         next_session: Mutex::new(1),
@@ -1013,6 +1024,7 @@ impl AdminSource for AdminLine {
                 Vec::new()
             }
         };
+        self.shared.refresh_auth_files();
         let mut engine = locked(&self.shared.auth);
         let decision = names
             .iter()
@@ -1098,12 +1110,77 @@ impl AdminSource for AdminLine {
                             .into(),
                     )
                 })?;
-                // A table that does not load leaves the one in force.
+                let mut files = locked(&self.shared.auth_files);
+                // Any file that fails to load leaves the running policy, verifiers,
+                // and identity map untouched.
                 let text = std::fs::read_to_string(&path)
                     .map_err(|e| AdminError::InvalidArgument(format!("{}: {e}", path.display())))?;
                 let table = PolicyTable::from_toml(&text).map_err(AdminError::InvalidArgument)?;
+                let new_secrets = match &self.shared.verifier_path {
+                    Some(vp) => {
+                        let stamp = FileStamp::of(vp).map_err(|e| {
+                            AdminError::InvalidArgument(format!("{}: {e}", vp.display()))
+                        })?;
+                        if stamp.is_none() && files.secrets_seen.is_none() {
+                            None
+                        } else {
+                            let loaded = icelatte_wire::secrets::SecretsFile::load_strict(vp)
+                                .map_err(|e| {
+                                    AdminError::InvalidArgument(format!(
+                                        "{}: secrets reload failed ({})",
+                                        vp.display(),
+                                        e.kind()
+                                    ))
+                                })?;
+                            Some((loaded.into_map(), stamp))
+                        }
+                    }
+                    None => None,
+                };
+                let new_identity = match &self.shared.identity_map_path {
+                    Some(ip) => {
+                        let stamp = FileStamp::of(ip).map_err(|e| {
+                            AdminError::InvalidArgument(format!("{}: {e}", ip.display()))
+                        })?;
+                        let text = std::fs::read_to_string(ip).map_err(|e| {
+                            AdminError::InvalidArgument(format!("{}: {e}", ip.display()))
+                        })?;
+                        let map = crate::config::IdentityMap::parse(&text)
+                            .map_err(|e| AdminError::InvalidArgument(e.to_string()))?;
+                        Some((map, stamp))
+                    }
+                    None => None,
+                };
                 let rules = table.rules.len();
-                locked(&self.shared.auth).policy = table;
+                {
+                    let mut engine = locked(&self.shared.auth);
+                    engine.policy = table;
+                    if let Some((verifiers, stamp)) = new_secrets {
+                        let subjects = verifiers.len();
+                        engine.scram_verifiers = verifiers;
+                        files.secrets_seen = stamp;
+                        tracing::info!(
+                            target: "icelatte::security",
+                            event = "security.secrets_reloaded",
+                            subjects,
+                            "reloaded secrets file"
+                        );
+                    }
+                    if let Some((map, stamp)) = new_identity {
+                        let uds = map.uds.len();
+                        let certs = map.certs.len();
+                        engine.uds_map = map.uds;
+                        engine.cert_map = map.certs;
+                        files.identity_seen = stamp;
+                        tracing::info!(
+                            target: "icelatte::security",
+                            event = "security.identity_map_reloaded",
+                            uds,
+                            certs,
+                            "reloaded identity map"
+                        );
+                    }
+                }
                 tracing::info!(
                     target: "icelatte::admin",
                     event = "admin.reload_config",
@@ -1116,6 +1193,7 @@ impl AdminSource for AdminLine {
             AdminCall::ListSubjects => {
                 // Who the Host can authenticate: by password, by certificate,
                 // by peer credentials — the maps' values, each once.
+                self.shared.refresh_auth_files();
                 let engine = locked(&self.shared.auth);
                 let mut subjects: BTreeSet<String> =
                     engine.scram_verifiers.keys().cloned().collect();
@@ -1260,8 +1338,68 @@ fn standing_of(standing: icelatte_tx::Standing) -> DatabaseStatus {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    dev: u64,
+    ino: u64,
+    mtime_sec: i64,
+    mtime_nsec: i64,
+    len: u64,
+}
+
+impl FileStamp {
+    fn of(path: &Path) -> Result<Option<Self>, std::io::Error> {
+        match std::fs::metadata(path) {
+            Ok(meta) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    Ok(Some(Self {
+                        dev: meta.dev(),
+                        ino: meta.ino(),
+                        mtime_sec: meta.mtime(),
+                        mtime_nsec: meta.mtime_nsec(),
+                        len: meta.len(),
+                    }))
+                }
+                #[cfg(not(unix))]
+                {
+                    let modified = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                    Ok(Some(Self {
+                        dev: 0,
+                        ino: 0,
+                        mtime_sec: modified.map_or(0, |d| d.as_secs() as i64),
+                        mtime_nsec: modified.map_or(0, |d| i64::from(d.subsec_nanos())),
+                        len: meta.len(),
+                    }))
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+struct AuthFiles {
+    secrets_seen: Option<FileStamp>,
+    identity_seen: Option<FileStamp>,
+}
+
+impl AuthFiles {
+    fn initial(verifier_path: Option<&Path>, identity_map_path: Option<&Path>) -> Self {
+        Self {
+            secrets_seen: verifier_path.and_then(|p| FileStamp::of(p).ok().flatten()),
+            identity_seen: identity_map_path.and_then(|p| FileStamp::of(p).ok().flatten()),
+        }
+    }
+}
+
 struct Shared {
     auth: Mutex<AuthEngine>,
+    auth_files: Mutex<AuthFiles>,
     hot: Arc<Mutex<HotOptions>>,
     options: ServeOptions,
     next_session: Mutex<u64>,
@@ -1281,6 +1419,117 @@ impl Shared {
     /// The served database `key` names, if this listener serves it.
     fn database(&self, key: &str) -> Option<Arc<Db>> {
         self.live.database(key)
+    }
+
+    fn refresh_auth_files(&self) {
+        if self.verifier_path.is_none() && self.identity_map_path.is_none() {
+            return;
+        }
+        let mut state = locked(&self.auth_files);
+        if let Some(path) = &self.verifier_path {
+            match FileStamp::of(path) {
+                Ok(Some(stamp)) if state.secrets_seen != Some(stamp) => {
+                    match icelatte_wire::secrets::SecretsFile::load_strict(path) {
+                        Ok(loaded) => {
+                            let map = loaded.into_map();
+                            let subjects = map.len();
+                            locked(&self.auth).scram_verifiers = map;
+                            state.secrets_seen = Some(stamp);
+                            tracing::info!(
+                                target: "icelatte::security",
+                                event = "security.secrets_reloaded",
+                                subjects,
+                                "reloaded secrets file"
+                            );
+                        }
+                        Err(e) => {
+                            state.secrets_seen = Some(stamp);
+                            tracing::warn!(
+                                target: "icelatte::security",
+                                event = "security.secrets_reload_failed",
+                                kind = e.kind(),
+                                "secrets file reload failed; keeping previous verifiers"
+                            );
+                        }
+                    }
+                }
+                Ok(None) if state.secrets_seen.is_some() => {
+                    state.secrets_seen = None;
+                    tracing::warn!(
+                        target: "icelatte::security",
+                        event = "security.secrets_reload_failed",
+                        kind = "not_found",
+                        "secrets file missing; keeping previous verifiers"
+                    );
+                }
+                Ok(_) => {}
+                Err(_) => {
+                    tracing::warn!(
+                        target: "icelatte::security",
+                        event = "security.secrets_reload_failed",
+                        kind = "io",
+                        "secrets file stat failed; keeping previous verifiers"
+                    );
+                }
+            }
+        }
+        if let Some(path) = &self.identity_map_path {
+            match FileStamp::of(path) {
+                Ok(Some(stamp)) if state.identity_seen != Some(stamp) => {
+                    let parsed = std::fs::read_to_string(path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|text| {
+                            crate::config::IdentityMap::parse(&text).map_err(|e| e.to_string())
+                        });
+                    match parsed {
+                        Ok(map) => {
+                            let uds = map.uds.len();
+                            let certs = map.certs.len();
+                            {
+                                let mut engine = locked(&self.auth);
+                                engine.uds_map = map.uds;
+                                engine.cert_map = map.certs;
+                            }
+                            state.identity_seen = Some(stamp);
+                            tracing::info!(
+                                target: "icelatte::security",
+                                event = "security.identity_map_reloaded",
+                                uds,
+                                certs,
+                                "reloaded identity map"
+                            );
+                        }
+                        Err(reason) => {
+                            state.identity_seen = Some(stamp);
+                            tracing::warn!(
+                                target: "icelatte::security",
+                                event = "security.identity_map_reload_failed",
+                                reason = %reason,
+                                "identity map reload failed; keeping previous identity map"
+                            );
+                        }
+                    }
+                }
+                Ok(None) if state.identity_seen.is_some() => {
+                    state.identity_seen = None;
+                    tracing::warn!(
+                        target: "icelatte::security",
+                        event = "security.identity_map_reload_failed",
+                        reason = "file not found",
+                        "identity map missing; keeping previous identity map"
+                    );
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!(
+                        target: "icelatte::security",
+                        event = "security.identity_map_reload_failed",
+                        reason = %e,
+                        "identity map stat failed; keeping previous identity map"
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -3375,6 +3624,7 @@ fn authenticate(
     let tls = stream.tls_state();
     // The decision, and for SCRAM the server-final still to send — only
     // once the policy admits the connection as it actually is.
+    shared.refresh_auth_files();
     let (decision, server_final) = {
         let mut engine = locked(&shared.auth);
         match method.as_str() {

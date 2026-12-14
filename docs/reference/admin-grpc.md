@@ -47,7 +47,7 @@ A data-plane client that connects to the admin listener, or an HTTP/2 request on
 | | `Status(DatabaseRequest)` | The database's standing: its last log sequence number and its compaction state |
 | `Metrics` | `Scrape(DatabaseRequest)` | The Prometheus exposition of the database, as text |
 | `SchemaAdmin` | `PlanSchemaTxn(PlanSchemaTxnRequest)` | The dry run of a schema transaction — one verdict per operation, with the rule and the live reference's path where a removal is refused; the schema epoch is unchanged |
-| | `ReloadPolicyTable` | Re-reads `auth.policy_table_path`; a table that does not load leaves the one in force, and a loaded one applies to new connections only |
+| | `ReloadPolicyTable` | Re-reads `auth.policy_table_path` together with any configured `auth.verifier_path` and `auth.identity_map_path`; a file that does not load leaves the running auth configuration in force, and loaded changes apply to new connections only |
 | | `ListSubjects` | The subjects the Host can authenticate — listed, never changed here |
 | `Storage` | `TriggerCompaction(DatabaseRequest)` | The explicit checkpoint; answered with what it left — generation, snapshot, parts and the last log sequence number it folded in |
 

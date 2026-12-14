@@ -31,6 +31,15 @@ and, where a contract decision is involved, its DEC.
   `.github/PULL_REQUEST_TEMPLATE.md`, and structured GitHub issue forms under
   `.github/ISSUE_TEMPLATE/`; updated `CONTRIBUTING.md` with the intake workflow,
   commit-access rules, and AI-assisted contribution policy.
+- **A running Host reads its auth files again when they change (T-421).** A subject
+  created with `icelatte-cli user create`, or a password changed with `user passwd`,
+  while `icelatte serve` runs authenticates on the next connection; the identity map
+  is read again the same way, for Unix-socket peer credentials and for client
+  certificates on the admin listener. A replacement that does not load — malformed,
+  readable by other users, or absent — changes nothing: the previous verifiers and
+  identity map stay in force and one warning names the file. The admin plane's
+  `ReloadPolicyTable` now re-reads the policy table, the secrets file and the identity
+  map together, all-or-nothing.
 - **Second external audit kit — launch and connect (T-523, T-512).** Removed
   internal spec/decision citations from `icelatte-cli --help` and interactive
   `.help` (pinned by `cli/tests/connect.rs`). Updated

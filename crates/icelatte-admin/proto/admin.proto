@@ -75,12 +75,15 @@ service SchemaAdmin {
   // The same engine as the data plane's dry run (§8, §12.33), run as the
   // caller — who needs `administer`, and whose denial is journaled.
   rpc PlanSchemaTxn(PlanSchemaTxnRequest) returns (PlanSchemaTxnResponse) {}
-  // Re-reads `auth.policy_table_path`. A table that does not load leaves
-  // the one in force; a loaded one applies to new connections only.
+  // Re-reads `auth.policy_table_path` together with the secrets file and the
+  // identity map the Host was started with — all-or-nothing: a file that does
+  // not load is the caller's error and leaves the three in force; loaded ones
+  // apply to new connections only.
   rpc ReloadPolicyTable(ReloadPolicyTableRequest)
       returns (ReloadPolicyTableResponse) {}
   // The subjects the Host can authenticate — listed, never changed here
-  // (§12.15: they are created out of band, by the CLI).
+  // (§12.15: they are created out of band, by the CLI). The secrets file and
+  // the identity map are looked at first: a file that changed is read again.
   rpc ListSubjects(ListSubjectsRequest) returns (ListSubjectsResponse) {}
 }
 

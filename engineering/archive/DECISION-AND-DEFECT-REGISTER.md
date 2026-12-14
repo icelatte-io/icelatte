@@ -179,3 +179,4 @@
 | ED-104 | A test could reach the real installation of whoever runs the suite | Fixed | 2026-12-12 | tests/src/evidence.rs, crates/icelatte/src/locate.rs |
 | ED-83 | No standalone user-facing reference of the host configuration's keys | Closed | 2026-12-13 | T-420, `docs/reference/config-keys.md` (generated from `icelatte::config::reference`) |
 | ED-112 | `icelatte serve --help` and `icelatte release --help` answered a usage error before the help | Fixed | 2026-12-13 | T-420, `crates/icelatte/tests/public_help.rs` |
+| ED-98 | A running Host read the secrets file and the identity map once, at start — a subject created or changed while it served was refused until a restart | Fixed | 2026-12-13 | T-421, SPEC-02 §12.61, DEC-60 |
