@@ -80,7 +80,7 @@ A Host has three roots — a data directory, a configuration directory and a run
 └── icelatte.pid
 ```
 
-Each directory `init` writes into must be absent or empty; anything else there is refused and touched by nothing. The data directory is created at mode 0700 and owned by the user that runs `init`; the configuration directory at 0755 — it holds no secret.
+Each directory `init` writes into must be absent or empty; anything else there is refused and touched by nothing. The data directory holds only Host data — keep user examples, schema files, and scripts outside it (for example under `~/.local/share/doc/icelatte/examples/`). The data directory is created at mode 0700 and owned by the user that runs `init`; the configuration directory at 0755 — it holds no secret.
 
 ### The system layout
 

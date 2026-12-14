@@ -302,6 +302,19 @@ predicate call:
 ./icelatte-cli link 0 1 --kind guard --guard running,complete,predicate=amount_gte_10,lag=5000
 ```
 
+Transition timing and actor rules:
+
+- `--lag <ms>` is a cooling-off gate (blocks firing until `ms` of journal time have
+  elapsed since entering `--from`); a bare `--lag` never auto-fires by itself.
+- `--deadline <ms> --on-deadline <transition>` arms a deadline timer that auto-fires
+  `<transition>` (author `timer`) if the node has not left `--from` when `ms` elapse.
+- Omitting `--actor` declares an engine-only transition, triggered only by a guard edge
+  or `--on-deadline`; invoking it directly returns `FORBIDDEN`.
+
+Keep user copies of `examples/` outside the Host data directory (`~/.local/share/icelatte/`
+under `init --user`), for example under `~/.local/share/doc/icelatte/examples/` — `init`
+refuses to initialize into a non-empty directory.
+
 Attribute types: `bool`, `i64`, `f64`, `string`, `bytes`, `timestamp`,
 `duration`, `node_ref`, `decimal(<p>,<s>)`, `enum:<key>`, and `vector<…>`.
 Record literals (`{ f0 = 1, f1 = "x" }`) are used for `action --payload`.

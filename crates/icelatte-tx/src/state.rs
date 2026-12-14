@@ -1574,11 +1574,27 @@ impl EngineState {
                 "",
                 format!("transition fires from `{expected_from}`, node is in `{actual}`"),
             ),
-            NotInvokable { transition, actor } => KernelError::new(
-                codes::FORBIDDEN,
-                "",
-                format!("transition `{transition}` is not invokable by actor {actor:?}"),
-            ),
+            NotInvokable {
+                transition,
+                actor,
+                allowed,
+            } => {
+                let hint = if allowed.is_empty() {
+                    "engine-only transition: fired by a guard edge or a deadline timer, never by a direct action".to_string()
+                } else {
+                    let list = allowed
+                        .iter()
+                        .map(|a| format!("{a:?}").to_ascii_lowercase())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("allowed actors: {list}")
+                };
+                KernelError::new(
+                    codes::FORBIDDEN,
+                    hint,
+                    format!("transition `{transition}` is not invokable by actor {actor:?}"),
+                )
+            }
             Terminal { state } => KernelError::new(
                 codes::TERMINAL,
                 "terminal states are absorbing — create a re-run instance",

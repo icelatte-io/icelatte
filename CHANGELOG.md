@@ -697,6 +697,13 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **Engine-only transition refusal hint, timer/lag documentation, and `init` data-dir
+  guidance (ED-101; T-423).** Invoking an engine-only transition now returns `FORBIDDEN`
+  naming guard edges and deadline timers (and non-empty actor mismatches list allowed
+  actors). Clarified `--lag` (cooling-off gate) vs `--deadline --on-deadline` (auto-fire
+  timer) in the CLI reference, tutorial, and audit kit, and clarified `icelatte init
+  --help`, `NotEmpty`, and installation docs to keep user examples outside the Host
+  data directory (`~/.local/share/doc/icelatte/examples/`).
 - **Missing `secrets.toml` refusal and uniform `AUTH_FAILED` hint (ED-99, ED-100; T-422,
   DEC-61).** `icelatte serve`, `ReloadPolicyTable`, and `icelatte-cli user` now refuse
   by name when `auth.verifier_path` points to a nonexistent secrets file instead of

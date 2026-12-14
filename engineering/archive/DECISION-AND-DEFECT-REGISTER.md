@@ -182,3 +182,4 @@
 | ED-98 | A running Host read the secrets file and the identity map once, at start — a subject created or changed while it served was refused until a restart | Fixed | 2026-12-13 | T-421, SPEC-02 §12.61, DEC-60 |
 | ED-99 | Missing `secrets.toml` silently loaded as empty (`SecretsFile::load` on `NotFound`), permitting silent empty server startup and split-brain credential creation on copied configs | Fixed | 2026-12-14 | T-422, SPEC-02 §12.62, DEC-61 |
 | ED-100 | Data-plane `AUTH_FAILED` refusals emitted an empty hint (`AUTH_FAILED: `) | Fixed | 2026-12-14 | T-422, SPEC-02 §12.62, DEC-61, WPT-4.5 |
+| ED-101 | Documentation conflated `--lag` with `--deadline --on-deadline` and engine-only actor refusal hint was empty | Fixed | 2026-12-14 | T-423, SPEC-01 §9 (SGT-9.3, SGT-9.4) |

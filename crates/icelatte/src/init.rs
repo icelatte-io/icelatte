@@ -72,6 +72,9 @@ pub const INIT_USAGE: &str = "icelatte init [--system | --user | --dir <dir>] [o
                       development is written under the data directory (no port is invented)
   --password-stdin    the first subject's password is one line of stdin;
                       else it is typed twice on the tty — never an argument
+  Each directory init writes into (config and data) must be absent or empty — keep
+  examples, scripts, and other files outside the Host data directory (for example under
+  ~/.local/share/doc/icelatte/examples/).
   Then: icelatte serve";
 
 /// One failure of `init`.
@@ -114,7 +117,8 @@ impl fmt::Display for InitError {
             Self::NotEmpty { dir, first } => write!(
                 f,
                 "{} is not empty (`{first}` is there): init writes into an absent or an \
-                 empty directory — a Host that holds anything is not initialized over",
+                 empty directory — a Host that holds anything is not initialized over; \
+                 keep examples and scripts outside the Host data directory",
                 dir.display()
             ),
             Self::NotOurs { dir, uid, what } => write!(

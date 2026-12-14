@@ -963,3 +963,121 @@ fn f7_a_refusal_names_its_code_once() {
         assert!(stderr.contains(needle), "{args:?}: {stderr}");
     }
 }
+
+/// T-423 (audit S3; ED-101; SPEC-01 §9 SGT-9.3, SGT-9.4):
+/// - `--deadline <ms> --on-deadline <t>` auto-fires via `advance-time`;
+/// - `--lag <ms>` is a cooling-off gate that blocks early firing until elapsed
+///   and never auto-fires by itself;
+/// - invoking an engine-only transition or an actor-mismatched transition
+///   produces an actionable hint naming engine/guard/timer triggers or allowed actors.
+#[test]
+fn t423_timer_deadline_lag_and_engine_only_hint_e2e() {
+    const TIMER_SCHEMA: &str = "\
+graph create pm \"Project management\"
+key-type create ordinal dense ordinal
+attr create title string
+set create meta scalar title
+model create flow finalizing --initial open open running done@success failed@failure
+transition add start --model flow --from open --to running --actor human
+transition add cool_finish --model flow --from running --to done --actor human --lag 500
+transition add agent_finish --model flow --from running --to done --actor agent
+transition add kickoff --model flow --from open --to running --deadline 1000 --on-deadline overdue
+transition add overdue --model flow --from open --to failed
+node-type create task \"Task\" --model flow --key-type ordinal --set meta
+";
+
+    let lab = Lab::new("t423-timers", "pm");
+    let (code, _, stderr) = lab.cli(&["database", "create", "pm"]);
+    assert_eq!(code, 0, "database create: {stderr}");
+    let schema = lab.write("timer-schema.txt", TIMER_SCHEMA);
+    lab.ok(&["schema", "apply", &schema]);
+
+    // Node 0 stays in `open` so `kickoff`'s 1000 ms deadline will fire `overdue`.
+    lab.ok(&[
+        "create-node",
+        "--graph",
+        "pm",
+        "--type",
+        "task",
+        "title=DeadlineTask",
+    ]);
+
+    // 1. Engine-only transition invoked by human names guard/timer triggers.
+    let err = lab.fails(1, &["action", "0", "overdue"]);
+    assert!(
+        err.contains("FORBIDDEN")
+            && err.contains("engine-only transition")
+            && err.contains("guard edge")
+            && err.contains("deadline timer"),
+        "engine-only refusal must explain guard/timer triggers: {err}"
+    );
+
+    // 2. Deadline does not fire early (500 ms < 1000 ms), then auto-fires at 1500 ms.
+    let early = lab.json(&["advance-time", "500000"]);
+    assert_eq!(early[0]["fired"], 0, "{early:?}");
+    let n0 = lab.json(&["read-node", "0"]);
+    assert_eq!(n0[0]["state"], "open", "{n0:?}");
+
+    let expired = lab.json(&["advance-time", "1500000"]);
+    assert_eq!(expired[0]["fired"], 1, "{expired:?}");
+    let n0 = lab.json(&["read-node", "0"]);
+    assert_eq!(n0[0]["state"], "failed", "deadline fired overdue: {n0:?}");
+    let hist0 = lab.json(&["history", "0"]);
+    assert!(
+        hist0.iter().any(|row| row["author"] == "timer"),
+        "timer authored the deadline firing in history: {hist0:?}"
+    );
+
+    // 3. Create node 1 at t = 1500 ms and move it into `running` immediately
+    //    (cancelling its `kickoff` deadline) to exercise `--lag 500` and actor hints.
+    lab.ok(&[
+        "create-node",
+        "--graph",
+        "pm",
+        "--type",
+        "task",
+        "title=LagTask",
+    ]);
+    lab.ok(&["action", "1", "start"]);
+
+    // Actor mismatch on non-empty actor transition names allowed actors.
+    let err = lab.fails(1, &["action", "1", "agent_finish"]);
+    assert!(
+        err.contains("FORBIDDEN") && err.contains("allowed actors: agent"),
+        "actor mismatch must list allowed actors: {err}"
+    );
+
+    // 4. `--lag 500` blocks early firing (0 ms and 200 ms elapsed) and shows
+    //    `lag_pending` in `blockers`.
+    let err = lab.fails(1, &["action", "1", "cool_finish"]);
+    assert!(err.contains("lag 500 ms not elapsed"), "{err}");
+
+    let blockers = lab.json(&["blockers", "1"]);
+    assert!(
+        blockers
+            .iter()
+            .any(|b| b["kind"] == "lag_pending" && b["transition"] == "cool_finish"),
+        "blockers reports lag_pending: {blockers:?}"
+    );
+
+    lab.ok(&["advance-time", "1700000"]);
+    let err = lab.fails(1, &["action", "1", "cool_finish"]);
+    assert!(err.contains("lag 500 ms not elapsed"), "{err}");
+
+    // Advancing past the 500 ms lag (t = 2100 ms) does NOT auto-fire `--lag`:
+    // node 1 stays in `running` until explicitly invoked, then succeeds.
+    let past_lag = lab.json(&["advance-time", "2100000"]);
+    assert_eq!(
+        past_lag[0]["fired"], 0,
+        "bare lag never auto-fires: {past_lag:?}"
+    );
+    let n1 = lab.json(&["read-node", "1"]);
+    assert_eq!(
+        n1[0]["state"], "running",
+        "still running until invoked: {n1:?}"
+    );
+
+    lab.ok(&["action", "1", "cool_finish"]);
+    let n1 = lab.json(&["read-node", "1"]);
+    assert_eq!(n1[0]["state"], "done", "invokable once lag elapsed: {n1:?}");
+}

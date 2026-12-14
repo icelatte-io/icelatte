@@ -1434,3 +1434,36 @@ fn the_server_binary_is_driven_by_the_client_crate() {
         );
     }
 }
+
+/// T-423 (audit S10): `init --help` and the non-empty-directory refusal state
+/// clearly that the Host data directory holds only Host data and point user
+/// examples to a separate path (`~/.local/share/doc/icelatte/examples/`).
+#[test]
+fn t423_init_help_and_non_empty_dir_guidance() {
+    let bases = Bases::new("t423-non-empty");
+    let env = bases.env();
+    let (code, stdout, stderr) = run_in(&env, &["init", "--help"], "");
+    assert_eq!(code, 0, "init --help exits 0: {stderr}");
+    assert!(
+        stdout.contains("absent or empty")
+            && stdout.contains("~/.local/share/doc/icelatte/examples/"),
+        "init --help documents data-dir separation and examples home:\n{stdout}"
+    );
+
+    let data = bases.data.join("icelatte");
+    std::fs::create_dir_all(data.join("examples")).expect("stray examples dir");
+    std::fs::write(data.join("examples/schema.txt"), "# stray example\n").expect("write");
+
+    let (code, _, stderr) = run_in(&env, &["init", "--user", "--password-stdin"], "pass\n");
+    assert_ne!(code, 0, "non-empty user data dir must refuse");
+    assert!(
+        stderr.contains("is not empty")
+            && stderr.contains("examples")
+            && stderr.contains("outside the Host data directory"),
+        "non-empty refusal guides user away from data dir:\n{stderr}"
+    );
+    assert!(
+        !bases.config.join("icelatte/config.toml").exists(),
+        "refused init writes nothing"
+    );
+}

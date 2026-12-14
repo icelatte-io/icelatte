@@ -424,9 +424,14 @@ fn actor_law_enforced_at_dispatch() {
         .apply_action(t1, &key("start"), ActorClass::Agent, "agent:x", None)
         .expect_err("start is Human-only");
     match err {
-        DispatchError::NotInvokable { transition, actor } => {
+        DispatchError::NotInvokable {
+            transition,
+            actor,
+            allowed,
+        } => {
             assert_eq!(transition, key("start"));
             assert_eq!(actor, ActorClass::Agent);
+            assert_eq!(allowed, vec![ActorClass::Human]);
         }
         other => panic!("got {other:?}"),
     }

@@ -416,7 +416,21 @@ Effects: `spawn:<type>`, `select_branch`, `cancel_siblings`.
 
 A state lock names the sets that stay **writable** while a node is in the state:
 `--lock running=task_table` leaves only `task_table` writable in `running`; a write to
-any other set is refused `FORBIDDEN` until the node leaves the state. The scopes a
+any other set is refused `FORBIDDEN` until the node leaves the state.
+
+Timing and actor rules on a transition:
+
+- `--lag <ms>` is a cooling-off gate: the transition cannot fire until `ms` of journal
+  time have elapsed since the node entered `--from`. A bare `--lag` never auto-fires by
+  itself.
+- `--deadline <ms> --on-deadline <transition>` arms a deadline timer: if the node is
+  still in `--from` when `ms` elapse, the engine fires `<transition>` automatically with
+  author `timer`.
+- Omitting `--actor` declares an engine-only transition, triggered only by a
+  `--kind guard` edge or by `--on-deadline`; invoking it directly is refused
+  `FORBIDDEN`.
+
+The scopes a
 role takes are `read-subtree`, `write-structure`, `write-attribute`, `invoke-action`
 and `administer`. Grants are given by the `grant` and `revoke` commands, not by a
 schema line.
@@ -640,7 +654,10 @@ What it writes, and what it is:
 | a certificate, with `--tcp` | the data directory: `tls/` | self-signed, for development |
 
 The data directory is created at 0700 and owned by the user that runs `init`;
-the configuration directory at 0755 — it holds no secret. The password is one
+the configuration directory at 0755 — it holds no secret. Each directory `init`
+writes into must be absent or empty: keep examples, schema files, and scripts
+outside the Host data directory (for example under
+`~/.local/share/doc/icelatte/examples/`). The password is one
 line of stdin with `--password-stdin`, or typed twice on the tty (`password:`,
 `again:`); it is never an argument and never empty. The output lists what was
 written and says how to start and how to connect — the run of this build:

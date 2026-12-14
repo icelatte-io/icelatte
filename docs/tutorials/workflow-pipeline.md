@@ -123,7 +123,7 @@ A person who tries to close it by hand is refused — `settle` is not theirs to 
 
 ```text
 $ icelatte-cli action 0 settle
-icelatte-cli: FORBIDDEN: transition `settle` is not invokable by actor Human
+icelatte-cli: FORBIDDEN: engine-only transition: fired by a guard edge or a deadline timer, never by a direct action — transition `settle` is not invokable by actor Human
 ```
 
 ## A deadline

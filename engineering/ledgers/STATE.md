@@ -42,20 +42,22 @@
 - **In review — `T-421`, hot reload of the auth files (2026-12-13, `DEC-60`):** pushed to
   `origin/main` (`13d759d`; IANA guide refined in `ffee63d`).
 - **In review — `T-422`, refuse missing `secrets.toml` and uniform `AUTH_FAILED` hint
-  (2026-12-14, `DEC-61`):** `SecretsFile::load` refuses absent files (`Missing`); `serve`,
-  `ReloadPolicyTable`, and `user list|passwd|drop` (plus `user create` via config) fail by
-  name without creating a split-brain secrets file (only `init` or `user create --secrets`
-  initializes a new file); every data-plane `AUTH_FAILED` carries the uniform non-oracle
-  hint `"authentication failed"` (WPT-4.5 preserved). 9 of 9 mutants killed.
+  (2026-12-14, `DEC-61`):** pushed to `origin/main` (`1aed986`).
+- **In review — `T-423`, timer/lag docs, engine-only actor hint, CLI deadline/lag e2e,
+  and `init --user` data-dir guidance (2026-12-14, ED-101, S10):** `NotInvokable` names
+  engine/guard/timer triggers (or allowed actors); `--lag` vs `--deadline --on-deadline`
+  clarified in docs and kit; `init --help`, `NotEmpty`, and docs separate user examples
+  (`~/.local/share/doc/icelatte/examples/`) from the Host data directory. 5 of 5 mutants
+  killed.
 - **Aligned execution sequence (AGENTS rule 16):**
-  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-422 in review; T-423..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-423 in review; T-424..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
 1. Submit the IANA User Port application (`icelatte` / `24042/tcp`) following
    `engineering/IANA-PORT-REGISTRATION.md` (filled local copy in `.local-research/iana/`;
    1–2 month Expert Review lead time).
-2. Continue `M4.2` in strict ascending order: `T-423 → T-424 → T-425 → T-426 → T-427 → T-428 → T-429` (after `SQ-88` DEC) `→ T-430`.
+2. Continue `M4.2` in strict ascending order: `T-424 → T-425 → T-426 → T-427 → T-428 → T-429` (after `SQ-88` DEC) `→ T-430`.
 3. Review `T-420` (Supervisor); owner decides on a task tag and on the open `T-420` items
    (`SQ-87`, `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
 4. The first `v…` tag cut after `T-420` is the first release with a documentation bundle:

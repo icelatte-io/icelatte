@@ -154,10 +154,12 @@ pub enum DispatchError {
         expected_from: Key,
         actual: Key,
     },
-    /// Actor class not in the transition's invokable set.
+    /// Actor class not in the transition's invokable set. `allowed` is empty
+    /// for engine-only transitions (guard/timer triggered).
     NotInvokable {
         transition: Key,
         actor: ActorClass,
+        allowed: Vec<ActorClass>,
     },
     /// R5: action targeting a terminal-state node.
     Terminal {
@@ -198,11 +200,27 @@ impl fmt::Display for DispatchError {
                     "state mismatch: transition fires from `{expected_from}`, node is `{actual}`"
                 )
             }
-            DispatchError::NotInvokable { transition, actor } => {
-                write!(
-                    f,
-                    "transition `{transition}` is not invokable by actor {actor:?}"
-                )
+            DispatchError::NotInvokable {
+                transition,
+                actor,
+                allowed,
+            } => {
+                if allowed.is_empty() {
+                    write!(
+                        f,
+                        "transition `{transition}` is engine-only (guard/timer triggered) and is not invokable by actor {actor:?}"
+                    )
+                } else {
+                    let names: Vec<String> = allowed
+                        .iter()
+                        .map(|a| format!("{a:?}").to_ascii_lowercase())
+                        .collect();
+                    write!(
+                        f,
+                        "transition `{transition}` is not invokable by actor {actor:?} (allowed actors: {})",
+                        names.join(", ")
+                    )
+                }
             }
             DispatchError::Terminal { state } => {
                 write!(
@@ -726,6 +744,7 @@ impl Machine {
             return Err(DispatchError::NotInvokable {
                 transition: transition_key.clone(),
                 actor,
+                allowed: t.actors.clone(),
             });
         }
         self.check_ungated(node, transition_key, actor, payload)
@@ -1418,6 +1437,7 @@ impl Machine {
             return Err(DispatchError::NotInvokable {
                 transition: transition_key.clone(),
                 actor: author,
+                allowed: t.actors.clone(),
             });
         }
         self.fire_engine(node, transition_key, author, subject)
