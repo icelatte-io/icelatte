@@ -27,6 +27,8 @@ shown as it comes and kept whole as `docker/verify-docker.out`, under a header
 that says when it ran and how it ended. It is scanned like every other file
 of the package — for internal vocabulary and for secrets, whose values are
 replaced before the transcript is kept — and it is covered by `SHA256SUMS`.
+The server's log is kept plain: its colour escapes are removed, and the header
+counts them.
 """
 
 import argparse
@@ -129,6 +131,11 @@ def verify_docker(kit_dir):
     ended = datetime.datetime.now(datetime.timezone.utc)
     took = datetime.timedelta(seconds=int(time.monotonic() - clock))
     text, redacted = redact("".join(shown))
+    # The server colours its log on a pipe as well; a kept transcript is plain,
+    # as a report's logs are.
+    ansi = runner().ANSI
+    coloured = sum(1 for line in text.splitlines() if ansi.search(line))
+    text = ansi.sub("", text)
     header = [
         "# The Docker acceptance run on this package, from the package alone.",
         "# Every stage is a `docker compose` call against the stack of docker/: the image",
@@ -141,6 +148,8 @@ def verify_docker(kit_dir):
         header.append(
             f"# {redacted} secret-shaped value(s) in this transcript were replaced by <redacted>."
         )
+    if coloured:
+        header.append(f"# Colour escapes were removed from {coloured} line(s) of the transcript.")
     (kit_dir / "docker" / "verify-docker.out").write_text("\n".join(header) + "\n" + text)
     return code
 
@@ -262,8 +271,9 @@ def copy_tests(report, kit_dir):
         f"| **total** | | **{total}** | **{total}** |",
         "",
         f"In all, {launches} processes of the release binaries were started by these tests; "
-        "each has its command line paired beside its own log and output. {sessions} of them were "
-        "`shell` or `script -` sessions, and each keeps its whole output as a transcript.",
+        "each has its command line paired beside its own log and output. "
+        f"{sessions} of them were `shell` or `script -` sessions, and each keeps its whole "
+        "output as a transcript.",
     ]
     (kit_dir / "tests").mkdir(parents=True, exist_ok=True)
     (kit_dir / "tests" / "SUMMARY.md").write_text("\n".join(lines) + "\n")

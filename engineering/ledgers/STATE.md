@@ -59,23 +59,42 @@
   range's end), a 64-answer strictly consistent cache, `fired` holding guard
   firings. 10 of 10 mutants killed; `live == checkpoint + reopen` byte-identical.
   The ledger's growth at 1M+ nodes is `T-500.1`'s (SQ-89) input.
+- **In review — `T-426`, session transcripts kept whole, the Docker transcript
+  in the kit, and two databases under two writers (2026-12-14, audit test gaps
+  #1, #7, #8):** `evidence::Spawned::settle_both` records both pipes of a
+  drained launch and reads them back; `icelatte_tests::piped::Session` is the
+  harness (`shell`, `script_stream`, `client_server_e2e`), checking at the end
+  that the transcript is the lines handed over and, in a report run, that the
+  kept files are the bytes handed over; a `script`/`shell` launch without kept
+  answers is UNPAIRED in a report and refuses a kit; `audit-kit.py
+  --verify-docker` keeps `docker/verify-docker.out` (the nine stages, then the
+  server container's own log) under `SHA256SUMS`;
+  `two_databases_take_concurrent_writers_over_one_running_server` (two open
+  transactions, forty writes from each writer at once, node ids, state,
+  journals and watches apart, the same snapshot after a stop and a restart).
+  31 of 31 mutants killed. Release report
+  `.reports/006-2026-12-14-release-full-b348105`: 970/970, 959 pairs, 0 unpaired,
+  0 secret hits, sessions with their transcript 44 of 44.
 - **Aligned execution sequence (AGENTS rule 16):**
-  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-425 in review; T-426..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-426 in review; T-427..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
-1. **Resume `M4.2` at `T-426`** (the next task in strict order; nothing of it is
-   started): evidence transcript persistence (`evidence::Spawned::settle_both`, so
-   `shell` and `script -` keep their stdout in `app/*.stdout`), a two-database
-   concurrent-writer e2e on one running `icelatte serve`, and the
-   `verify-docker.sh` transcript. Then `T-427 → T-428 → T-429` (after the `SQ-88`
+1. **Resume `M4.2` at `T-427`** (the next task in strict order; nothing of it is
+   started): the interactive shell's line editing, history, completion and the
+   shared TTY renderer, with PTY tests — its sessions go through
+   `icelatte_tests::piped::Session` where no pty is needed, and its transcripts
+   are kept as every session's are. Then `T-428 → T-429` (after the `SQ-88`
    DEC) `→ T-430`. Every task: contract review first, mutants, full workspace,
-   docs gate, `examples/run.sh`, ledgers, CHANGELOG.
+   docs gate, `examples/run.sh`, ledgers, CHANGELOG. The final-audit kit (the
+   mailbox's next number) is built with `--verify-docker`, so it carries
+   `docker/verify-docker.out`.
 2. **Owner:** submit the IANA User Port application (`icelatte` / `24042/tcp`) —
    the filled copy is gitignored in `.local-research/iana/application-2026-12-14.md`;
    one identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
    `iana@icelatte.io`); the form has no phone field; 1–2 month Expert Review.
-3. **Supervisor review** of `T-420`..`T-425` (all pushed; `main` is `1dafb89`).
+3. **Supervisor review** of `T-420`..`T-426` (all pushed; `main` is the
+   `T-426` record commit).
    Owner decides on task tags and on the open `T-420` items (`SQ-87`,
    `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
 4. The first `v…` tag cut after `T-420` is the first release with a documentation
@@ -98,7 +117,12 @@
   `/tmp/opencode/mutcopy`, target `/tmp/opencode/mut-target`): `mutsync.sh`, then the
   baseline of the mutant's own test in the copy, then the detached run and
   `wait_on.sh`. A surviving mutant has so far always meant a weak test, never an
-  equivalent mutant — strengthen the test, do not retire the mutant.
+  equivalent mutant — strengthen the test, do not retire the mutant. Two ways a
+  mutant lies, both met on `T-426`: a test that execs another package's binary
+  runs the stale one unless the command builds it (`sh -c "cargo build -p … &&
+  cargo test …"`), and a harness made to wait forever is a TIMEOUT — give it a
+  bound (`piped::Session` waits five seconds after a kill). Both are in
+  `tools/mutation/README.md`. `--check` reads the copy: `mutsync.sh` first.
 - **Long runs** go detached (`setsid nohup … &`) with the log under `/tmp/opencode/`
   and are polled in slices (AGENTS rule 15).
 - **Auditor material** (read-only, never tracked): `~/dev/isolated/icelatte-reports/
@@ -126,8 +150,16 @@
 - **Reporting style:** Use structured Markdown with headings, tables, and highlights.
 - **Observed, not started by this session:** a `icelatte serve` from another checkout
   (`~/dev/sandbox/icelatte`) was running throughout; it holds that checkout's databases.
-- **Mutation specs by task:** `tools/mutation/mutants_t421.py` .. `mutants_t425.py`
-  (14, 9, 5, 10, 10 mutants — all killed).
-- **Counts at handoff:** 961 workspace tests green; `main` == `origin/main` at
-  `1dafb89`; working tree clean; CI green on every push since the Actions allow-list
-  was fixed.
+- **Mutation specs by task:** `tools/mutation/mutants_t421.py` .. `mutants_t426.py`
+  (14, 9, 5, 10, 10, 31 mutants — all killed).
+- **Evidence harnesses:** a piped session is `icelatte_tests::piped::Session`
+  (`engineering/TEST-EVIDENCE.md`); `evidence::output` for a one-shot launch;
+  `settle` only where a test merged the two pipes (the pooler's binary test).
+- **Reports and kits at handoff:** release report
+  `.reports/006-2026-12-14-release-full-b348105` (gitignored); the `T-426`
+  verification kit with its Docker transcript in scratch
+  `/tmp/opencode/t426-kit/001-2026-12-14-t426-docker-transcript` — the mailbox's
+  next number is left for the final audit.
+- **Counts at handoff:** 970 workspace tests green; `main` == `origin/main` at
+  the `T-426` record commit; working tree clean; CI green on every push since the
+  Actions allow-list was fixed.

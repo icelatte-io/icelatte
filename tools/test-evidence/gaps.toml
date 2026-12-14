@@ -168,6 +168,7 @@ notes = [
 [set."icelatte-pooler.binary"]
 notes = [
   "The pooler has no `log_dest`/`log_format` knobs: it logs text to stderr, always. Its pairs are matched on time and events, never on JSON fields. A config home for the pooler's log has no task — to propose with **T-503**.",
+  "The running pooler's two pipes are read merged into one text and handed over as the log; its stdout is not kept apart (the record says `answers_source: none`) — the one launch of a report without kept answers. A reader per pipe would keep them; no task owns it.",
 ]
 
 # ---- integration: the in-process sets that stand out -----------------------
