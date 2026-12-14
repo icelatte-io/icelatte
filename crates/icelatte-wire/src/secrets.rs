@@ -56,6 +56,12 @@ pub enum SecretsError {
         path: PathBuf,
         mode: u32,
     },
+    /// The file is not there (SPEC-02 §12.62, DEC-61). Never an empty
+    /// subject set in its place: a Host does not start without its secrets
+    /// file, and no command creates a file at a path a configuration names.
+    Missing {
+        path: PathBuf,
+    },
     Io {
         path: PathBuf,
         reason: String,
@@ -78,6 +84,9 @@ impl fmt::Display for SecretsError {
                 "secrets file {} is readable by group or other (mode {mode:o}); it must be 0600",
                 path.display()
             ),
+            Self::Missing { path } => {
+                write!(f, "secrets file {} does not exist", path.display())
+            }
             Self::Io { path, reason } => write!(f, "secrets file {}: {reason}", path.display()),
             Self::Random { reason } => write!(f, "random source: {reason}"),
         }
@@ -85,11 +94,14 @@ impl fmt::Display for SecretsError {
 }
 
 impl SecretsError {
+    /// What kind of failure this is — one word a log line may carry, where
+    /// a message might name a subject or a path.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Parse { .. } => "parse",
             Self::Malformed { .. } => "malformed",
             Self::TooOpen { .. } => "too_open",
+            Self::Missing { .. } => "missing",
             Self::Io { .. } => "io",
             Self::Random { .. } => "random",
         }
@@ -161,24 +173,34 @@ impl SecretsFile {
         Ok(Self { subjects })
     }
 
-    /// Load a secrets file. An absent file is a host without subjects; a
+    /// Load a secrets file that must be there (SPEC-02 §12.62, DEC-61).
+    /// An absent file is `Missing` — never an empty subject set in its
+    /// place, which a Host would then serve and authenticate against; a
     /// file readable by group or other is refused.
     pub fn load(path: &Path) -> Result<Self, SecretsError> {
-        let text = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
-            Err(e) => return Err(io(path, e)),
-        };
+        let text = fs::read_to_string(path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => SecretsError::Missing {
+                path: path.to_path_buf(),
+            },
+            _ => io(path, e),
+        })?;
         check_private(path)?;
         Self::parse(&text)
     }
 
-    /// Load an existing secrets file strictly: an absent file is refused with
-    /// an I/O error rather than returning an empty subject set.
-    pub fn load_strict(path: &Path) -> Result<Self, SecretsError> {
-        let text = fs::read_to_string(path).map_err(|e| io(path, e))?;
-        check_private(path)?;
-        Self::parse(&text)
+    /// Load a secrets file a subject is about to be added to, where the
+    /// file may be new: an absent file is an empty one, and the first
+    /// subject makes it. The one caller is `user create` on a path named
+    /// explicitly on the command line — a configuration never leads here.
+    pub fn load_or_empty(path: &Path) -> Result<Self, SecretsError> {
+        match fs::read_to_string(path) {
+            Ok(text) => {
+                check_private(path)?;
+                Self::parse(&text)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(io(path, e)),
+        }
     }
 
     /// The file text — a pure function of the content (key order, header

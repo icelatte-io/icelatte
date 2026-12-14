@@ -697,6 +697,14 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **Missing `secrets.toml` refusal and uniform `AUTH_FAILED` hint (ED-99, ED-100; T-422,
+  DEC-61).** `icelatte serve`, `ReloadPolicyTable`, and `icelatte-cli user` now refuse
+  by name when `auth.verifier_path` points to a nonexistent secrets file instead of
+  starting with an empty subject set or creating a split-brain file beside a copied
+  configuration (only `icelatte init` and `user create --secrets <file>` create a new
+  secrets file). Data-plane `AUTH_FAILED` refusals now carry the uniform non-oracle hint
+  `"authentication failed"` across unknown subject, wrong password, missing identity
+  mapping, and policy mismatch.
 - **`icelatte serve --help` and `icelatte release --help`** print the usage and
   succeed, where they answered a usage error first (ED-112, T-420); `icelatte --help`
   names no internal plan or document (T-420).

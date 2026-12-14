@@ -94,9 +94,40 @@ fn new_password(stdin: bool) -> Result<String, CliError> {
     })
 }
 
+fn load_existing(global: &Global, path: &Path) -> Result<SecretsFile, CliError> {
+    SecretsFile::load(path).map_err(|e| match e {
+        SecretsError::Missing { path } => match global.secrets() {
+            Some(_) => CliError::Secrets(Box::new(SecretsError::Missing { path })),
+            None => {
+                let raw = global
+                    .config()
+                    .map(|c| c.auth.verifier_path)
+                    .unwrap_or_default();
+                let source = global
+                    .located()
+                    .map(|l| l.source().to_string())
+                    .unwrap_or_default();
+                CliError::Failed(format!(
+                    "secrets file {} does not exist (auth.verifier_path = `{raw}`, resolved from {source}) — \
+                     run `icelatte init`, pass `--secrets <file>`, or set auth.verifier_path to the Host's secrets file",
+                    path.display()
+                ))
+            }
+        },
+        other => CliError::Secrets(Box::new(other)),
+    })
+}
+
 fn create(global: &Global, name: &str, stdin: bool, out: &mut Out) -> Result<(), CliError> {
     let path = secrets_path(global)?;
-    let mut file = SecretsFile::load(&path)?;
+    // Only `--secrets <file>` may create a new secrets file; a path taken from
+    // `auth.verifier_path` must already exist so a relocated config file never
+    // silently creates a split-brain credential store (SPEC-02 §12.62, DEC-61).
+    let mut file = if global.secrets().is_some() {
+        SecretsFile::load_or_empty(&path)?
+    } else {
+        load_existing(global, &path)?
+    };
     if file.contains(name) {
         return Err(refused(
             codes::ALREADY_EXISTS,
@@ -117,7 +148,7 @@ fn create(global: &Global, name: &str, stdin: bool, out: &mut Out) -> Result<(),
 
 fn passwd(global: &Global, name: &str, stdin: bool, out: &mut Out) -> Result<(), CliError> {
     let path = secrets_path(global)?;
-    let mut file = SecretsFile::load(&path)?;
+    let mut file = load_existing(global, &path)?;
     if !file.contains(name) {
         return Err(refused(
             codes::NOT_FOUND,
@@ -180,7 +211,7 @@ fn drop(global: &Global, name: &str, out: &mut Out) -> Result<(), CliError> {
             grants.join("; "),
         ));
     }
-    let mut file = SecretsFile::load(&path)?;
+    let mut file = load_existing(global, &path)?;
     if !file.remove(name) {
         return Err(refused(
             codes::NOT_FOUND,
@@ -198,7 +229,8 @@ fn drop(global: &Global, name: &str, out: &mut Out) -> Result<(), CliError> {
 }
 
 fn list(global: &Global, out: &mut Out) -> Result<(), CliError> {
-    let file = SecretsFile::load(&secrets_path(global)?)?;
+    let path = secrets_path(global)?;
+    let file = load_existing(global, &path)?;
     let rows: Vec<Vec<Dual>> = file
         .names()
         .into_iter()

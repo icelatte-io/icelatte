@@ -469,8 +469,17 @@ pub fn load_auth_engine(
         "auth.policy_table_path",
     )?)
     .map_err(|e| HostServeError::Auth(format!("policy table: {e}")))?;
-    let secrets = SecretsFile::load(&under(located, &auth.verifier_path, "auth.verifier_path")?)
-        .map_err(|e| HostServeError::Auth(format!("secrets file: {e}")))?;
+    let verifier_path = under(located, &auth.verifier_path, "auth.verifier_path")?;
+    let secrets = SecretsFile::load(&verifier_path).map_err(|e| match e {
+        icelatte_wire::secrets::SecretsError::Missing { path } => HostServeError::Auth(format!(
+            "auth.verifier_path: secrets file {} does not exist (resolved from {} via {}); \
+             run `icelatte init` or point auth.verifier_path at an existing secrets file",
+            path.display(),
+            auth.verifier_path,
+            located.source()
+        )),
+        other => HostServeError::Auth(format!("secrets file: {other}")),
+    })?;
     let identity = IdentityMap::parse(&read(
         located,
         &auth.identity_map_path,

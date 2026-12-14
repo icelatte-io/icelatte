@@ -645,3 +645,142 @@ fn a_subject_s_name_is_a_key() {
         "subject\na\nagent_7\ntimer\nu7\n"
     );
 }
+
+/// T-422 (audit S2; ED-99; DEC-61): keeping DEC-49 D4's config-relative rule,
+/// a copied config whose `auth.verifier_path` points to a missing file refuses
+/// on `user list`, `passwd`, `drop`, AND `create`, without ever creating a
+/// split-brain secrets file. Only an explicit `--secrets <file>` lets `user
+/// create` initialize a new secrets file.
+#[test]
+fn t422_missing_secrets_refuses_without_split_brain() {
+    let _alone = alone();
+    let base = temp("t422-split-brain");
+    let data = base.join("data");
+    let copied = base.join("copied");
+    std::fs::create_dir_all(&data).expect("mkdir data");
+    std::fs::create_dir_all(&copied).expect("mkdir copied");
+
+    let mut cfg = load_profile("dev").expect("dev profile");
+    cfg.host.data_dir = data.display().to_string();
+    cfg.network.listen_uds = base.join("l.sock").display().to_string();
+    cfg.auth.policy_table_path = "policies.toml".into();
+    cfg.auth.verifier_path = "secrets.toml".into();
+    cfg.auth.identity_map_path = "identity.toml".into();
+
+    let mut host = Host::open(&data).expect("host");
+    host.create_database("demo", &kernel_options(&cfg, monotonic_clock()))
+        .expect("create demo");
+
+    let copied_cfg = copied.join("config.toml");
+    std::fs::write(&copied_cfg, cfg.to_toml().expect("toml")).expect("write copied config");
+    let cfg_s = copied_cfg.to_str().expect("utf8");
+    let expected_missing = copied.join("secrets.toml");
+    let missing_s = expected_missing.display().to_string();
+
+    for (args, stdin) in [
+        (vec!["--config", cfg_s, "user", "list"], ""),
+        (
+            vec![
+                "--config",
+                cfg_s,
+                "user",
+                "create",
+                "bob",
+                "--password-stdin",
+            ],
+            "pw\n",
+        ),
+        (
+            vec![
+                "--config",
+                cfg_s,
+                "user",
+                "passwd",
+                "bob",
+                "--password-stdin",
+            ],
+            "pw\n",
+        ),
+        (
+            vec!["--config", cfg_s, "--db", "demo", "user", "drop", "bob"],
+            "",
+        ),
+    ] {
+        let stderr = fails(1, &args, stdin);
+        assert!(
+            stderr.contains(&missing_s) && stderr.contains("auth.verifier_path"),
+            "{args:?} must name the missing path and key: {stderr}"
+        );
+        assert!(
+            !expected_missing.exists(),
+            "{args:?} must never create a split-brain secrets file"
+        );
+    }
+
+    let explicit = base.join("explicit-secrets.toml");
+    let explicit_s = explicit.to_str().expect("utf8");
+    for (args, stdin) in [
+        (
+            vec!["--config", cfg_s, "--secrets", explicit_s, "user", "list"],
+            "",
+        ),
+        (
+            vec![
+                "--config",
+                cfg_s,
+                "--secrets",
+                explicit_s,
+                "user",
+                "passwd",
+                "bob",
+                "--password-stdin",
+            ],
+            "pw\n",
+        ),
+        (
+            vec![
+                "--config",
+                cfg_s,
+                "--secrets",
+                explicit_s,
+                "--db",
+                "demo",
+                "user",
+                "drop",
+                "bob",
+            ],
+            "",
+        ),
+    ] {
+        let stderr = fails(1, &args, stdin);
+        assert!(
+            stderr.contains(explicit_s) && stderr.contains("does not exist"),
+            "{args:?} must refuse absent --secrets file: {stderr}"
+        );
+    }
+
+    ok(
+        &[
+            "--config",
+            cfg_s,
+            "--secrets",
+            explicit_s,
+            "user",
+            "create",
+            "bob",
+            "--password-stdin",
+        ],
+        "pw\n",
+    );
+    assert!(
+        explicit.is_file(),
+        "explicit --secrets create wrote the file"
+    );
+    assert_eq!(
+        ok(
+            &["--config", cfg_s, "--secrets", explicit_s, "user", "list"],
+            ""
+        ),
+        "subject\nbob\n"
+    );
+}

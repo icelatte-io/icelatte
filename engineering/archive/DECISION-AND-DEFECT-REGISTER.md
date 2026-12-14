@@ -180,3 +180,5 @@
 | ED-83 | No standalone user-facing reference of the host configuration's keys | Closed | 2026-12-13 | T-420, `docs/reference/config-keys.md` (generated from `icelatte::config::reference`) |
 | ED-112 | `icelatte serve --help` and `icelatte release --help` answered a usage error before the help | Fixed | 2026-12-13 | T-420, `crates/icelatte/tests/public_help.rs` |
 | ED-98 | A running Host read the secrets file and the identity map once, at start — a subject created or changed while it served was refused until a restart | Fixed | 2026-12-13 | T-421, SPEC-02 §12.61, DEC-60 |
+| ED-99 | Missing `secrets.toml` silently loaded as empty (`SecretsFile::load` on `NotFound`), permitting silent empty server startup and split-brain credential creation on copied configs | Fixed | 2026-12-14 | T-422, SPEC-02 §12.62, DEC-61 |
+| ED-100 | Data-plane `AUTH_FAILED` refusals emitted an empty hint (`AUTH_FAILED: `) | Fixed | 2026-12-14 | T-422, SPEC-02 §12.62, DEC-61, WPT-4.5 |

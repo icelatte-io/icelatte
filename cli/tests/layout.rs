@@ -88,6 +88,9 @@ fn make_portable(data: &Path) -> (PathBuf, HostConfig) {
         config.to_toml().expect("the file"),
     )
     .expect("the configuration beside the data");
+    icelatte_wire::secrets::SecretsFile::default()
+        .save(&data.join("secrets.toml"))
+        .expect("the secrets file beside the data");
     (data.to_path_buf(), config)
 }
 

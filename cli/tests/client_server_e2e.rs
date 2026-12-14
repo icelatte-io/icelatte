@@ -603,7 +603,10 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
         &["--connect", &tcp_url, "status"],
     );
     assert_eq!(code, 1, "wrong password refused: {err}");
-    assert!(err.contains("AUTH_FAILED"), "{err}");
+    assert!(
+        err.contains("AUTH_FAILED: authentication failed"),
+        "uniform non-empty hint on AUTH_FAILED: {err}"
+    );
 
     // 5. Stop the server cleanly via SIGTERM; verify its flushed JSON log file
     //    exports and verifies via `audit export` + `audit verify`.
@@ -697,7 +700,11 @@ fn user_and_backup_workflows_under_config_file() {
     let (code, _, err) = run_cli(&[], &["--config", &cfg_s, "database", "create", "ops"]);
     assert_eq!(code, 0, "{err}");
 
-    // `user create`, `passwd`, `list`, `drop` under `--config`.
+    // `user create` under `--config` refuses while `secrets.toml` is absent
+    // (T-422 / DEC-61: never silently create a split-brain secrets file); an
+    // explicit `--secrets` path initializes it, after which `--config` manages
+    // it cleanly.
+    let secrets_s = data_dir.join("secrets.toml").display().to_string();
     let (code, _, err) = run_bin(
         &cli_bin(),
         &[],
@@ -711,7 +718,32 @@ fn user_and_backup_workflows_under_config_file() {
             "--password-stdin".into(),
         ],
     );
-    assert_eq!(code, 0, "user create: {err}");
+    assert_eq!(
+        code, 1,
+        "missing secrets.toml refused under --config: {err}"
+    );
+    assert!(
+        err.contains("does not exist") && err.contains("auth.verifier_path"),
+        "{err}"
+    );
+    assert!(!data_dir.join("secrets.toml").exists());
+
+    let (code, _, err) = run_bin(
+        &cli_bin(),
+        &[],
+        Some(b"user-pass-1\n"),
+        &[
+            "--config".into(),
+            cfg_s.clone(),
+            "--secrets".into(),
+            secrets_s,
+            "user".into(),
+            "create".into(),
+            "operator".into(),
+            "--password-stdin".into(),
+        ],
+    );
+    assert_eq!(code, 0, "user create with explicit --secrets: {err}");
 
     let (code, _, err) = run_bin(
         &cli_bin(),

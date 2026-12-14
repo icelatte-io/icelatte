@@ -1121,19 +1121,14 @@ impl AdminSource for AdminLine {
                         let stamp = FileStamp::of(vp).map_err(|e| {
                             AdminError::InvalidArgument(format!("{}: {e}", vp.display()))
                         })?;
-                        if stamp.is_none() && files.secrets_seen.is_none() {
-                            None
-                        } else {
-                            let loaded = icelatte_wire::secrets::SecretsFile::load_strict(vp)
-                                .map_err(|e| {
-                                    AdminError::InvalidArgument(format!(
-                                        "{}: secrets reload failed ({})",
-                                        vp.display(),
-                                        e.kind()
-                                    ))
-                                })?;
-                            Some((loaded.into_map(), stamp))
-                        }
+                        let loaded = icelatte_wire::secrets::SecretsFile::load(vp).map_err(|e| {
+                            AdminError::InvalidArgument(format!(
+                                "{}: secrets reload failed ({})",
+                                vp.display(),
+                                e.kind()
+                            ))
+                        })?;
+                        Some((loaded.into_map(), stamp))
                     }
                     None => None,
                 };
@@ -1429,7 +1424,7 @@ impl Shared {
         if let Some(path) = &self.verifier_path {
             match FileStamp::of(path) {
                 Ok(Some(stamp)) if state.secrets_seen != Some(stamp) => {
-                    match icelatte_wire::secrets::SecretsFile::load_strict(path) {
+                    match icelatte_wire::secrets::SecretsFile::load(path) {
                         Ok(loaded) => {
                             let map = loaded.into_map();
                             let subjects = map.len();
@@ -3574,7 +3569,17 @@ fn authenticate(
     source: &str,
     frame: Frame,
 ) -> Result<(Subject, u64), String> {
+    // Uniform non-leaking hint on every AUTH_FAILED refusal (SPEC-02 §4
+    // WPT-4.5, §12.62 DEC-61): identical for unknown subject, wrong password,
+    // missing identity mapping, and policy mismatch — never a user-existence
+    // oracle, and never an empty hint (`AUTH_FAILED: `).
+    const AUTH_FAILED_HINT: &str = "authentication failed";
     let refused = |stream: &mut Stream, request_id: u64, hint: &str| {
+        let hint = if hint.is_empty() {
+            AUTH_FAILED_HINT
+        } else {
+            hint
+        };
         let _ = send(
             stream,
             &Frame::new(

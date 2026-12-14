@@ -720,6 +720,14 @@ checkpoint makes a stream seek again.
   reads the policy table, the secrets file and the identity map together and
   all-or-nothing: one that does not load is the caller's error and nothing
   applies. The keys' own values stay `restart`; an open session is untouched.
+- **[S] A missing secrets file is refused and `AUTH_FAILED` carries a uniform
+  hint** (§12.62, DEC-61; T-422): preserving DEC-49 D4's config-relative path
+  rule, an absent `auth.verifier_path` is refused by name in `icelatte serve`,
+  `ReloadPolicyTable`, and every `user` verb (`user list|passwd|drop`, and
+  `user create` via configuration); only `icelatte init` and `user create
+  --secrets <file>` create a new secrets file. Every data-plane `AUTH_FAILED`
+  refusal carries the uniform non-oracle hint `"authentication failed"` with
+  empty detail (WPT-4.5).
 - **[D] The Host clock's call** (`ServeHandle::advance_time`) crosses the
   database's own queue; journal time moves under the Host's subject `host`,
   and a tick that fired deadlines is a committed unit like any other — its

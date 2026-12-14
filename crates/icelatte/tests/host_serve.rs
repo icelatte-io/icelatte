@@ -776,10 +776,17 @@ fn the_identity_map_and_the_secrets_file_reach_the_engine() {
     );
     assert_eq!(engine.failure_threshold, config.auth.failure_threshold);
     assert_eq!(engine.failure_cooldown_ms, config.auth.failure_cooldown_ms);
-    // A missing secrets file is a host without subjects, not an error.
+    // T-422 (DEC-61): a missing secrets file is refused by name, never an
+    // empty subject set.
     std::fs::remove_file(files.join("secrets.toml")).expect("no secrets");
-    let engine = load_auth_engine(&located, &config).expect("still an engine");
-    assert!(engine.scram_verifiers.is_empty());
+    let err = load_auth_engine(&located, &config)
+        .err()
+        .expect("missing secrets refused");
+    let shown = err.to_string();
+    assert!(
+        shown.contains("auth.verifier_path") && shown.contains("secrets.toml"),
+        "names the key and the file: {shown}"
+    );
 
     // Through the listener: the identity map names this user `alice`, whose
     // grant in `beta` admits a write.
@@ -2095,6 +2102,118 @@ fn t421_hot_reload_secrets_and_identity_without_restart() {
         "expected FORBIDDEN: {err}"
     );
     peer_carol.bye().expect("bye");
+
+    host.stop().expect("Host stops cleanly");
+}
+
+/// T-422 (audit S2 + S5; DEC-61; WPT-4.5): a copied config whose relative
+/// `auth.verifier_path` points to a missing file refuses to start by name
+/// (never silent empty), and every `AUTH_FAILED` refusal carries the exact
+/// same uniform non-oracle hint `"authentication failed"`.
+#[test]
+fn t422_missing_secrets_refuses_and_auth_failed_hint_is_uniform() {
+    let _alone = alone();
+    let dir = test_host("t422-missing-and-hint");
+    let mut config = load_profile("dev").expect("dev profile");
+    config.observability.log_dest = "stderr".into();
+    config.auth.failure_threshold = 50;
+    let options = kernel_options(&config, monotonic_clock());
+    two_databases(&dir, &options);
+    write_scram_auth(&dir);
+
+    // Copied config in a separate directory: relative `secrets.toml` is absent
+    // there (DEC-49 D4 preserved), so `start` refuses by name.
+    let copied_cfg_dir = test_host("t422-copied-cfg");
+    std::fs::copy(
+        dir.join("policies.toml"),
+        copied_cfg_dir.join("policies.toml"),
+    )
+    .expect("copy policies");
+    std::fs::copy(
+        dir.join("identity.toml"),
+        copied_cfg_dir.join("identity.toml"),
+    )
+    .expect("copy identity");
+    let mut relocated = config.clone();
+    relocated.host.data_dir = dir.path().display().to_string();
+    relocated.network.listen_uds = run_dir(&dir).join("icelatte.sock").display().to_string();
+    relocated.auth.policy_table_path = "policies.toml".into();
+    relocated.auth.verifier_path = "secrets.toml".into();
+    relocated.auth.identity_map_path = "identity.toml".into();
+    let relocated_cmd = ServeCommand {
+        located: icelatte::locate::Located::from_parts(
+            relocated,
+            copied_cfg_dir.path(),
+            dir.path(),
+        ),
+        databases: vec!["beta".into()],
+    };
+    let err = match start(&relocated_cmd) {
+        Ok(running) => {
+            let _ = running.stop();
+            panic!("copied config without secrets.toml must refuse to start");
+        }
+        Err(e) => e,
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains("auth.verifier_path")
+            && msg.contains(&copied_cfg_dir.join("secrets.toml").display().to_string()),
+        "refusal names the key and missing resolved path: {msg}"
+    );
+    assert!(
+        !copied_cfg_dir.join("secrets.toml").exists(),
+        "serve never creates a missing secrets file"
+    );
+
+    // Uniform non-oracle AUTH_FAILED hint across unknown user, wrong password,
+    // policy mismatch (unmapped/disallowed method), and unknown peer cred.
+    let host = start(&command_for(&config, &dir, &["beta"])).expect("Host starts");
+    let try_open = |who: &Credentials<'_>| {
+        let string = icelatte_client::connect::parse(&connection_string(host.socket(), "beta"))
+            .expect("connection string");
+        let opts = Options {
+            capabilities: Capabilities::PIPELINE | Capabilities::WATCH,
+            client_max_frame: 64 * 1024,
+            budget: Duration::from_secs(10),
+            resume: None,
+            layout_sockets: None,
+        };
+        icelatte_client::open(&string, who, &opts)
+    };
+
+    let unknown_user = refused(try_open(&Credentials::Password {
+        username: "nobody",
+        password: "wrong",
+        binding: None,
+    }));
+    let wrong_password = refused(try_open(&Credentials::Password {
+        username: "alice",
+        password: "wrong-password",
+        binding: None,
+    }));
+    let policy_mismatch = refused(try_open(&Credentials::Peer));
+
+    for (label, got) in [
+        ("unknown user", &unknown_user),
+        ("wrong password", &wrong_password),
+        ("policy mismatch", &policy_mismatch),
+    ] {
+        assert_eq!(got.0, codes::AUTH_FAILED, "{label}: {got:?}");
+        assert_eq!(
+            got.1, "authentication failed",
+            "{label} must carry the uniform non-empty hint: {got:?}"
+        );
+        assert!(got.2.is_empty(), "{label} detail stays empty: {got:?}");
+    }
+    assert_eq!(
+        unknown_user, wrong_password,
+        "WPT-4.5: unknown user and wrong password refusals are byte-identical"
+    );
+    assert_eq!(
+        unknown_user, policy_mismatch,
+        "WPT-4.5: policy mismatch refusal is identical to credential failure"
+    );
 
     host.stop().expect("Host stops cleanly");
 }

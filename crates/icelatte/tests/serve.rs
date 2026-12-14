@@ -729,9 +729,13 @@ fn scram_wrong_passwords_then_cooldown_refuses_without_an_exchange() {
             2,
             "attempt {i}: server-first, then the refusal"
         );
-        let (code, hint, _) = error_of(&frames[1]);
+        let (code, hint, detail) = error_of(&frames[1]);
         assert_eq!(code, codes::AUTH_FAILED);
-        assert!(hint.is_empty(), "generic: no user oracle ({hint:?})");
+        assert_eq!(
+            hint, "authentication failed",
+            "uniform non-oracle hint (DEC-61, WPT-4.5)"
+        );
+        assert!(detail.is_empty(), "generic: no user oracle ({detail:?})");
         assert!(conn.closes_within(Duration::from_secs(2)));
     }
     let mut conn = Conn::uds(&fx.sock);
@@ -739,7 +743,10 @@ fn scram_wrong_passwords_then_cooldown_refuses_without_an_exchange() {
     let mut client = ScramClient::new("alice", "correct");
     let frames = scram(&mut conn, &mut client);
     assert_eq!(frames.len(), 1, "no exchange inside the cooldown");
-    assert_eq!(error_of(&frames[0]).0, codes::AUTH_FAILED);
+    let (code, hint, detail) = error_of(&frames[0]);
+    assert_eq!(code, codes::AUTH_FAILED);
+    assert_eq!(hint, "authentication failed");
+    assert!(detail.is_empty());
     handle.shutdown().expect("kernel back");
 }
 

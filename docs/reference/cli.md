@@ -436,6 +436,11 @@ members) — and the commit names the same indices.
 The password is read from the tty (echo off), or from stdin with
 `--password-stdin` (scripts, tests). It is never an argument. `user drop`
 needs `--db <key>`: the database whose grants are checked — REVOKE first.
+When `auth.verifier_path` comes from configuration, the secrets file must
+already exist; a missing file is refused by name on every `user` verb (and
+on `icelatte serve`) rather than creating a second file beside a relocated
+configuration. Only `icelatte init` or `user create --secrets <file>`
+creates a new secrets file.
 
 **A subject's name is a key**: lowercase letters, digits
 and `_`, starting with a letter, up to 64 characters — the grammar of every
