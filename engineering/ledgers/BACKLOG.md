@@ -58,6 +58,14 @@
   runs the Compose stack. Publishing the versioned container image
   (`ghcr.io/icelatte-io/icelatte`), release binary tarballs, and standalone
   `docker-compose.yml` per `v…` tag is scheduled in `M5` (`T-504.3`) prior to V1.0.0.
+- **The archive the bootstrap reads (2026-12-15, `T-430`):** `install.sh` installs from
+  `icelatte-<version>-<platform>.tar.gz` holding the two binaries (`icelatte`,
+  `icelatte-cli`), with `<archive>.sha256` beside it — the line `sha256sum` writes; an
+  archive without a checksum, or that is not what it names, is refused. `--version <ver>`
+  composes `<releases>/download/v<ver>/<that name>` (`ICELATTE_RELEASES` names another
+  base); `<platform>` is `x86_64-linux`, `aarch64-linux`, `x86_64-macos` or
+  `aarch64-macos`. `T-504.3` publishes that shape. Until a release carries it, the
+  bootstrap's sources are a checkout and an archive named by hand.
 
 ### BL-08 — Standalone Interactive Shell Product (`icelatte-shell` / `lq`) and Full TUI (v1.x)
 - **Date:** 2026-12-13 | **Origin:** Audit-2 `S11` P2, Proposal B
@@ -118,6 +126,7 @@
 | ID | Target | Summary | Status |
 |---|---|---|---|
 | **SQ-88** | `M4.2` (`T-429`) | **Declarative schema reconciliation rules (S13 Stage 1).** Pin canonical definition equality (attribute/set/enum ordering), declarative spec file syntax, and non-destructive omission policy for catalog objects absent from a spec before implementing `T-429` | **DECIDED** — `DEC-62` (`SPEC-01 §19`), approved by the owner 2026-12-15: semantic equality on the declared fields; the schema file's grammar read as desired state; omission removes nothing. The follow-ups — other spec formats (YAML, TOML, an extended DSL) and a prune that deprecates the unnamed — are `BL-13`, post-V1 |
+| **SQ-90** | owner (`T-504.3`) | **Does the system's service need write access to `/etc/icelatte`?** The unit sketch of `engineering/INSTALLATION.md` §5.4 carries `ConfigurationDirectory=icelatte`, which grants the running service write access to the configuration directory. Nothing the Host does at run time writes there: `init` writes it — as the service user, through `runuser` — before the service starts, and the service only reads it. The unit of `T-430` follows the sketch, and the customer documentation says that the system's service writes `/etc/icelatte`. Dropping the line is a one-line hardening of the unit and a decision on §5.4. | **OPEN** |
 | **SQ-89** | `M5` (`T-500.1`) | **Adaptive tiered history index for 1M+ nodes (S15 Stage 2+).** Formal research (`engineering/research/history-index-survey.md`) evaluating frequency/recency-adaptive bounded memory caches (W-TinyLFU, ARC, generational hot/warm/cold promotion) paired with immutable per-segment on-disk inverted indices and Bloom/zone maps under strict consistency, lazy startup, P7 self-healing, and `audit_retain` (`T-503`); defines phased Stage 1 (M5 if needed) vs v1.x stages. **Input landed by `T-425` (DEC-58):** the derived-motion ledger (`EngineState::derived_motions`) grows with the derived motions of every applied unit and nothing retires it; `Kernel::history_stats()` (hits, misses, records skipped, prefix replays) measures the seam. Bounding the ledger per node at scale, and retiring it with `audit_retain`, are this research's work | **SCHEDULED** — `M5` research task `T-500.1` |
 | **SQ-87** | `M4.2` review / `M5` | **Does a dependency deficit or an inhibition refuse an action?** Verified 2026-12-13 while writing the customer documentation: `blockers <node>` reports `dependency_deficit` for `and` / `or` / `kofn` / `weighted` edges and `inhibited` for an `inhibit` edge — and a human action fires the transition regardless (each kind probed on a live Host). `evaluate_incoming` is consulted by `blockers` alone. Open: whether SPEC-01 §10 makes satisfaction a gate of an invoked action, or a report and a gate of what the engine fires alone. `docs/concepts/dependencies-and-guards.md` states the behavior as it is and changes with the decision | **OPEN** — awaits a DEC |
 | **SQ-43** | `M5` (`T-500`) | **Scale and performance targets refined.** Measure finished `M3`/`M4` implementation (including per-database multi-writer wire evaluation) to establish binding `M5` hardening gates | **SCHEDULED** — `M5` entry task `T-500` |

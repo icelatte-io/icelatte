@@ -549,6 +549,22 @@ checkpoint makes a stream seek again.
   first subject's verifier, and for TCP a self-signed development certificate. Nothing
   is written before everything is checked, and a failure removes what was written,
   from both roots, and nothing else.
+- **[S] The Host as a service (DEC-49 D7 applied to a unit; `engineering/INSTALLATION.md`
+  §5.4; DEC-59 — T-430):** `icelatte service install|status|print-connection|uninstall`
+  with exactly one of `--user` (`systemctl --user`, the XDG layout) and `--system` (root's
+  to install and to take back; the service user `icelatte`, the three system roots).
+  One service per layout: nothing is installed over an installed unit, over a Host that
+  answers on the layout's socket, or where no user manager answers; every refusal comes
+  before anything is written. `install` runs `init` as a command of its own when the
+  layout holds no Host (as the service user, through `runuser`, for the system's — never
+  as root), writes the unit, enables and starts it, waits for the listener. `uninstall`
+  stops the service and removes the unit; the configuration and the data stay.
+  **[D] The unit carries the layout as the installer resolved it** — the configuration by
+  `ICELATTE_CONFIG`, the data and the socket's directories by path: the manager's own
+  environment (`%h`, its runtime directory) may be another's. **[D] A user's unit names
+  no `RuntimeDirectory`**: the manager would remove `<its runtime directory>/icelatte`
+  at every stop, and a Host served by hand keeps its socket there. **[S] `--tcp` names an
+  address and no port is defaulted** until the IANA assignment (`DEC-59`).
 - **[S] `trust` never crosses a wire** (SPEC-02 §4): the UDS method is `uds_peer`
   — the kernel's credentials for the peer (`SO_PEERCRED` on Linux: the
   `(pid, uid, gid)` the spec names as SCM_CREDENTIALS), mapped by the host's
@@ -1130,3 +1146,4 @@ Concepts implemented or described from their NAME instead of from the contract:
 | T-313/T-529 kernel | `plan_create_node` read `self.arrays().graph_of(p)` before `self.type_key_of(p)?` (assuming `p` was alive), and SQ-82's draft assumed every open scratch should advance `logical_us` on a quiet tick | an out-of-range parent id panicked the kernel thread (`index out of bounds`) instead of returning `NOT_FOUND` (ED-96, found by `kernel_oracle`); and advancing a staged scratch's `logical_us` while earlier commands kept `written_us`/`armed_us` at the old time would pass planning on a lag/`EpochGte` action and poison the kernel at `commit_unit` | moved `type_key_of(p)?` before `graph_of(p)` (ED-96); advance `open.scratch.logical_us` only when `open.records.is_empty()` (DEC-56, T-529) |
 | T-509 tests | "no flag and no variable: the search order finds nothing here" read as true of every machine the suite runs on | DEC-49's search order reads `HOME` and the `XDG_*` bases: on a machine hosting a real installation the tests took its configuration, and one `serve` went for the real database — refused by the writer lock alone | every product launch starts from a hermetic environment in `icelatte_tests::evidence` (a scratch `HOME`, no configuration variable), the test's own settings winning; in-process searches take an explicit `Search` (ED-104) |
 | T-514/T-519 client | `icelatte_client::Session::poll(within)` temporarily replaced `self.budget` with the short poll slice `within` and swallowed `ClientError::Idle` as "nothing arrived" | if a frame's first byte arrived just before `within` expired, `receive_exact` timed out mid-header or mid-payload and threw away the partial bytes while `poll` returned `Ok(0)` — permanently desynchronizing the stream (the client half of ED-50; BACKLOG ED-97) | `read_frame_if_ready`: waits for byte 0 under `within` (returning `Ok(None)` iff zero bytes arrived), then reads header[1..] and payload under the full `self.budget` and propagates any mid-frame stall as `Err(Idle)` (`frame::tests::poll_read_never_drops_a_partial_frame`, T-519) |
+| T-430 service | a user's unit written with `%h` paths and `RuntimeDirectory=icelatte`; the system's roots prepared with `/etc/icelatte` root-owned; the layout's connection string as `tls=require` | the names read as *the manager's home* and *the socket's directory*: the manager's environment may be another's than the installer's (a set `XDG_CONFIG_HOME`, a test's scratch), and the runtime directory's removal at stop deletes the socket directory of a Host served by hand; `init --system` runs as the service user and writes `config.toml` into `/etc/icelatte`, so the directory is that user's (`docs/reference/cli.md` says so); the documented string for the certificate `init` wrote is `tls=verify_full&tls_ca=…` | corrected: the unit names the resolved paths (`ReadWritePaths`, `Environment=`), the roots are prepared by the commands the documentation lists for an administrator, `Standing::connection` follows the documented form; tests `the_unit_is_hardened_and_names_the_host`, `the_roots_of_the_system_layout_are_the_administrator_s_own_commands`, `the_connection_string_follows_the_listener`, and the real flow under a user manager (`a_users_service_runs_under_the_users_own_manager`) |

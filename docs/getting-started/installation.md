@@ -1,13 +1,13 @@
 ---
 title: Installation
-description: What IcelatteDB needs, how it is built or run in Docker, the three layouts a Host lives in, and where every file goes.
+description: What IcelatteDB needs, how it is installed, run as a service or in Docker, the three layouts a Host lives in, and where every file goes.
 slug: getting-started/installation
 category: getting-started
 ---
 
 # Installation
 
-IcelatteDB ships as two binaries and a Docker image. There is no installer and no system package in this version: the binaries are built from the source, and a Host is initialized by one command that writes every file it needs.
+IcelatteDB ships as two binaries and a Docker image. One script installs the binaries onto the `PATH`, and one command runs a Host as a service of a user or of the system. There is no system package in this version: the binaries are built from the source, and a Host is initialized by one command that writes every file it needs.
 
 ## Requirements
 
@@ -16,19 +16,32 @@ IcelatteDB ships as two binaries and a Docker image. There is no installer and n
 | Platform | Linux on x86-64 |
 | From source | a Rust toolchain — `rustup` with the stable channel; a C compiler for the TLS library's primitives |
 | Docker | Docker with the Compose plugin |
+| As a service | systemd: a user manager for a user's service (`systemctl --user` answers), root for the system's |
 | At run time | nothing else: a Host is one process with no external services |
 
 A Host does not run as root. In the system layout an administrator creates its directories and gives the data directory to a service user, which runs the Host.
 
-## Build from source
+## Install
 
 ```sh
 git clone https://github.com/icelatte-io/icelatte.git
 cd icelatte
-cargo build --release -p icelatte -p icelatte-cli
+sh install.sh
 ```
 
-The result is `target/release/icelatte` and `target/release/icelatte-cli`. Both answer `--version`; put them on the `PATH`, or name them where they are.
+`install.sh` builds the release binaries of the checkout and installs them into `~/.local/bin` (`/usr/local/bin` when run as root). `--prefix <dir>` — or `PREFIX=<dir>` — names another place, an absolute path. When that place is not on the `PATH`, the script says so and gives the line that adds it. It ends by asking each binary its version: what is installed is what runs. `--dry-run` prints every step and does nothing.
+
+An archive of the two binaries installs the same way, from a file or from a URL:
+
+```sh
+sh install.sh --archive icelatte-<version>-<platform>.tar.gz
+sh install.sh --archive https://example.org/icelatte-0.1.0-x86_64-linux.tar.gz
+sh install.sh --version 0.1.0
+```
+
+`--version` names the archive a release publishes under that name, on the project's releases page (`ICELATTE_RELEASES` points the script at another place). An archive holds the two binaries, `icelatte` and `icelatte-cli`; its checksum sits beside it, in `<archive>.sha256` — the line `sha256sum` writes — and an archive without a checksum, or that is not what its checksum names, is refused.
+
+`--service` installs the Host as a service once the binaries are in place — [Run as a service](#run-as-a-service) describes what it runs.
 
 ## Docker
 
@@ -104,7 +117,45 @@ printf '%s\n' "$ICELATTE_PASSWORD" | icelatte init --dir ./my-host --profile dev
 icelatte serve --dir ./my-host
 ```
 
-## Start
+## Run as a service
+
+```sh
+icelatte service install --user             # a service of this user, in the user's layout
+sudo icelatte service install --system      # the system's service, in the system layout
+```
+
+One command makes what `init` makes when the layout holds no Host yet — the password of the first subject is typed twice on the terminal, or is one line of standard input with `--password-stdin` — writes a systemd unit, enables and starts it, waits for the listener, and prints the connection string with the commands that keep the service:
+
+```text
+installed: icelatte.service — a service of this user (`systemctl --user`)
+service        icelatte.service — a service of this user (`systemctl --user`)
+host           /home/alice/.local/share/icelatte
+config         /home/alice/.config/icelatte/config.toml
+socket         /run/user/1000/icelatte/icelatte.sock
+connect        icelatte://admin@/demo?host=/run/user/1000/icelatte/icelatte.sock
+the password   the one given to the install — `icelatte-cli user passwd admin` changes it
+logs           journalctl --user -u icelatte.service -f
+stop | start   systemctl --user stop | start icelatte.service
+uninstall      icelatte service uninstall --user — the configuration and the data stay
+at every boot  `loginctl enable-linger` — a user's service runs once it lingers
+```
+
+| Command | What it does |
+|---|---|
+| `icelatte service install (--user \| --system)` | installs; `--dry-run` prints every step, what it would print and the unit, and writes nothing |
+| `icelatte service status (--user \| --system)` | the unit, whether it is enabled and active; the Host, its databases, whether the listener answers, the connection string |
+| `icelatte service print-connection (--user \| --system)` | the connection string, as a URL and as an export |
+| `icelatte service uninstall (--user \| --system)` | stops the service and removes the unit; the configuration and the data stay, and their paths are said |
+
+`install` takes `--tcp <ip:port>`, `--database`, `--subject` and `--profile` with the meaning they have at `init`, for the Host it makes; a layout that holds a Host already is served as it is.
+
+- **One service per layout.** Over an installed unit, or over a Host that answers on the layout's socket — one served by hand — nothing is installed: the command says which, and what to do first.
+- **The same Host, another start.** The service is `icelatte serve` started by the service manager with the layout's configuration named to it: a Host served by hand and a Host served as a service read and write the same files. `uninstall` stops the service and removes the unit, nothing else.
+- **Kept running.** The unit restarts the Host when it fails, logs to the journal, and is hardened — no new privileges, a read-only system, a private `/tmp`. A user's service writes its data directory and the directory of its socket, and nothing else; the system's service writes those and its configuration directory, `/etc/icelatte`.
+- **The system layout is root's to install.** The service user `icelatte` is created when the system lacks it, the three directories are made that user's, `init` runs as that user, and the service runs as that user — neither `init` nor `serve` ever runs as root. `uninstall --system` is root's too.
+- **A user's service runs while the user is logged in.** `loginctl enable-linger` keeps a user's service running at every boot.
+
+## Start by hand
 
 ```sh
 icelatte serve                      # the system or the user's layout: the configuration is found by the search order
@@ -112,9 +163,9 @@ icelatte serve --dir <dir>          # the portable layout
 icelatte serve --config host.toml   # a configuration file of the administrator's own
 ```
 
-The configuration is the first found of: `--config <file>`; `ICELATTE_CONFIG=<file>`; `/etc/icelatte/config.toml`; `~/.config/icelatte/config.toml`; with `--dir <dir>` alone, the one beside the data when it is there. Nothing is merged, and no profile is the default: when nothing is found, every place tried is named.
+The configuration is the first found of: `--config <file>`; `ICELATTE_CONFIG=<file>`; `/etc/icelatte/config.toml`; `~/.config/icelatte/config.toml`; with `--dir <dir>` alone, the one beside the data when it is there. Nothing is merged, and no profile is the default: when nothing is found, every place tried is named. `SIGINT` or `SIGTERM` stops a Host cleanly.
 
-A service manager starts `icelatte serve` as the service user with the environment of the layout, and stops it with `SIGTERM`. No unit file ships with this version.
+A Host served by hand is the developer's mode — the same binaries and the same files, a terminal instead of a service manager. A Host that a service runs is not served by hand at the same time: one writer per layout.
 
 ## TCP and TLS
 

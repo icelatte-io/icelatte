@@ -403,12 +403,19 @@ journal facts; re-derivable at replay; wall-clock never enters predicates.
 commands where a shell finds them (`/usr/bin/` for a system package, `~/.local/bin/` for
 a user) and the architecture-independent resources under `/usr/share/icelatte/`
 (the profiles as files, the examples, the documentation; pristine defaults under
-`/usr/share/factory/etc/icelatte/`). *Configure* is `icelatte init`: it writes the
+`/usr/share/factory/etc/icelatte/`). Before the package, `install.sh` is the install: it
+builds the binaries of a checkout or takes them from an archive whose checksum sits
+beside it, puts them on the `PATH`, and with `--service` runs the install of the service.
+*Configure* is `icelatte init`: it writes the
 configuration (a profile as a file) beside the policy table and the identity map, names
 the data directory in it, and makes the first database and its owner. *Run* is
 `icelatte serve`: it finds the configuration by the search order, the data through it,
 puts the socket and the pid file in the runtime directory, and runs as the service user
-that owns the data — never as root. Three ways to install, one set of binaries: the
+that owns the data — never as root. Under systemd it is a service instead of a terminal:
+`icelatte service install` writes a hardened unit that runs the same `serve` with the
+layout's configuration named by `ICELATTE_CONFIG` — one service per layout, a user's own
+or the system's — and `uninstall` removes the unit and nothing else. Three ways to
+install, one set of binaries: the
 system layout (`/etc/icelatte`, `/var/lib/icelatte`, `/run/icelatte`), a user's (the
 XDG directories), and a portable one (configuration beside the data, for development and
 tests). A container keeps the layout: the data at `/var/lib/icelatte` on a volume, the

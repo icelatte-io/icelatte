@@ -61,6 +61,7 @@ README.md · CONTRIBUTING.md · GOVERNANCE.md · DEVELOPMENT.md · SECURITY.md �
 docs/                 the published product documentation — the single source of truth per version
 examples/             the quickstart and the tutorial files, run by examples/run.sh
 docker/               the server image and the Compose stack
+install.sh            the bootstrap: the binaries onto the PATH — a checkout or an archive — and the service when asked
 crates/               the workspace: icelatte-core, -schema, -storage, -engine, -validate, -tx, -wire, -admin, -client, -pooler, and the icelatte Host
 cli/                  icelatte-cli
 tests/                the shared test crate: scratch directories, process isolation, evidence records
@@ -81,6 +82,7 @@ engineering/          the contract, the design documents, the research, the ledg
 | Embed the example files into the pages | `python3 tools/docs/docs.py embed` |
 | Regenerate the reference pages | `ICELATTE_BLESS_REFERENCE=1 cargo test -p icelatte --test config_reference` and `… -p icelatte-tx --test reference_pages` |
 | Run the examples against a Host | `examples/run.sh` |
+| The bootstrap from a checkout | `sh install.sh --prefix <dir> --dry-run`, then without `--dry-run` (a release build) |
 | The documentation bundle | `python3 tools/docs/docs.py bundle --out icelatte-docs-<version>.tar.gz` |
 | The reference sync's own tests | `python3 tools/docs/sync.py --selftest` |
 | A test evidence report | `python3 tools/test-evidence/run.py --release` |

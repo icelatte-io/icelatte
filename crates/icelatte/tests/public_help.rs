@@ -66,6 +66,7 @@ fn the_host_binary_s_help_carries_no_internal_vocabulary() {
         "--help",
         "init --help",
         "serve --help",
+        "service --help",
         "release --help",
         "config --help",
     ] {

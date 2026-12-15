@@ -10,6 +10,27 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
+- **The Host as a systemd service, and a bootstrap (T-430, DEC-49, DEC-59).**
+  `icelatte service install | status | print-connection | uninstall` with
+  `--user` (a service of the current user, under `systemctl --user`) or
+  `--system` (the system's, installed by root and run as the service user
+  `icelatte`, which is created when the system lacks it): one command makes
+  what `init` makes when the layout holds no Host yet, writes a hardened unit
+  — restarted when it fails, logged to the journal, no new privileges, a
+  read-only system, a private `/tmp` — enables and starts it, waits for the
+  listener and prints the connection string with the commands that keep the
+  service. One service per layout: nothing is installed over an installed
+  unit, over a Host answering on the layout's socket, or without a service
+  manager to run it. `--dry-run` prints every step, what it would print and
+  the unit, and writes nothing. `uninstall` stops the service and removes the
+  unit; the configuration and the data stay. The password of the first
+  subject is typed twice on the terminal or read from standard input, as
+  `init` takes it — never an argument, never generated, never printed.
+  `install.sh` puts the two binaries on the `PATH` — built from a checkout,
+  or taken from an archive whose checksum sits beside it — and with
+  `--service` installs the service then; it runs under `sh`, as
+  `curl … | sh` does. The server-side default TCP port waits for the IANA
+  assignment (`DEC-59`): `--tcp` names an address, and none is invented.
 - **A schema kept as a declaration: `schema reconcile` (T-429, DEC-62).** The schema
   file can be read as desired state instead of a list of operations: what the catalog
   lacks is created, what differs is altered where an operation alters it, and an edit no

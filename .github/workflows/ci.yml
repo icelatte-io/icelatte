@@ -53,6 +53,14 @@ jobs:
         run: |
           cargo build --release -p icelatte -p icelatte-cli
           examples/run.sh
+      # The bootstrap's checkout path is a release build: it runs where the
+      # release binaries were just built. Its archive path is `cargo test`'s
+      # (crates/icelatte/tests/install_sh.rs).
+      - name: the bootstrap from a checkout
+        run: |
+          sh install.sh --prefix "$RUNNER_TEMP/icelatte" --dry-run
+          sh install.sh --prefix "$RUNNER_TEMP/icelatte"
+          "$RUNNER_TEMP/icelatte/bin/icelatte-cli" --version
 
   # engineering/VERSIONING.md §9 step 4 — a tag names its own commit's
   # version. On every `v…` tag: the binary's version and the tag agree, the

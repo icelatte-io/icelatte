@@ -812,3 +812,73 @@ refuses a database a served Host holds (above). **It does not run as root.**
   (4 096) is refused at start by name: it needs a session
   runtime this build does not have.
 - `--database <key>` serves that database only (repeatable).
+
+## The Host as a service: `icelatte service`
+
+```
+icelatte service — the Host as a systemd service, one per layout
+
+  icelatte service install (--user | --system) [--tcp <addr>] [--database <key>]
+                             [--subject <name>] [--profile <name>] [--password-stdin] [--dry-run]
+      what a Host needs (when the layout holds none yet), the unit, enabled and started,
+      then the connection string. The password of the first subject is typed twice on the
+      terminal, or is one line of stdin with --password-stdin (as `icelatte init` takes it).
+  icelatte service status (--user | --system)
+      the unit, the Host, the listener
+  icelatte service print-connection (--user | --system)
+      the connection string, as a URL and as an export
+  icelatte service uninstall (--user | --system)
+      stop and remove the unit; the configuration and the data stay
+
+  --user    a service of this user: systemctl --user, the XDG layout
+  --system  the system's: the service user `icelatte`, /etc/icelatte, /var/lib/icelatte,
+            /run/icelatte — run as root; init and serve still never run as root
+  --tcp     also listen on TCP + STARTTLS at this address (a development certificate is
+            generated; bring your own with auth.tls_cert_file). No port is defaulted
+```
+
+The Host binary (not the CLI) installs a Host's layout as a systemd service
+— a user's own, under `systemctl --user`, or the system's, run as the
+service user `icelatte` — and then answers for it. One service per layout:
+`--user` and `--system` are alternatives, named once.
+
+- `install` makes what `icelatte init` makes when the layout holds no Host
+  yet (`--tcp`, `--database`, `--subject` and `--profile` mean what they mean
+  at `init`), writes the unit, enables and starts it, waits for the listener
+  and prints the connection string with the commands that keep the service.
+  A layout that holds a Host already is served as it is. The password of the
+  first subject is taken as `init` takes it: typed twice on the terminal, or
+  one line of standard input with `--password-stdin` — never an argument,
+  never generated, never printed. `--dry-run` prints every step, what it
+  would print, and the unit; it writes nothing, asks for no password and
+  needs no service manager.
+- The unit runs `icelatte serve` with the layout's configuration named by
+  `ICELATTE_CONFIG`, restarts the Host when it fails, logs to the journal,
+  and is hardened (`NoNewPrivileges`, `ProtectSystem=strict`, a private
+  `/tmp`); a user's service may write its data directory and the directory
+  of its socket, the system's those and `/etc/icelatte`.
+- `--system` is root's, to install and to take back: any other user is
+  refused by its uid. Root never runs the Host: the service user is created
+  when the system lacks it, the three directories are made that user's, and
+  `init` runs as that user.
+- `status` names the unit and whether the service manager enabled and
+  started it, then the Host — its data directory, its databases, whether the
+  socket and the TCP listener answer, the connection string. A data
+  directory the running user cannot read (the system layout's is the service
+  user's alone) is said to be so, not taken for empty.
+- `print-connection` prints the connection string of the layout's Host — as
+  a URL, and as `export ICELATTE_URL=…` when the Host listens on TCP. The
+  URL names the first database and the first subject by name; over TCP with
+  the certificate `init` wrote, it asks for `tls=verify_full` against that
+  file.
+- `uninstall` stops the service and removes the unit. The configuration and
+  the data stay, and their paths are said: removing them is removing them by
+  hand.
+- Refused, before anything is written, each with what to do instead: no verb
+  or no mode; both modes; a flag where it does not belong; an installed unit
+  in the layout already; a Host answering on the layout's socket (served by
+  hand — stop it first); `--user` where no systemd user manager answers;
+  `--system` by any user but root.
+- The report goes to stdout, a refusal to stderr with `service: ` before it
+  and the usage after a malformed command line. `--help` ends 0; every
+  refusal and every failure ends 1.

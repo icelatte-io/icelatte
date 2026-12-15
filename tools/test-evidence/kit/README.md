@@ -11,7 +11,7 @@ source code.
 
 | Path | What it is |
 |---|---|
-| `icelatte` | The server binary for Linux x86-64: initializes a Host (`init`), serves databases over UDS and TCP with STARTTLS (`serve`), and inspects or validates host configurations (`config show\|validate\|autodetect`). |
+| `icelatte` | The server binary for Linux x86-64: initializes a Host (`init`), serves databases over UDS and TCP with STARTTLS (`serve`), installs it, answers for it and removes it as a systemd service (`service`), and inspects or validates host configurations (`config show\|validate\|autodetect`). |
 | `icelatte-cli` | The command-line client and local tool for Linux x86-64: connects to a running server via `--connect` or `ICELATTE_URL`, opens an interactive session (`shell`), streams piped scripts (`script -`), or drives a local data directory directly (`--dir` / `--config`). |
 | `docker/` | Server + client Docker image (`Dockerfile`, `entrypoint.sh`, `docker-compose.yml`): starts the server on persistent volumes and connects from a separate client container over TCP + STARTTLS.{{DOCKER}} |
 | `examples/` | `schema.txt`, `tour.txt`, `audit-log.toml`, `quickstart.sh`, and `quickstart.out` — every command of this guide with the exact output it gave on this build. |

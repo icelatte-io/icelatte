@@ -86,6 +86,9 @@ title   "Second project"
 every command explained, is the [Quickstart](docs/getting-started/quickstart.md).
 Docker is one script away: `docker/up.sh up -d --wait` builds the image from
 the release binaries and starts the stack.
+Or as a service: `sh install.sh --service --user` installs the binaries of
+the checkout and runs a Host under systemd, no root needed
+([Installation](docs/getting-started/installation.md)).
 
 ## Documentation
 

@@ -46,7 +46,7 @@ notes = [
 
 [set."icelatte.icelatte"]
 notes = [
-  "The Host library's own unit tests are two (the clock); the Host is tested through its integration and e2e sets, not here.",
+  "The Host library's own unit tests: the clock's two, and `service`'s (T-430) — the command line, the unit's whole text, a layout read from its configuration, the listener's wait, the commands that prepare the system layout's roots, what is printed of a standing, the wrappers over a command. The Host itself is tested through its integration and e2e sets, not here.",
 ]
 
 [set."icelatte.ci_workflow"]
@@ -237,6 +237,20 @@ notes = [
 [set."icelatte-cli.reconcile"]
 notes = [
   "T-429 (DEC-62): a spec read as desired state through the binary — the whole spec on an empty catalog and the double apply (0 ops, the epoch unchanged); a grown spec compiled to the least ops and landed in one apply, then the older spec read as an older state; four incompatibilities with nothing compiled and nothing committed; an operation at its line; the unnamed left as it is and listed; a field the spec does not name keeping the catalog's value. `client_mode` runs the same through both modes. **Not shown through the binary:** a set added to a node type whose attributes hold live cells (the validator's `R13_IN_USE` — the reconciler emits the op and the plan's verdict refuses it; that refusal is `host_serve`'s and the kernel's to show on data); an index replaced; a rule replaced — both are the library's unit tests', with catalogs built by hand.",
+]
+
+[set."icelatte.service"]
+notes = [
+  "T-430: `icelatte service` through the binary. **Shown:** every refusal before anything is written (no verb, no mode, both modes, a flag where it does not belong, `--system` by any user but root — to install and to take back —, an uninstall or a connection with nothing installed, `--user` where no user manager answers); the dry run of both modes (every step, what it would print, the unit, byte for byte); both units through the installed `systemd-analyze verify`, after the oracle is asked to refuse a unit it should; over a manager that is not one (a `systemctl` that answers and writes down the rest): the password's refusals, a Host answering on the socket, an installed unit — `status`, `print-connection`, `uninstall` — and every call the manager was asked; and, when the invoking user's own systemd user manager answers and holds no `icelatte.service`, the real flow: installed (the Host made, the unit enabled and started, the listener answering on its socket and on TCP, the manager's own process carrying the unit's `ExecStart` and environment), the tool served over both, refused over the installed service and over a Host served by hand, uninstalled (the manager's record gone, the user's units directory as it was found, the Host kept whole), then served by hand from what stays.",
+  "**Not shown:** `--system` for real — root's path (the service user, the three directories, `init` as that user, the unit in `/etc`, the system's manager) is the dry run's step list and a unit test of the commands' exact text; no test runs as root. It closes with a root run on a machine whose PID 1 is systemd (a container or a VM of the packaging task **T-504.3**, which has not started).",
+  "**The real flow skips where it cannot run, and says why:** no user manager answers (every CI runner), or the target directory is under `/tmp` — a service's `PrivateTmp` hides it (the mutation copy). In those runs the set shows the manager-less tests alone. The password typed on a terminal through `service install` is not driven through a pseudo-terminal here: the reader is `init`'s, one implementation, and it is that command's PTY tests that show it. A unit that crash-loops under a real manager (a Host that fails to start, `Restart=on-failure` observed) is not made: the restart is the unit's text here, not a watched event.",
+  "**No default port.** `--tcp` names an address and none is invented: the server-side default arrives with the IANA assignment (**DEC-59**, `engineering/IANA-PORT-REGISTRATION.md`), which waits on the application's owner.",
+]
+
+[set."icelatte.install_sh"]
+notes = [
+  "T-430: `install.sh` under `sh`. **Shown:** the dry run (source, prefix, `PATH`, service) and every refusal of its arguments; an archive from a file, from a `file://` URL, and by `--version` under `ICELATTE_RELEASES` — its checksum verified, its two binaries installed 0755, their versions asked, and on the `PATH` the ones the shell finds; refused with nothing installed: a tampered checksum, no checksum, an entry outside the tree, one binary alone, two of one name, a binary that does not run, a file that is not there; `--service` handing over to the installed server with the exact arguments, `--user` and `--system`; the piped form (`sh -s`): `--help` with no script file, no checkout, an unrelated `Cargo.toml`.",
+  "**Not shown:** the checkout path (`cargo build --release`, then the install) — CI's `docs` job runs it after its release build, not this set: a release build is not a unit test run's. An HTTPS download (only `file://` here) and a release archive published under the `--version` name: none is published yet — the binary pipeline is **T-504.3**, which publishes `icelatte-<version>-<platform>.tar.gz` and its `.sha256` with the two binaries, the shape this script reads. Root's default prefix (`/usr/local`) and macOS (`shasum`, `bsdtar`) are no test's.",
 ]
 
 [set."icelatte-cli.connect"]

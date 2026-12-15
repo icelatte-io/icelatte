@@ -19,6 +19,7 @@ use icelatte::config::profiles;
 use icelatte::host_serve;
 use icelatte::init;
 use icelatte::release::{self, Stage};
+use icelatte::service;
 use icelatte::smoke;
 
 fn main() -> ExitCode {
@@ -69,6 +70,7 @@ fn main() -> ExitCode {
             }
         }
         ["init", rest @ ..] => init_command(rest),
+        ["service", rest @ ..] => service_command(rest),
         ["--smoke", dir] => match smoke::run(dir) {
             Ok(summary) => {
                 println!(
@@ -118,7 +120,7 @@ fn main() -> ExitCode {
                                             (/var/lib/icelatte), the first database and subject (run `init --help`)
   icelatte --smoke <dir>                   run the built-in smoke workload twice and verify replay identity\n  icelatte --verify <dir>                  re-open a smoke database and verify consistency\n  icelatte serve [--dir <dir>] [--profile <name> | --config <file.toml>]
                                             the Host: every registered database, the listeners, the journal clock;
-                                            the configuration is found by the search order (`serve --help`)\n  icelatte release [--cut [--push]]        the release check: derive the next version, refuse anything else\n      [--stage alpha|beta|rc|stable] [--gates-confirmed] [--verify-tag <v…>]",
+                                            the configuration is found by the search order (`serve --help`)\n  icelatte service install (--user | --system) [--tcp <addr>] [--dry-run]\n                                            the Host as a systemd service, one per layout; then status |\n                                            print-connection | uninstall (`service --help`)\n  icelatte release [--cut [--push]]        the release check: derive the next version, refuse anything else\n      [--stage alpha|beta|rc|stable] [--gates-confirmed] [--verify-tag <v…>]",
                 env!("CARGO_PKG_VERSION")
             );
             ExitCode::SUCCESS
@@ -187,6 +189,38 @@ fn init_command(args: &[&str]) -> ExitCode {
         }
         Err(e) => {
             eprintln!("init: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `icelatte service …` — the Host as a systemd service (TASKS.md T-430):
+/// what was done, then how to connect and how the service is kept.
+fn service_command(args: &[&str]) -> ExitCode {
+    if args == ["--help"] || args == ["-h"] {
+        println!("{}", service::USAGE);
+        return ExitCode::SUCCESS;
+    }
+    let words: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+    let command = match service::parse_args(&words) {
+        Ok(command) => command,
+        Err(e) => {
+            eprintln!("service: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // The installer logs nothing itself; what init logged may be in flight.
+    if let Err(e) = icelatte::logging::flush() {
+        eprintln!("service: logging: {e}");
+        return ExitCode::FAILURE;
+    }
+    match service::run(&command) {
+        Ok(report) => {
+            print!("{report}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("service: {e}");
             ExitCode::FAILURE
         }
     }

@@ -226,6 +226,16 @@ docker/up.sh run --rm client read-node 1
 
 Data persists in the named volumes across `docker compose down`; `docker/up.sh down -v` deletes it. An interactive session opens with `docker/up.sh run --rm client shell`.
 
+## As a service
+
+On a machine with systemd, one command installs the binaries of the checkout and runs a Host as a service of the current user — no terminal to keep open, started again at every login:
+
+```sh
+sh install.sh --service --user
+```
+
+[Installation](installation.md#run-as-a-service) has the system's service and every command that keeps one.
+
 ## Where to go next
 
 - [A first database](first-database.md) — transactions, cursors, the shell and live watches.

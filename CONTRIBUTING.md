@@ -33,6 +33,7 @@ Continuous integration runs exactly these four on every push and pull request, t
 ```sh
 python3 tools/docs/docs.py check                        # README.md and docs/: vocabulary, front matter, manifest, links, embedded examples
 examples/run.sh                                         # the quickstart and the tutorials against the built binaries
+sh install.sh --prefix "$RUNNER_TEMP/icelatte"        # the bootstrap from the checkout, after the release build
 ```
 
 ## Tests
