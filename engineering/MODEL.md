@@ -298,7 +298,11 @@ checkpoint makes a stream seek again.
 ## 6. Write classes and state [S]
 
 - The write domain is exactly three classes: **Δstructure · Δattributes · εactions**
-  (MANIFEST P2). Plus schema transactions and grants, which are their own journaled ops.
+  (MANIFEST P2). Plus schema transactions and grants, which are their own journaled ops. A declarative spec is the schema file read as desired state
+  (§16, DEC-62 — `SPEC-01 §19`, T-429): reconciling it with the catalog compiles the
+  registry's own ops — absent created, different altered where an op alters, an edit no op
+  makes refusing the whole spec — and omission removes nothing; a converged spec is `in sync`
+  (0 ops).
 - **State is derived, never written.** The only state-moving input is an action on a
   transition. There is no state-write API. A new node starts in its model's `initial`
   state (that is creation, not a write).

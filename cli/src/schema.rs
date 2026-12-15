@@ -25,6 +25,7 @@ use icelatte_schema::advisor::Advisory;
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
+use icelatte_schema::reconcile::Declared;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_tx::{Command, Reply};
 use icelatte::bundles::shipped;
@@ -43,7 +44,7 @@ fn usage(message: impl Into<String>) -> CliError {
     CliError::Usage(message.into())
 }
 
-const SUBS: &str = "schema takes: plan <file> [--format compact|verbose] [--explain] | advise | apply <file> | bundle install <name> | bundle list | dump";
+const SUBS: &str = "schema takes: plan <file> [--format compact|verbose] [--explain] | reconcile <spec> [--apply] [--explain] | advise | apply <file> | bundle install <name> | bundle list | dump";
 
 pub fn dispatch(session: &mut Session, words: &[String], out: &mut Out) -> Result<(), CliError> {
     let Some((sub, rest)) = words.split_first() else {
@@ -52,6 +53,7 @@ pub fn dispatch(session: &mut Session, words: &[String], out: &mut Out) -> Resul
     match sub.as_str() {
         "plan" => plan(session, rest, out),
         "advise" => advise(session, rest, out),
+        "reconcile" => reconcile(session, rest, out),
         "apply" => {
             let args = Args::parse(rest, &[], &[]).map_err(arg)?;
             let path = args.one_positional("schema file").map_err(arg)?;
@@ -214,6 +216,236 @@ fn plan(session: &mut Session, rest: &[String], out: &mut Out) -> Result<(), Cli
         )));
     }
     Ok(())
+}
+
+/// The verbs that declare, and only they, stand in a spec (DEC-62): the
+/// rest are operations, and belong to `schema apply`.
+const DECLARATIONS: [(&str, &str); 13] = [
+    ("graph", "create"),
+    ("key-type", "create"),
+    ("enum", "create"),
+    ("record", "create"),
+    ("attr", "create"),
+    ("set", "create"),
+    ("model", "create"),
+    ("state", "add"),
+    ("transition", "add"),
+    ("node-type", "create"),
+    ("index", "create"),
+    ("rule", "create"),
+    ("role", "create"),
+];
+
+/// Read a spec (TASKS.md T-429; DEC-62): the schema file's grammar, each line
+/// a declaration of what the catalog should hold, with the fields it names.
+/// An operation in a spec is refused by name, at its line.
+fn read_spec(session: &Session, path: &str) -> Result<Vec<Declared>, CliError> {
+    let text = if path == "-" {
+        use std::io::Read;
+        let mut text = String::new();
+        std::io::stdin()
+            .read_to_string(&mut text)
+            .map_err(|e| CliError::Internal(format!("stdin: {e}")))?;
+        text
+    } else {
+        std::fs::read_to_string(path).map_err(|e| CliError::Usage(format!("{path}: {e}")))?
+    };
+    let lines = split_script(&text).map_err(|e| CliError::Usage(format!("{path}: {e}")))?;
+    let mut staged = session.catalog().clone();
+    let mut spec = Vec::with_capacity(lines.len());
+    for (line_no, words) in lines {
+        let (entity, rest) = words
+            .split_first()
+            .ok_or_else(|| usage(format!("{path}: line {line_no}: no declaration")))?;
+        let (verb, rest) = rest
+            .split_first()
+            .ok_or_else(|| usage(format!("{path}: line {line_no}: `{entity}` needs a verb")))?;
+        if !DECLARATIONS.contains(&(entity.as_str(), verb.as_str())) {
+            return Err(usage(format!(
+                "{path}: line {line_no}: `{entity} {verb}` is an operation, not a declaration: a spec says what the catalog should hold — operations belong to `schema apply`"
+            )));
+        }
+        let op = parse_op(&staged, entity, verb, rest).map_err(|e| at(path, line_no, e))?;
+        stage(&mut staged, &op);
+        let given = rest
+            .iter()
+            .filter_map(|word| word.strip_prefix("--"))
+            .map(|flag| flag.split('=').next().unwrap_or(flag).to_string())
+            .collect();
+        spec.push(Declared { op, given });
+    }
+    Ok(spec)
+}
+
+/// `schema reconcile <spec> [--apply] [--format compact|verbose] [--explain]`
+/// (TASKS.md T-429; DEC-62): the spec read as desired state against the
+/// live catalog. What is absent is created, what differs is altered where an
+/// op alters it, an edit no op makes refuses the whole spec, and what the
+/// catalog holds beyond the spec is kept and said. The compiled ops are a
+/// plan's — the catalog's verdicts, the planner's words, the advisor's — and
+/// with `--apply` one schema txn. A converged spec is `in sync`: zero ops,
+/// the epoch as it was.
+fn reconcile(session: &mut Session, rest: &[String], out: &mut Out) -> Result<(), CliError> {
+    let args = Args::parse(rest, &["format"], &["explain", "apply"]).map_err(arg)?;
+    let path = args.one_positional("spec file").map_err(arg)?;
+    let shape = planner::Shape::choose(args.flag("format"), args.has("explain"), out.on_terminal())
+        .map_err(usage)?;
+    let spec = read_spec(session, path)?;
+    let found = icelatte_schema::reconcile::reconcile(session.catalog(), &spec);
+    if !found.incompatible.is_empty() {
+        said_incompatible(&found.incompatible, out);
+        return Err(CliError::Failed(format!(
+            "{} incompatible edit(s); nothing was compiled, nothing was committed",
+            found.incompatible.len()
+        )));
+    }
+    said_reconciliation(&found, out);
+    // The compiled ops are a plan's: the catalog's verdicts gate as always.
+    if !found.ops.is_empty() {
+        let results = session.schema_plan(&found.ops)?;
+        let (narrations, net, advisories) = worded(session, &found.ops, &results);
+        if shape == planner::Shape::Compact {
+            plan_table(&results, out);
+        } else {
+            planner::show(&narrations, &net, &advisories, shape, out);
+        }
+        if results.iter().any(|r| !r.accepted) {
+            return Err(CliError::Failed(format!(
+                "{} of {} op(s) would be rejected; nothing was committed",
+                results.iter().filter(|r| !r.accepted).count(),
+                results.len()
+            )));
+        }
+    }
+    if args.has("apply") {
+        let in_sync = found.in_sync();
+        let epoch = if in_sync {
+            // Nothing to commit: the epoch stays.
+            session.status()?.schema_epoch
+        } else {
+            let Reply::Schema { epoch } = session.execute(Command::SchemaTxn {
+                ops: found.ops.clone(),
+            })?
+            else {
+                return Err(CliError::Internal(
+                    "SCHEMA_TXN answered another kind".into(),
+                ));
+            };
+            epoch
+        };
+        out.record(&[
+            ("in_sync", Json::Bool(in_sync)),
+            ("ops", Json::from(found.ops.len())),
+            ("schema_epoch", Json::from(epoch)),
+        ]);
+    }
+    Ok(())
+}
+
+/// The reconciliation's head and its notes: what would change, what is kept
+/// beyond the spec, what the spec does not name — a record an agent reads,
+/// or lines a person does.
+fn said_reconciliation(found: &icelatte_schema::reconcile::Reconciliation, out: &mut Out) {
+    let added = found
+        .added
+        .iter()
+        .map(|(kind, key)| format!("{kind} `{key}`"))
+        .collect::<Vec<_>>();
+    let altered = found
+        .altered
+        .iter()
+        .map(|(kind, key)| format!("{kind} `{key}`"))
+        .collect::<Vec<_>>();
+    if out.is_json() {
+        out.record(&[
+            ("kind", Json::String("reconcile".into())),
+            ("in_sync", Json::Bool(found.in_sync())),
+            ("ops", Json::from(found.ops.len())),
+            ("added", Json::from(added)),
+            ("altered", Json::from(altered)),
+            (
+                "unspecified",
+                Json::from(
+                    found
+                        .unspecified
+                        .iter()
+                        .map(|(kind, key)| format!("{kind} `{key}`"))
+                        .collect::<Vec<_>>(),
+                ),
+            ),
+            (
+                "kept",
+                Json::from(
+                    found
+                        .kept
+                        .iter()
+                        .map(|kept| format!("{} `{}` {}", kept.namespace, kept.key, kept.what))
+                        .collect::<Vec<_>>(),
+                ),
+            ),
+        ]);
+        return;
+    }
+    let head = if found.in_sync() {
+        "in sync: the catalog holds everything the spec declares".to_string()
+    } else {
+        format!(
+            "reconcile: {} op(s) to commit — {} added{}, {} altered{}",
+            found.ops.len(),
+            found.added.len(),
+            if added.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", added.join(", "))
+            },
+            found.altered.len(),
+            if altered.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", altered.join(", "))
+            },
+        )
+    };
+    out.note(&head);
+    if !found.kept.is_empty() {
+        out.note("kept beyond the spec, as it is:");
+        for kept in &found.kept {
+            out.note(&format!(
+                "  {} `{}` {}",
+                kept.namespace, kept.key, kept.what
+            ));
+        }
+    }
+    if !found.unspecified.is_empty() {
+        out.note("in the catalog, not in the spec (left as it is):");
+        for (kind, key) in &found.unspecified {
+            out.note(&format!("  {kind} `{key}`"));
+        }
+    }
+    out.note("");
+}
+
+/// The edits no op makes: a record each, or a line each — then the command
+/// refuses the spec as a whole.
+fn said_incompatible(incompatible: &[icelatte_schema::reconcile::Incompatible], out: &mut Out) {
+    if out.is_json() {
+        for edit in incompatible {
+            out.record(&[
+                ("kind", Json::String("incompatible".into())),
+                (
+                    "what",
+                    Json::String(format!("{} `{}`", edit.namespace, edit.key)),
+                ),
+                ("why", Json::String(edit.why.clone())),
+                ("way_out", Json::String(edit.way_out.clone())),
+            ]);
+        }
+        return;
+    }
+    out.note("incompatible with the catalog — the spec is refused as a whole:");
+    for edit in incompatible {
+        out.note(&format!("  {edit}"));
+    }
 }
 
 /// The plan worded: the catalog's verdicts, each with its kind read from the

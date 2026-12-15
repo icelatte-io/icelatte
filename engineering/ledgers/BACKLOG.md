@@ -95,6 +95,15 @@
   support, public `crates.io` crate publishing, `icelatte-alpine-vXX` container images,
   and systemd UDS socket activation are deferred to v1.x.
 
+### BL-13 — Post-V1 Schema project: other spec formats and a prune
+- **Date:** 2026-12-15 | **Origin:** `SQ-88` / `DEC-62` (`T-429`), owner's direction
+- **Summary:** After V1 the owner plans a portfolio of independent feature projects, and
+  schema is one of them. Its input from `DEC-62`: (a) other formats for a declarative spec —
+  YAML, TOML, or an extended DSL — to be researched and discussed before any is chosen (V1 reads
+  the schema file's grammar only, `DEC-62` (1)); (b) an opt-in prune that deprecates catalog
+  objects a spec does not name (V1 leaves them, `DEC-62` (3)), kept in the same project.
+- **Target:** post-V1, its own project.
+
 ### BL-12 — Client-Side Default TCP Port (`DEC-43` Amendment, v1.x)
 - **Date:** 2026-12-13 | **Origin:** Audit-2 Proposal A.4, `DEC-59`
 - **Summary:** `DEC-43` (`SPEC-02 §12.43`) currently requires an explicit port on TCP
@@ -108,7 +117,7 @@
 
 | ID | Target | Summary | Status |
 |---|---|---|---|
-| **SQ-88** | `M4.2` (`T-429`) | **Declarative schema reconciliation rules (S13 Stage 1).** Pin canonical definition equality (attribute/set/enum ordering), declarative spec file syntax, and non-destructive omission policy for catalog objects absent from a spec before implementing `T-429` | **OPEN** — awaits concise DEC before `T-429` |
+| **SQ-88** | `M4.2` (`T-429`) | **Declarative schema reconciliation rules (S13 Stage 1).** Pin canonical definition equality (attribute/set/enum ordering), declarative spec file syntax, and non-destructive omission policy for catalog objects absent from a spec before implementing `T-429` | **DECIDED** — `DEC-62` (`SPEC-01 §19`), approved by the owner 2026-12-15: semantic equality on the declared fields; the schema file's grammar read as desired state; omission removes nothing. The follow-ups — other spec formats (YAML, TOML, an extended DSL) and a prune that deprecates the unnamed — are `BL-13`, post-V1 |
 | **SQ-89** | `M5` (`T-500.1`) | **Adaptive tiered history index for 1M+ nodes (S15 Stage 2+).** Formal research (`engineering/research/history-index-survey.md`) evaluating frequency/recency-adaptive bounded memory caches (W-TinyLFU, ARC, generational hot/warm/cold promotion) paired with immutable per-segment on-disk inverted indices and Bloom/zone maps under strict consistency, lazy startup, P7 self-healing, and `audit_retain` (`T-503`); defines phased Stage 1 (M5 if needed) vs v1.x stages. **Input landed by `T-425` (DEC-58):** the derived-motion ledger (`EngineState::derived_motions`) grows with the derived motions of every applied unit and nothing retires it; `Kernel::history_stats()` (hits, misses, records skipped, prefix replays) measures the seam. Bounding the ledger per node at scale, and retiring it with `audit_retain`, are this research's work | **SCHEDULED** — `M5` research task `T-500.1` |
 | **SQ-87** | `M4.2` review / `M5` | **Does a dependency deficit or an inhibition refuse an action?** Verified 2026-12-13 while writing the customer documentation: `blockers <node>` reports `dependency_deficit` for `and` / `or` / `kofn` / `weighted` edges and `inhibited` for an `inhibit` edge — and a human action fires the transition regardless (each kind probed on a live Host). `evaluate_incoming` is consulted by `blockers` alone. Open: whether SPEC-01 §10 makes satisfaction a gate of an invoked action, or a report and a gate of what the engine fires alone. `docs/concepts/dependencies-and-guards.md` states the behavior as it is and changes with the decision | **OPEN** — awaits a DEC |
 | **SQ-43** | `M5` (`T-500`) | **Scale and performance targets refined.** Measure finished `M3`/`M4` implementation (including per-database multi-writer wire evaluation) to establish binding `M5` hardening gates | **SCHEDULED** — `M5` entry task `T-500` |

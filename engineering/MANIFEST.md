@@ -391,6 +391,11 @@ compliance time-travel (epoch reads + audit).
   `T-421` landed the same day as `DEC-60` (`SPEC-02 §12.61`): a serving Host reads its
   secrets file and identity map again when they change — a replacement that does not
   load changes nothing, and `ReloadPolicyTable` reads the three auth files all-or-nothing.
+  `DEC-61` (`SPEC-02 §12.62`, `T-422`): a missing secrets file is refused by name, and
+  `AUTH_FAILED` carries one uniform hint. `DEC-62` (`SPEC-01 §19`, SQ-88, `T-429`): a
+  declarative spec is the schema file's grammar read as desired state — semantic equality on
+  the declared fields, omission removes nothing, reconciling compiles the registry's own ops;
+  other spec formats and a prune are post-V1 (`BL-13`).
 
 ## 11. Glossary
 

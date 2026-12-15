@@ -466,6 +466,47 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     );
     lab.same_ok("text", &["schema", "advise"]);
     lab.same_ok("json", &["schema", "advise"]);
+    // A spec read as desired state (T-429, DEC-62): the applied schema is in
+    // sync through both modes; a grown spec compiles the same ops and lands
+    // at the same epoch; an edit no op makes, and an operation, are refused alike.
+    lab.same_ok("text", &["schema", "reconcile", &schema_file]);
+    lab.same_ok("json", &["schema", "reconcile", &schema_file, "--apply"]);
+    let grown = lab.write_file(
+        "grown.spec",
+        &format!(
+            "{}attr create notes string\n",
+            TRACKER_SCHEMA.replace(
+                "enum create priority low medium high",
+                "enum create priority low medium high urgent",
+            )
+        ),
+    );
+    lab.same_ok(
+        "text",
+        &["schema", "reconcile", &grown, "--format", "verbose"],
+    );
+    lab.same_ok("json", &["schema", "reconcile", &grown, "--apply"]);
+    lab.same_ok("text", &["schema", "reconcile", &grown]);
+    let incompatible = lab.write_file(
+        "incompatible.spec",
+        &TRACKER_SCHEMA.replace("attr create amount i64", "attr create amount f64"),
+    );
+    lab.same_err(
+        "text",
+        1,
+        &["schema", "reconcile", &incompatible, "--apply"],
+        &["incompatible edit(s); nothing was compiled, nothing was committed"],
+    );
+    let operation = lab.write_file(
+        "operation.spec",
+        "graph create extra \"Extra\"\ngraph drop extra\n",
+    );
+    lab.same_err(
+        "text",
+        2,
+        &["schema", "reconcile", &operation],
+        &["line 2: `graph drop` is an operation, not a declaration"],
+    );
 
     let bad_plan = lab.write_file(
         "bad.schema",

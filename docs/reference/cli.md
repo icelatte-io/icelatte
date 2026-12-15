@@ -355,11 +355,19 @@ Without a checkpoint, every epoch of the journal is readable.
 | `schema plan <file> --format compact\|verbose` | one of the two outputs whatever the output is |
 | `schema apply <file>` | ONE schema txn — atomic: a rejected op applies nothing |
 | `schema advise` | the Schema Advisor over the live catalog: advisories with a stable id, a severity, the facts and the fix — a lint, never a gate |
+| `schema reconcile <spec> [--apply]` | the spec read as desired state: what is absent is created, what differs is altered where an operation alters it, an edit no operation makes refuses the whole spec, and what the catalog holds beyond the spec is kept and said. `in sync` when there is nothing to compile. With `--apply` the compiled operations commit as one schema txn |
 | `schema bundle install <name>` | a shipped bundle, idempotent |
 | `schema bundle list` | the shipped bundles and which are installed |
 | `schema dump` | the catalog, section by section |
 
 **The way out of a refusal.** A worded plan names why the catalog refused an op and what resolves it: a set that names an undeclared attribute — *declare it on a line above: `attr create notes <type>`*; a rule that orders an attribute with no monotonicity — *declare the attribute with `--monotonicity increasing`*; something already there — *drop the line, or change it with an alter op*; something live still in use — *deprecate, drain, then remove*. A reference into the plan says where that is: `enum `prio` (op 3)`, `attribute `title` (live)`, or *declared by no line above*.
+
+**A spec instead of operations.** `schema apply` runs a list of operations; `schema reconcile` reads the same file as a declaration of what the catalog should hold, and compiles the difference. Two definitions are the same when every field the spec names reads the same: sets compare as sets, a record's fields in their order, and a field the spec does not name keeps the catalog's value (`attr create title string` says nothing of `required`). What the catalog holds beyond the spec — an object the spec does not name, an enum value or a set the spec leaves out — is kept and listed. An edit no operation makes in place (an attribute's type, a set's kind, a node type's parent) refuses the whole spec and names the way out: deprecate, drain, then remove. A spec holds declarations only; `drop`, `remove` and `deprecate` lines are refused at their line and belong to `schema apply`.
+
+```sh
+./icelatte-cli schema reconcile examples/schema.txt            # the plan: what would change
+./icelatte-cli schema reconcile examples/schema.txt --apply    # one txn — or in sync, nothing committed
+```
 
 **Advisories.** The advisor reads the catalog as the accepted ops would leave it, and answers in a fixed order; an advisory never blocks a plan or an apply. In JSON every one is a record with `id`, `severity`, `key`, `reason` and `fix`.
 

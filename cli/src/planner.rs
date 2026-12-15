@@ -494,7 +494,10 @@ fn describe(op: &SchemaOp) -> (&'static str, String) {
             timing,
         } => (
             "retime",
-            format!("the transition `{transition_key}`{}", timing_text(timing)),
+            match timing_text(timing).strip_prefix("; ") {
+                Some(timing) => format!("the transition `{transition_key}` ({timing})"),
+                None => format!("the transition `{transition_key}` (no lag, no deadline)"),
+            },
         ),
         SchemaOp::DeprecateState {
             model_key,
@@ -542,18 +545,25 @@ fn describe(op: &SchemaOp) -> (&'static str, String) {
             type_key,
             add_sets,
             remove_sets,
-        } => (
-            "alter",
-            format!(
-                "the node type `{type_key}`: the sets {}",
-                add_sets
-                    .iter()
-                    .chain(remove_sets.iter())
-                    .map(|s| format!("`{s}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        ),
+        } => {
+            let said = |sets: &[Key], how: &str| {
+                (!sets.is_empty()).then(|| {
+                    let named: Vec<String> = sets.iter().map(|s| format!("`{s}`")).collect();
+                    format!(": the sets {} {how}", named.join(", "))
+                })
+            };
+            (
+                "alter",
+                format!(
+                    "the node type `{type_key}`{}",
+                    [said(add_sets, "attached"), said(remove_sets, "detached"),]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<String>>()
+                        .join(",")
+                ),
+            )
+        }
         SchemaOp::CreateIndex(i) => ("create", format!("the index `{}` ({:?})", i.key, i.kind)),
         SchemaOp::DropIndex { index_key } => ("drop", format!("the index `{index_key}`")),
         SchemaOp::CreateRule(r) => ("create", format!("the rule `{}`", r.key)),
@@ -570,7 +580,6 @@ fn describe(op: &SchemaOp) -> (&'static str, String) {
     }
 }
 
-/// A transition as the grammar writes it.
 fn transition(t: &icelatte_schema::entities::Transition) -> String {
     let actors = if t.actors.is_empty() {
         "engine-only".to_string()

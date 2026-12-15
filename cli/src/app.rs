@@ -55,7 +55,8 @@ WRITES                               READS
 SCHEMA                               OPS
     schema plan <file> [--explain] [--format compact|verbose]
     schema apply <file>                    reindex
-    schema advise                          advance-time <to_us>
+    schema reconcile <spec> [--apply]      advance-time <to_us>
+    schema advise                          status
     schema bundle install <name>           status
     schema bundle list                     verify
     schema dump

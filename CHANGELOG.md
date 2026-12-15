@@ -10,6 +10,17 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
+- **A schema kept as a declaration: `schema reconcile` (T-429, DEC-62).** The schema
+  file can be read as desired state instead of a list of operations: what the catalog
+  lacks is created, what differs is altered where an operation alters it, and an edit no
+  operation makes in place refuses the whole spec and names the way out (deprecate, drain,
+  then remove). Two definitions are the same when every field the spec names reads the
+  same — sets as sets, a record's fields in order — and a field the spec does not name
+  keeps the catalog's value. What the catalog holds beyond the spec is kept and listed.
+  The compiled operations are a plan's (the catalog's verdicts, the worded plan, the
+  advisories) and commit as one schema txn; a converged spec answers `in sync` with zero
+  ops and the epoch unchanged. Other formats for a spec and a prune are post-V1.
+
 - **The schema plan worded, `--explain`, and the Schema Advisor (T-428).**
   `schema plan` says of every operation what it does, what it uses and where
   that is (another operation of the plan, the live catalog, or no line above),

@@ -9,4 +9,5 @@ pub mod compile;
 pub mod entities;
 pub mod key;
 pub mod opslog;
+pub mod reconcile;
 pub mod txn;

@@ -156,6 +156,18 @@ what the plan would change and with advisories, which never block
 plan is the compact table it always was; `--explain` writes a sentence per
 operation, and `--format json` writes records an agent reads.
 
+To keep a schema as a declaration rather than a list of operations, read the
+same file as desired state: `schema reconcile` compiles what the catalog
+lacks or holds differently into the fewest operations, refuses the whole file
+where no operation makes an edit, and leaves everything it does not name:
+
+```sh
+./icelatte-cli schema reconcile examples/schema.txt            # what would change
+./icelatte-cli schema reconcile examples/schema.txt --apply    # one transaction, or "in sync"
+```
+
+Applied twice, a converged spec answers `in sync` and commits nothing.
+
 ### 2. Write and drive state transitions
 
 State is always derived by transitions — there is no direct state write:
