@@ -3,6 +3,7 @@
 //! (ARCHITECTURE §7). Schema transactions with R13 reference-count validation
 //! live here (SPEC-01 §16).
 
+pub mod advisor;
 pub mod catalog;
 pub mod compile;
 pub mod entities;

@@ -53,11 +53,11 @@ WRITES                               READS
     grant | revoke --role r --subject s --target graph:<key>|node:<id>
 
 SCHEMA                               OPS
-    schema plan <file>                     checkpoint
+    schema plan <file> [--explain] [--format compact|verbose]
     schema apply <file>                    reindex
-    schema bundle install <name>           advance-time <to_us>
-    schema bundle list                     status
-                                            verify
+    schema advise                          advance-time <to_us>
+    schema bundle install <name>           status
+    schema bundle list                     verify
     schema dump
 
 SCRIPT / SHELL (one process = one session)

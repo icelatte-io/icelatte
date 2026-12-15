@@ -350,11 +350,28 @@ Without a checkpoint, every epoch of the journal is readable.
 
 | Command | Does |
 |---|---|
-| `schema plan <file>` | the dry run: one verdict per planned step; exit 1 when any is rejected |
+| `schema plan <file>` | the dry run: one verdict per planned op; exit 1 when any is rejected. On a terminal every op is worded — what it does, what it uses and where that is, the way out of every refusal, the net effect and the advisories; through a pipe the compact table |
+| `schema plan <file> --explain` | a sentence per op, from the same verdicts: `Op 3 creates the enum … Accepted.` |
+| `schema plan <file> --format compact\|verbose` | one of the two outputs whatever the output is |
 | `schema apply <file>` | ONE schema txn — atomic: a rejected op applies nothing |
+| `schema advise` | the Schema Advisor over the live catalog: advisories with a stable id, a severity, the facts and the fix — a lint, never a gate |
 | `schema bundle install <name>` | a shipped bundle, idempotent |
 | `schema bundle list` | the shipped bundles and which are installed |
 | `schema dump` | the catalog, section by section |
+
+**The way out of a refusal.** A worded plan names why the catalog refused an op and what resolves it: a set that names an undeclared attribute — *declare it on a line above: `attr create notes <type>`*; a rule that orders an attribute with no monotonicity — *declare the attribute with `--monotonicity increasing`*; something already there — *drop the line, or change it with an alter op*; something live still in use — *deprecate, drain, then remove*. A reference into the plan says where that is: `enum `prio` (op 3)`, `attribute `title` (live)`, or *declared by no line above*.
+
+**Advisories.** The advisor reads the catalog as the accepted ops would leave it, and answers in a fixed order; an advisory never blocks a plan or an apply. In JSON every one is a record with `id`, `severity`, `key`, `reason` and `fix`.
+
+| Id | Severity | Means |
+|---|---|---|
+| `ADV-ATTR-ORPHAN` | warn | an attribute that no attribute set holds |
+| `ADV-ENUM-UNUSED` | info | an enum that no attribute's type names |
+| `ADV-SET-UNBOUND` | warn | an attribute set that no node type carries |
+| `ADV-RULE-DEAD` | info | a named rule that no transition requires |
+| `ADV-PATH-DUPLICATE` | info | two transitions from one state into one other — may be intended |
+| `ADV-STATE-DEADEND` | warn | a state that is not final and that nothing leaves |
+| `ADV-GUARD-NOT-ARMED` | warn | an engine-only transition with a lag, armed by no deadline: without a guard edge it never fires |
 
 A schema file is **one op per line**, with no control flow. Types in a
 file resolve against the catalog **as the file builds it**: a predicate may

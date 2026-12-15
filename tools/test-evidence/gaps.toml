@@ -97,6 +97,7 @@ notes = [
 [set."icelatte-cli.client_mode"]
 notes = [
   "Full dual-mode parity (T-516): every command class, schema, read, cursor, kernel, watch, script, operator verb and wire database lifecycle run through the REAL `icelatte-cli` binary in BOTH embedded and client modes with byte-identical text and JSON output (except `database create`'s `served` field, T-527). Uses an in-process listener (no clock loop) so LSNs match 1-for-1; the real `icelatte serve` binary paired with `icelatte-cli` is `icelatte-cli.client_server_e2e`.",
+  "Since T-428 the parity also covers the worded `schema plan` (`--format verbose`, `--explain`, text and JSON), its refusal once everything is there, and `schema advise` — byte-identical through both modes.",
 ]
 
 [set."icelatte-cli.client_server_e2e"]
@@ -226,6 +227,11 @@ notes = [
 notes = [
   "The parser alone (SPEC-02 §12.43, DEC-43): no connection is made. What a parsed string does on the wire — HELLO with STARTTLS, the close when the server did not grant STARTTLS, the certificate states — is **T-514** (WPT-1.1 in its full form).",
   "The layout's socket is chosen between two paths the test names: the DEFAULT places (`/run/icelatte/icelatte.sock`, `$XDG_RUNTIME_DIR/icelatte/icelatte.sock`) are never written by a test — the suite runs unprivileged.",
+]
+
+[set."icelatte-cli.planner"]
+notes = [
+  "T-428: `schema plan` worded — each op with what it uses and where that is (another op of the plan, the live catalog, or no line above), the way out of every refusal from the refusal's kind (a set naming an undeclared attribute; a rule ordering an attribute with no monotonicity; something already there; the compile refusal of the whole), the net effect by kind, and the seven advisories over the catalog as the accepted ops would leave it; `--explain` from the same narrations; `--format compact` byte for byte as before; JSON records for an agent; `schema advise` over the live catalog; an advisory never blocks an apply; on a terminal the verbose plan by default and the compact one through a pipe, the reverse with the flag. Embedded only here — `client_mode` runs the worded plan, `--explain` and `advise` through both modes. **Not shown:** a refusal that only the live data makes (a cell, a node) is narrated from a hand-built answer in a unit test, not through the binary — making one needs data the schema file alone cannot describe, and `apply` of a removal under live cells is `host_serve`'s; the advisor over a catalog with `attr_groups`, record types in sets, or indices is no test's.",
 ]
 
 [set."icelatte-cli.connect"]

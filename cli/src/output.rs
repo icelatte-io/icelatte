@@ -54,13 +54,21 @@ impl Theme {
     /// The theme a stream starts with: colour where stdout is a terminal
     /// and nothing asked for none — `NO_COLOR` in the environment, or
     /// `--no-color`.
-    pub fn detect(no_color: bool) -> Self {
-        #[cfg(unix)]
+    /// Whether stdout is a terminal: what may be shown richly, and what
+    /// asks for a person rather than a script.
+    #[cfg(unix)]
+    pub fn stdout_is_terminal() -> bool {
         // SAFETY: `isatty` takes a plain descriptor and has no side effect.
-        let terminal = unsafe { libc::isatty(libc::STDOUT_FILENO) != 0 };
-        #[cfg(not(unix))]
-        let terminal = false;
-        if terminal && !no_color && std::env::var_os("NO_COLOR").is_none() {
+        unsafe { libc::isatty(libc::STDOUT_FILENO) != 0 }
+    }
+
+    #[cfg(not(unix))]
+    pub fn stdout_is_terminal() -> bool {
+        false
+    }
+
+    pub fn detect(no_color: bool) -> Self {
+        if Self::stdout_is_terminal() && !no_color && std::env::var_os("NO_COLOR").is_none() {
             Self::Colour
         } else {
             Self::Plain
@@ -202,6 +210,8 @@ pub struct Out {
     /// Whether this session may take colour at all: stdout is a terminal,
     /// and neither `NO_COLOR` nor `--no-color` said no.
     colour_allowed: bool,
+    /// Whether stdout is a terminal: a person is reading.
+    terminal: bool,
 }
 
 impl Default for Out {
@@ -212,6 +222,7 @@ impl Default for Out {
             theme: Theme::Plain,
             headers: true,
             colour_allowed: false,
+            terminal: false,
         }
     }
 }
@@ -233,8 +244,14 @@ impl Out {
             format: Some(format),
             theme,
             colour_allowed: theme == Theme::Colour,
+            terminal: Theme::stdout_is_terminal(),
             ..Self::default()
         }
+    }
+
+    /// Whether a person is reading: stdout is a terminal.
+    pub fn on_terminal(&self) -> bool {
+        self.terminal
     }
 
     /// The theme in force.

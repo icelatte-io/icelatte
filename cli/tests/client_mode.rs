@@ -439,9 +439,33 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     // SGT-16.3: dry-run plan (valid), then apply, then plan with rejection.
     lab.same_ok("text", &["schema", "plan", &schema_file]);
     lab.same_ok("json", &["schema", "plan", &schema_file]);
+    // The plan worded, through both modes (T-428): every op new.
+    for format in ["text", "json"] {
+        lab.same_ok(
+            format,
+            &["schema", "plan", &schema_file, "--format", "verbose"],
+        );
+    }
+    lab.same_ok("text", &["schema", "plan", &schema_file, "--explain"]);
     lab.same_ok("text", &["schema", "apply", &schema_file]);
     lab.same_ok("text", &["schema", "dump"]);
     lab.same_ok("json", &["schema", "dump"]);
+    // The same plan once everything is there: refused alike through both
+    // modes, and worded alike — and the advisor over the live catalog.
+    lab.same_err(
+        "text",
+        1,
+        &["schema", "plan", &schema_file, "--format", "verbose"],
+        &["would be rejected"],
+    );
+    lab.same_err(
+        "text",
+        1,
+        &["schema", "plan", &schema_file, "--explain"],
+        &["would be rejected"],
+    );
+    lab.same_ok("text", &["schema", "advise"]);
+    lab.same_ok("json", &["schema", "advise"]);
 
     let bad_plan = lab.write_file(
         "bad.schema",

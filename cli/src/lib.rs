@@ -6,10 +6,12 @@
 //! - [`args`] — flags of one command.
 //! - [`output`] — aligned text and JSON Lines.
 //! - [`lineedit`] — line editing on a terminal.
+//! - [`planner`] — what a schema plan does, and the way out of a refusal.
 //! - [`value`] — type-directed value literals and their rendering.
 
 pub mod args;
 pub mod lineedit;
 pub mod output;
+pub mod planner;
 pub mod syntax;
 pub mod value;

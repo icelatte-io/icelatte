@@ -149,6 +149,13 @@ node-type create project "Project" --model task_flow --key-type ordinal --set ta
 ./icelatte-cli schema apply examples/schema.txt
 ```
 
+On a terminal the plan says of every operation what it does, what it uses,
+and — where the database would refuse it — why and the way out; it ends with
+what the plan would change and with advisories, which never block
+(`schema advise` lists them for the catalog as it stands). Through a pipe the
+plan is the compact table it always was; `--explain` writes a sentence per
+operation, and `--format json` writes records an agent reads.
+
 ### 2. Write and drive state transitions
 
 State is always derived by transitions — there is no direct state write:

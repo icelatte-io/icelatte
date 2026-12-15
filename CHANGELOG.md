@@ -10,6 +10,22 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
+- **The schema plan worded, `--explain`, and the Schema Advisor (T-428).**
+  `schema plan` says of every operation what it does, what it uses and where
+  that is (another operation of the plan, the live catalog, or no line above),
+  the way out of every refusal (a set that names an undeclared attribute, a
+  rule that orders an attribute with no monotonicity, something already
+  there, something live still in use), what the plan would change, and the
+  advisories of the catalog as the accepted operations would leave it — with
+  a stable id, a severity, the facts and the fix: `ADV-ATTR-ORPHAN`,
+  `ADV-ENUM-UNUSED`, `ADV-SET-UNBOUND`, `ADV-RULE-DEAD`,
+  `ADV-PATH-DUPLICATE`, `ADV-STATE-DEADEND` and `ADV-GUARD-NOT-ARMED`. An
+  advisory never blocks a plan or an apply. On a terminal the worded plan is
+  the default and through a pipe it is the compact table, as before;
+  `--format compact|verbose` chooses, `--explain` writes a sentence per
+  operation from the same verdicts, and `--format json` writes records an
+  agent reads. `schema advise` lists the advisories of the catalog as it
+  stands.
 - **The shell on a terminal (T-427).** `icelatte-cli shell` edits its lines
   where stdin and stderr are a terminal: the arrows, Home and End, Backspace
   and Delete, Ctrl-A/E/W/U/K/L/C/D; a history kept from one session to the

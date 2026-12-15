@@ -209,8 +209,16 @@ impl SchemaState {
 
     /// Dry-run (SPEC-01 §16): full validation, no commit, per-op verdicts.
     pub fn plan(&self, ops: &[SchemaOp]) -> Vec<OpResult> {
+        self.plan_staged(ops).0
+    }
+
+    /// [`Self::plan`] with the state the accepted ops staged — the catalog
+    /// as the txn would leave it, without its rejected ops. What an advisor
+    /// reads (TASKS.md T-428); nothing of it is committed.
+    pub fn plan_staged(&self, ops: &[SchemaOp]) -> (Vec<OpResult>, SchemaState) {
         let mut staged = self.clone();
-        validate_ops(&mut staged, ops)
+        let outcomes = validate_ops(&mut staged, ops);
+        (outcomes, staged)
     }
 
     /// Atomic commit: all ops accepted or nothing applied; epoch +1.

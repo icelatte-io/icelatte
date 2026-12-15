@@ -21,6 +21,7 @@
 use crate::app::CliError;
 use crate::session::{PlanRowInfo, Session, parse_key, parse_u64, unknown};
 use icelatte_core::value::Value;
+use icelatte_schema::advisor::Advisory;
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
@@ -29,6 +30,7 @@ use icelatte_tx::{Command, Reply};
 use icelatte::bundles::shipped;
 use icelatte_cli::args::{ArgError, Args};
 use icelatte_cli::output::{Dual, Out};
+use icelatte_cli::planner;
 use icelatte_cli::syntax::split_script;
 use icelatte_cli::value::{self, split_top_level};
 use serde_json::Value as Json;
@@ -41,29 +43,15 @@ fn usage(message: impl Into<String>) -> CliError {
     CliError::Usage(message.into())
 }
 
-const SUBS: &str =
-    "schema takes: plan <file> | apply <file> | bundle install <name> | bundle list | dump";
+const SUBS: &str = "schema takes: plan <file> [--format compact|verbose] [--explain] | advise | apply <file> | bundle install <name> | bundle list | dump";
 
 pub fn dispatch(session: &mut Session, words: &[String], out: &mut Out) -> Result<(), CliError> {
     let Some((sub, rest)) = words.split_first() else {
         return Err(usage(SUBS));
     };
     match sub.as_str() {
-        "plan" => {
-            let args = Args::parse(rest, &[], &[]).map_err(arg)?;
-            let path = args.one_positional("schema file").map_err(arg)?;
-            let (ops, _lines) = read_ops(session, path)?;
-            let results = session.schema_plan(&ops)?;
-            plan_table(&results, out);
-            if results.iter().any(|r| !r.accepted) {
-                return Err(CliError::Failed(format!(
-                    "{} of {} op(s) would be rejected; nothing was committed",
-                    results.iter().filter(|r| !r.accepted).count(),
-                    results.len()
-                )));
-            }
-            Ok(())
-        }
+        "plan" => plan(session, rest, out),
+        "advise" => advise(session, rest, out),
         "apply" => {
             let args = Args::parse(rest, &[], &[]).map_err(arg)?;
             let path = args.one_positional("schema file").map_err(arg)?;
@@ -197,6 +185,93 @@ fn at(path: &str, line_no: usize, e: CliError) -> CliError {
         CliError::Usage(message) => CliError::Usage(format!("{path}: line {line_no}: {message}")),
         other => other,
     }
+}
+
+/// `schema plan <file>` (TASKS.md T-428): the catalog's verdict per op. A
+/// script through a pipe reads the compact table, as before; a person at a
+/// terminal reads each op with what it uses and the way out of every
+/// refusal, the net effect and the advisories; `--explain` reads a sentence
+/// per op from the same narrations. The verdicts are the catalog's and gate
+/// as they always did; an advisory never blocks.
+fn plan(session: &mut Session, rest: &[String], out: &mut Out) -> Result<(), CliError> {
+    let args = Args::parse(rest, &["format"], &["explain"]).map_err(arg)?;
+    let path = args.one_positional("schema file").map_err(arg)?;
+    let shape = planner::Shape::choose(args.flag("format"), args.has("explain"), out.on_terminal())
+        .map_err(usage)?;
+    let (ops, _lines) = read_ops(session, path)?;
+    let results = session.schema_plan(&ops)?;
+    let (narrations, net, advisories) = worded(session, &ops, &results);
+    if shape == planner::Shape::Compact {
+        plan_table(&results, out);
+    } else {
+        planner::show(&narrations, &net, &advisories, shape, out);
+    }
+    if results.iter().any(|r| !r.accepted) {
+        return Err(CliError::Failed(format!(
+            "{} of {} op(s) would be rejected; nothing was committed",
+            results.iter().filter(|r| !r.accepted).count(),
+            results.len()
+        )));
+    }
+    Ok(())
+}
+
+/// The plan worded: the catalog's verdicts, each with its kind read from the
+/// same plan against the schema alone, and the advisories of the catalog as
+/// the accepted ops would leave it.
+fn worded(
+    session: &Session,
+    ops: &[SchemaOp],
+    results: &[PlanRowInfo],
+) -> (Vec<planner::Narration>, planner::NetEffect, Vec<Advisory>) {
+    let (local, staged) = session.schema_state().plan_staged(ops);
+    let answers: Vec<planner::Answer> = results
+        .iter()
+        .map(|r| planner::Answer {
+            op_index: r.op_index,
+            accepted: r.accepted,
+            error: r.error.clone(),
+            r13: r.r13.clone(),
+        })
+        .collect();
+    let narrations = planner::narrate(ops, &answers, &local, session.catalog());
+    let net = planner::net_effect(&narrations, ops);
+    (
+        narrations,
+        net,
+        icelatte_schema::advisor::advise(&staged.catalog),
+    )
+}
+
+/// `schema advise`: the Advisor over the live catalog — a lint, never a gate.
+fn advise(session: &mut Session, rest: &[String], out: &mut Out) -> Result<(), CliError> {
+    Args::parse(rest, &[], &[])
+        .map_err(arg)?
+        .no_positionals()
+        .map_err(arg)?;
+    let advisories = icelatte_schema::advisor::advise(session.catalog());
+    if advisories.is_empty() {
+        out.note("no advisories: every attribute is held, every set carried, every rule required, every state left or final");
+        return Ok(());
+    }
+    if out.is_json() {
+        planner::show_advisories(&advisories, out);
+        return Ok(());
+    }
+    let rows: Vec<Vec<Dual>> = advisories
+        .iter()
+        .map(|advisory| {
+            vec![
+                advisory.id.name().into(),
+                advisory.severity.name().into(),
+                advisory.key.to_string().into(),
+                advisory.reason.clone().into(),
+                advisory.fix.clone().into(),
+            ]
+        })
+        .collect();
+    out.table(&["advisory", "severity", "key", "why", "the fix"], &rows);
+    Ok(())
 }
 
 fn plan_table(results: &[PlanRowInfo], out: &mut Out) {
