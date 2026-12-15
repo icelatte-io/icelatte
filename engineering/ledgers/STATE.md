@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-14 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-15 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -75,17 +75,25 @@
   31 of 31 mutants killed. Release report
   `.reports/006-2026-12-14-release-full-b348105`: 970/970, 959 pairs, 0 unpaired,
   0 secret hits, sessions with their transcript 44 of 44.
+- **In review — `T-427`, the shell on a terminal (2026-12-15, S11, S9, the
+  shell proposal):** `cli/src/lineedit.rs` — raw mode, a key decoder, line
+  editing (arrows, Home/End, Backspace/Delete, Ctrl-A/E/W/U/K/L/C/D), a
+  history kept across sessions in `$XDG_STATE_HOME/icelatte/shell_history`,
+  Tab completion, a backslash-continued line, `ExternalPrinter` printing a
+  pushed watch above the line; `cli/src/shell.rs` — the prompt's `(txn)` and
+  `(aborted)`, `.timing`, `.headers`, `.theme`; `cli/src/output.rs` —
+  `Theme`, a table's bold names over a rule on a terminal, the global
+  `--no-color`; pipes, scripts and JSON unchanged. `icelatte_tests::pty` is
+  the test's terminal. 40 of 40 mutants killed; 997 workspace tests green.
 - **Aligned execution sequence (AGENTS rule 16):**
-  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-426 in review; T-427..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-427 in review; T-428..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
-1. **Resume `M4.2` at `T-427`** (the next task in strict order; nothing of it is
-   started): the interactive shell's line editing, history, completion and the
-   shared TTY renderer, with PTY tests — its sessions go through
-   `icelatte_tests::piped::Session` where no pty is needed, and its transcripts
-   are kept as every session's are. Then `T-428 → T-429` (after the `SQ-88`
-   DEC) `→ T-430`. Every task: contract review first, mutants, full workspace,
+1. **Resume `M4.2` at `T-428`** (the next task in strict order; nothing of it is
+   started): the verbose schema planner, `--explain` and the non-blocking
+   Schema Advisor with its `ADV-*` ids. Then `T-429` (after the `SQ-88` DEC)
+   `→ T-430`. Every task: contract review first, mutants, full workspace,
    docs gate, `examples/run.sh`, ledgers, CHANGELOG. The final-audit kit (the
    mailbox's next number) is built with `--verify-docker`, so it carries
    `docker/verify-docker.out`.
@@ -93,8 +101,8 @@
    the filled copy is gitignored in `.local-research/iana/application-2026-12-14.md`;
    one identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
    `iana@icelatte.io`); the form has no phone field; 1–2 month Expert Review.
-3. **Supervisor review** of `T-420`..`T-426` (all pushed; `main` is the
-   `T-426` record commit).
+3. **Supervisor review** of `T-420`..`T-427` (all pushed; `main` is the
+   `T-427` record commit).
    Owner decides on task tags and on the open `T-420` items (`SQ-87`,
    `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
 4. The first `v…` tag cut after `T-420` is the first release with a documentation
@@ -150,16 +158,24 @@
 - **Reporting style:** Use structured Markdown with headings, tables, and highlights.
 - **Observed, not started by this session:** a `icelatte serve` from another checkout
   (`~/dev/sandbox/icelatte`) was running throughout; it holds that checkout's databases.
-- **Mutation specs by task:** `tools/mutation/mutants_t421.py` .. `mutants_t426.py`
-  (14, 9, 5, 10, 10, 31 mutants — all killed).
+- **Mutation specs by task:** `tools/mutation/mutants_t421.py` .. `mutants_t427.py`
+  (14, 9, 5, 10, 10, 31, 40 mutants — all killed).
+- **Patching under rustfmt:** `cargo fmt` reflows a line between one edit and
+  the next, so an exact-text patch misses; replace a whole function (from
+  `fn name(` to the next `}` at its indentation) or match with
+  whitespace-tolerant patterns, and write after each step.
 - **Evidence harnesses:** a piped session is `icelatte_tests::piped::Session`
-  (`engineering/TEST-EVIDENCE.md`); `evidence::output` for a one-shot launch;
+  (`engineering/TEST-EVIDENCE.md`); a terminal session is `icelatte_tests::pty`
+  (the slave side as the three streams; the screen as a model; the terminal's
+  lines handed to `settle_both`); `evidence::output` for a one-shot launch;
   `settle` only where a test merged the two pipes (the pooler's binary test).
 - **Reports and kits at handoff:** release report
-  `.reports/006-2026-12-14-release-full-b348105` (gitignored); the `T-426`
+  `.reports/006-2026-12-14-release-full-b348105` (gitignored); the `T-427`
+  shell set with terminal transcripts
+  `/tmp/opencode/t427-report/001-2026-12-15-t427-shell-db706f6` (scratch); the `T-426`
   verification kit with its Docker transcript in scratch
   `/tmp/opencode/t426-kit/001-2026-12-14-t426-docker-transcript` — the mailbox's
   next number is left for the final audit.
-- **Counts at handoff:** 970 workspace tests green; `main` == `origin/main` at
-  the `T-426` record commit; working tree clean; CI green on every push since the
+- **Counts at handoff:** 997 workspace tests green; `main` == `origin/main` at
+  the `T-427` record commit; working tree clean; CI green on every push since the
   Actions allow-list was fixed.
