@@ -85,24 +85,31 @@
   `Theme`, a table's bold names over a rule on a terminal, the global
   `--no-color`; pipes, scripts and JSON unchanged. `icelatte_tests::pty` is
   the test's terminal. 40 of 40 mutants killed; 997 workspace tests green.
+- **In review — `T-428`, the schema plan worded, `--explain` and the Schema
+  Advisor (2026-12-15, S12):** `icelatte_schema::advisor` (seven `ADV-*`
+  ids, a lint and never a gate) and `icelatte_cli::planner` (one narration
+  per op: what it uses and where, the way out of every refusal, the net
+  effect); `schema plan` is verbose on a terminal, the compact table through
+  a pipe, `--explain` and `--format json` from the same narrations;
+  `schema advise`. 30 of 30 mutants killed; 1017 workspace tests green.
 - **Aligned execution sequence (AGENTS rule 16):**
-  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-427 in review; T-428..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-428 in review; T-429..T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
-1. **Resume `M4.2` at `T-428`** (the next task in strict order; nothing of it is
-   started): the verbose schema planner, `--explain` and the non-blocking
-   Schema Advisor with its `ADV-*` ids. Then `T-429` (after the `SQ-88` DEC)
-   `→ T-430`. Every task: contract review first, mutants, full workspace,
-   docs gate, `examples/run.sh`, ledgers, CHANGELOG. The final-audit kit (the
-   mailbox's next number) is built with `--verify-docker`, so it carries
-   `docker/verify-docker.out`.
+1. **`T-429` waits on a decision — `SQ-88` (BACKLOG), the declarative schema
+   reconciliation rules: canonical definition equality, the spec file's
+   syntax, and what happens to catalog objects a spec omits.** Nothing of
+   `T-429` is started and nothing may be until its DEC is approved
+   (AGENTS rule 11; a frozen-spec reading is the owner's and the
+   Supervisor's to make). `T-430` follows `T-429` in strict order. The
+   options as they stand are recorded under `SQ-88`.
 2. **Owner:** submit the IANA User Port application (`icelatte` / `24042/tcp`) —
    the filled copy is gitignored in `.local-research/iana/application-2026-12-14.md`;
    one identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
    `iana@icelatte.io`); the form has no phone field; 1–2 month Expert Review.
-3. **Supervisor review** of `T-420`..`T-427` (all pushed; `main` is the
-   `T-427` record commit).
+3. **Supervisor review** of `T-420`..`T-428` (all pushed; `main` is the
+   `T-428` record commit).
    Owner decides on task tags and on the open `T-420` items (`SQ-87`,
    `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
 4. The first `v…` tag cut after `T-420` is the first release with a documentation
@@ -158,8 +165,8 @@
 - **Reporting style:** Use structured Markdown with headings, tables, and highlights.
 - **Observed, not started by this session:** a `icelatte serve` from another checkout
   (`~/dev/sandbox/icelatte`) was running throughout; it holds that checkout's databases.
-- **Mutation specs by task:** `tools/mutation/mutants_t421.py` .. `mutants_t427.py`
-  (14, 9, 5, 10, 10, 31, 40 mutants — all killed).
+- **Mutation specs by task:** `tools/mutation/mutants_t421.py` .. `mutants_t428.py`
+  (14, 9, 5, 10, 10, 31, 40, 30 mutants — all killed).
 - **Patching under rustfmt:** `cargo fmt` reflows a line between one edit and
   the next, so an exact-text patch misses; replace a whole function (from
   `fn name(` to the next `}` at its indentation) or match with
@@ -176,6 +183,6 @@
   verification kit with its Docker transcript in scratch
   `/tmp/opencode/t426-kit/001-2026-12-14-t426-docker-transcript` — the mailbox's
   next number is left for the final audit.
-- **Counts at handoff:** 997 workspace tests green; `main` == `origin/main` at
-  the `T-427` record commit; working tree clean; CI green on every push since the
+- **Counts at handoff:** 1017 workspace tests green; `main` == `origin/main` at
+  the `T-428` record commit; working tree clean; CI green on every push since the
   Actions allow-list was fixed.
