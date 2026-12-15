@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-15 (evening) · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-15 (night) · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -101,28 +101,49 @@
   `schema reconcile <spec> [--apply]`, `in sync` with 0 ops and the epoch
   unchanged. 31 of 31 mutants killed; 1037 workspace tests green. The
   follow-ups are `BL-13` (post-V1 Schema project).
+- **In review — `T-430`, the Host as a systemd service and the bootstrap
+  (2026-12-15, DEC-49 D7, DEC-59 — the last task of `M4.2`):**
+  `crates/icelatte/src/service.rs` — `icelatte service
+  install|status|print-connection|uninstall` with exactly one of `--user` /
+  `--system`; every refusal before anything is written; `--dry-run` prints
+  every step, the report and the unit; the unit hardened and carrying the
+  layout as resolved (`ICELATTE_CONFIG`, `ReadWritePaths` — no `%h`, no
+  user `RuntimeDirectory`); the system roots prepared by the administrator's
+  own documented commands; `uninstall` keeps the configuration and the data.
+  `install.sh` (POSIX `sh`): a checkout or a checksum-verified archive onto
+  the `PATH`, `--service` handing over to the installed server. The real flow
+  is tested under the invoking user's own manager and skips, saying why, on
+  CI and in the mutation copy. 92 mutants: 91 killed, 1 caught by timeout,
+  0 survived (run 2); 1061 workspace tests green. The port stays unset until
+  the IANA assignment
+  (`DEC-59`; the application is the owner's). Open: `SQ-90`
+  (`ConfigurationDirectory=` in the system unit).
 - **Aligned execution sequence (AGENTS rule 16):**
-  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-429 in review; T-430) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430 complete, in review) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
-1. **Resume `M4.2` at `T-430`** (the last task of the stage; nothing of it is
-   started): `icelatte service install|status|print-connection|uninstall`
-   (`--user` and `--system`), hardened systemd units, the `install.sh`
-   bootstrap, the default port per `DEC-59` (`engineering/IANA-PORT-REGISTRATION.md`;
-   the IANA application is still the owner's to submit — until the port is
-   assigned, the server's default stays where `DEC-59` and the guide put it).
-   Every task: contract review first, mutants, full workspace, docs gate,
-   `examples/run.sh`, ledgers, CHANGELOG.
+1. **Resume at `M4.3` `T-431`** (`T-430` closed `M4.2`): contract review
+   first — `engineering/MODEL.md`, `MANIFEST.md` §8, `ARCHITECTURE.md` §13
+   and every section the task cites — then mutants, full workspace, docs
+   gate, `examples/run.sh`, ledgers, CHANGELOG.
 2. **Owner:** submit the IANA User Port application (`icelatte` / `24042/tcp`) —
    the filled copy is gitignored in `.local-research/iana/application-2026-12-14.md`;
    one identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
    `iana@icelatte.io`); the form has no phone field; 1–2 month Expert Review.
-3. **Supervisor review** of `T-420`..`T-429` (all pushed; `main` is the
-   `T-429` record commit).
-   Owner decides on task tags and on the open `T-420` items (`SQ-87`,
-   `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
-4. The first `v…` tag cut after `T-420` is the first release with a documentation
+   Until the port is assigned, `service install --tcp` and `init --tcp` name an
+   address and no port is defaulted (`DEC-59`).
+3. **Owner decides `SQ-90`:** does the system's service need
+   `ConfigurationDirectory=icelatte` (write access to `/etc/icelatte`)? The
+   unit follows `engineering/INSTALLATION.md` §5.4's sketch; dropping the line
+   is a one-line hardening.
+4. **Supervisor review** of `T-420`..`T-430` (all pushed; `main` is the
+   `T-430` record commit). Owner decides on task tags and on the open
+   `T-420` items (`SQ-87`, `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
+5. `T-504.3` publishes the binary archive `install.sh` reads
+   (`icelatte-<version>-<platform>.tar.gz` + `.sha256`; recorded under
+   `BL-07`), and a root run on a systemd machine closes the `--system` gap.
+6. The first `v…` tag cut after `T-420` is the first release with a documentation
    bundle: the documentation site's (under development, `icelatte.io`) first
    end-to-end fetch is against it.
 
@@ -148,6 +169,39 @@
   cargo test …"`), and a harness made to wait forever is a TIMEOUT — give it a
   bound (`piped::Session` waits five seconds after a kill). Both are in
   `tools/mutation/README.md`. `--check` reads the copy: `mutsync.sh` first.
+  **`T-430` met the first equivalent mutant** (`S32`, a whitespace clause an
+  adjacent range check already covers): a survivor is read before a test is
+  written for it — apply it by hand (backup, apply, run, restore, `cmp`) and
+  keep it only when it changes nothing. The copy is under `/tmp`, so a test
+  whose tree must not be under `/tmp` skips there by design: every mutant is
+  killed by a manager-less test (`wait_for_ready_within`, `system_roots_commands`
+  and the wrappers are unit-tested for that reason).
+- **A rule learned the hard way (`T-430`):** never run `icelatte serve` or
+  `icelatte service install` from the shell without a scratch `HOME` and the
+  scratch `XDG_*` bases — this machine hosts a real Host, so neither asks for
+  a password and both start it. Twice now (`serve` on 2026-12-14, `service
+  install --user` on 2026-12-15, stopped within a minute; `demo/LOCK` the only
+  file touched) — both disclosed to the owner. A probe of the service goes
+  through `crates/icelatte/tests/service.rs` or a script that sets the
+  scratch bases first.
+- **A killed test left Hosts running (`T-430`):** `evidence::Spawned`'s
+  `Drop` records a process the test never settled and does not stop it — so
+  a test that fails between starting a Host and stopping it leaves the Host
+  on the machine (two survived two mutation runs; stopped by hand, scratch
+  layouts under `/tmp`, nothing of the real Host's). A test that serves by
+  hand stops it through a guard whose `Drop` sends `SIGTERM` even while the
+  test unwinds (`Served` in `crates/icelatte/tests/service.rs`; verified
+  with a forced failure). After a mutation run: `pgrep -x icelatte`, and
+  the kept `/tmp/icelatte-<label>-*` of the killed tests are the run's to
+  remove.
+- **A real user manager from a test (`T-430`):** `systemctl --user` of the
+  product process reaches the manager through `<XDG_RUNTIME_DIR>/systemd/private`
+  (this systemd's local transport), so a scratch runtime directory needs that
+  one symlink; the manager searches `/run/user/<uid>/systemd/user` for units,
+  so the test links its unit there for its duration only; `enable` adds two
+  symlinks to the real `~/.config/systemd/user/`, and `disable` removes them.
+  `icelatte_tests::launch::{detached, sibling_binary}` keep a launch off the
+  developer's terminal and find another package's binary.
 - **Long runs** go detached (`setsid nohup … &`) with the log under `/tmp/opencode/`
   and are polled in slices (AGENTS rule 15).
 - **Auditor material** (read-only, never tracked): `~/dev/isolated/icelatte-reports/
