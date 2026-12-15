@@ -63,14 +63,21 @@ printf 'txn begin\ncreate-node --graph pm --type project title="Atomic"\ntxn com
 
 ## The shell
 
-`icelatte-cli shell` holds one session open until `.quit` or the end of input. On a terminal it prints a prompt, marks an open transaction with `*` and a failed one with `!`, and offers four dot-commands:
+`icelatte-cli shell` holds one session open until `.quit` or the end of input. On a terminal it prints a prompt, `icelatte(<db>)> `, and names the transaction in it: `icelatte(<db>) (txn)> ` while one is open, `icelatte(<db>) (aborted)> ` while a failed one waits for `txn rollback` or `txn commit`. Its dot-commands:
 
 | Dot-command | Does |
 |---|---|
 | `.help` | Lists the shell commands and the session verbs |
 | `.format [text\|json]` | Shows, or switches, the output format |
+| `.timing on\|off` | Shows `Time: …` after each command, on a terminal |
+| `.headers on\|off` | Shows, or hides, the column names of the tables |
+| `.theme [plain\|color]` | Shows, or switches, how a terminal presents a table: the column names in bold over a rule |
 | `.watches` | Lists the active live watches |
 | `.quit`, `.exit` | Closes the session |
+
+**On a terminal the line is edited.** The arrows, Home and End move; Backspace and Delete edit; Ctrl-W deletes the word before the cursor, Ctrl-U the line before it, Ctrl-K the rest of it; Ctrl-A and Ctrl-E go to the start and the end; Ctrl-L clears the screen; Ctrl-C drops the line and starts one; Ctrl-D on an empty line leaves. Up and Down (Ctrl-P and Ctrl-N) walk the history, which is kept from one session to the next in `$XDG_STATE_HOME/icelatte/shell_history` (`~/.local/state/icelatte/shell_history` by default) — one line per command, a command that repeats the one before it not kept twice. Tab completes the verbs, the dot-commands and, after the flag that names them, the keys of the database's catalog (`--graph`, `--type`, `--set`, `--attr`, `--model`, `--role`), the transitions of an `action` and the kinds of a `watch`; where several match, the part they share is completed and the matches are listed above the line. A line that ends in a backslash (outside a quote) continues on the next line, under `…> `. A watch event that arrives while a line is being typed prints above the line, and the line is still there to finish.
+
+Through a pipe nothing of this is written: no prompt, no editing, and stdout carries the text or the JSON Lines alone, as before. On a terminal a table names its columns in bold over a rule; `--no-color`, or `NO_COLOR` in the environment, keeps every output plain there too, and `.theme color` then answers that colour is off.
 
 Three things need the session a shell holds:
 

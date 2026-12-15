@@ -201,8 +201,17 @@ printf 'txn begin\ncreate-node --graph pm --type project title="Atomic"\ntxn com
 
 Inside the shell:
 
+- On a terminal the line is edited — arrows, Home/End, Backspace/Delete,
+  Ctrl-W/U/K — with a history kept across sessions, Tab completion for the
+  verbs, the dot-commands and the catalog's keys, and a line ending in `\`
+  continued on the next line. The prompt `icelatte(<db>)> ` names an open
+  transaction `(txn)` and a failed one `(aborted)`.
 - `.help` lists every shell command and session verb; `.format [text|json]`
-  switches output format live; `.watches` lists active subscriptions;
+  switches output format live; `.timing on|off` shows how long each command
+  took; `.headers on|off` shows or hides the column names of the tables;
+  `.theme [plain|color]` shows or switches the terminal presentation (a
+  table's column names in bold over a rule; `--no-color` or `NO_COLOR` keeps
+  everything plain); `.watches` lists active subscriptions;
   `.quit` / `.exit` closes cleanly.
 - `watch sub [--since lsn] [--kinds state,attr,struct,action,enabled,timer]
   [--subtree id]` subscribes live: in client mode, events committed by other

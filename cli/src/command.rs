@@ -19,6 +19,34 @@ pub enum Mode {
     Shell,
 }
 
+/// Every verb a command line starts with — what the shell's completion
+/// offers first. Kept beside [`dispatch`], which names the same verbs.
+pub const VERBS: [&str; 23] = [
+    "create-node",
+    "delete-node",
+    "link",
+    "unlink",
+    "set-attr",
+    "append-rows",
+    "append-cells",
+    "action",
+    "grant",
+    "revoke",
+    "advance-time",
+    "snapshot",
+    "read-node",
+    "cursor",
+    "blockers",
+    "history",
+    "watch",
+    "schema",
+    "checkpoint",
+    "reindex",
+    "status",
+    "database",
+    "txn",
+];
+
 pub fn dispatch(
     session: &mut Session,
     mode: Mode,

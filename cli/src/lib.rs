@@ -5,9 +5,11 @@
 //! - [`syntax`] — words of a script line.
 //! - [`args`] — flags of one command.
 //! - [`output`] — aligned text and JSON Lines.
+//! - [`lineedit`] — line editing on a terminal.
 //! - [`value`] — type-directed value literals and their rendering.
 
 pub mod args;
+pub mod lineedit;
 pub mod output;
 pub mod syntax;
 pub mod value;

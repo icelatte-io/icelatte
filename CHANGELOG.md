@@ -10,6 +10,21 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
+- **The shell on a terminal (T-427).** `icelatte-cli shell` edits its lines
+  where stdin and stderr are a terminal: the arrows, Home and End, Backspace
+  and Delete, Ctrl-A/E/W/U/K/L/C/D; a history kept from one session to the
+  next in `$XDG_STATE_HOME/icelatte/shell_history` (by default
+  `~/.local/state/icelatte/shell_history`); Tab completion for the verbs, the
+  dot-commands, the keys of the database's catalog after the flag that names
+  them (`--graph`, `--type`, `--set`, `--attr`, `--model`, `--role`), an
+  action's transitions and a watch's kinds; a line ending in a backslash
+  continued on the next under `…> `; a watch event pushed while a line is being
+  typed printed above it, the line intact. The prompt names the transaction —
+  `icelatte(<db>) (txn)> `, `icelatte(<db>) (aborted)> `. New dot-commands:
+  `.timing on|off`, `.headers on|off`, `.theme [plain|color]`. On a terminal a
+  table names its columns in bold over a rule; the new global flag `--no-color`,
+  and `NO_COLOR` in the environment, keep the output plain. Through a pipe, in
+  a script and in JSON nothing changes: no prompt, no editing, the same bytes.
 - **Session transcripts in the test evidence, the Docker run's transcript in the
   evaluation kit, and two databases under two writers (T-426).** Every `shell`
   and `script -` launch of the test suite keeps its whole output beside its log

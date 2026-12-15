@@ -66,6 +66,7 @@ Global flags come **before** the command.
 | `--profile <name>` | a shipped config profile: `dev`, `laptop`, `server`, `analytics` — the system layout's configuration, with its absolute paths |
 | `--config <file.toml>` | a custom host configuration file (`--profile` or `--config`) |
 | `--format text\|json` | `text` (default) or `json` — JSON Lines, one object per record |
+| `--no-color` | plain output on a terminal too, as `NO_COLOR` in the environment asks |
 | `--subject <name>` | the author named in `ACTION` records (default `host`) — a label, not a login (below); a subject's name is a key |
 | `--secrets <file>` | the secrets file (default: the config's `auth.verifier_path`) |
 | `--connect "<string>"` | the client mode: a connection string — `icelatte://[user@][host][:port][/database][?key=value…]` or `key=value` words; `ICELATTE_URL` when the flag is absent. **A password in the string is refused** (below) |
@@ -499,15 +500,28 @@ nothing applied) and `cursor open | fetch | close`.
 
 `icelatte-cli [GLOBAL] shell` opens ONE session — over `--connect` /
 `ICELATTE_URL` (client mode) or `--dir` / `--db` (embedded mode) — and holds
-it open until `.quit`, `.exit`, or EOF (Ctrl-D). On a tty, canonical OS line
-editing runs with a prompt on stderr (`icelatte(<db>)> `, `*` while an
-explicit transaction is open, `!` while a failed transaction waits for
-`txn rollback` or `txn commit`); no external line-editing dependency is taken.
-When stdin is piped, no prompts are emitted so stdout carries pure text or JSON
-Lines.
+it open until `.quit`, `.exit`, or EOF (Ctrl-D). On a terminal the line is
+edited — the arrows, Home and End, Backspace and Delete, Ctrl-W / Ctrl-U /
+Ctrl-K, Ctrl-A / Ctrl-E, Ctrl-L, Ctrl-C, Ctrl-D — with a history kept across
+sessions in `$XDG_STATE_HOME/icelatte/shell_history` (`~/.local/state/icelatte/shell_history`
+by default) and Tab completion for the verbs, the dot-commands and the keys of
+the live catalog; a line ending in a backslash continues on the next line under
+`…> `. The prompt goes to stderr: `icelatte(<db>)> `, `icelatte(<db>) (txn)> `
+while an explicit transaction is open, `icelatte(<db>) (aborted)> ` while a
+failed one waits for `txn rollback` or `txn commit`. A watch event pushed
+while a line is being typed prints above the line. No external line-editing
+dependency is taken. When stdin is piped, nothing of this is written: no
+prompts, no editing, and stdout carries pure text or JSON Lines.
 
+- **Presentation:** on a terminal a table names its columns in bold over a
+  rule; `--no-color` or `NO_COLOR` keeps the output plain there too.
 - **Dot-commands:** `.help` lists every shell command and session verb;
-  `.format [text|json]` shows or switches output format live; `.watches` lists
+  `.format [text|json]` shows or switches output format live;
+  `.timing on|off` shows `Time: …` after each command (on a terminal);
+  `.headers on|off` shows or hides the column names of the tables;
+  `.theme [plain|color]` shows or switches the terminal theme, and answers
+  by name when colour is off (`NO_COLOR`, `--no-color`, or stdout not a
+  terminal); `.watches` lists
   active live watch subscriptions; `.quit` / `.exit` closes the session cleanly.
 - **Live watches (`watch sub | unsub | list`):** `watch sub [--since <lsn>]
   [--kinds state,attr,struct,action,enabled,timer] [--subtree <id>]` subscribes

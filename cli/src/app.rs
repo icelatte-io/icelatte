@@ -65,6 +65,9 @@ SCRIPT / SHELL (one process = one session)
     cursor open <flags> · cursor fetch <id> [--rows n] [--bytes n] · cursor close <id>
     watch sub [--since lsn] [--kinds …] [--subtree id] · watch unsub <id> · watch list   (shell)
     .help · .format [text|json] · .watches · .quit | .exit                                (shell)
+    .timing on|off · .headers on|off · .theme [plain|color]                               (shell)
+    on a terminal: arrows and Ctrl keys edit the line, history is kept across sessions,
+    Tab completes verbs, dot-commands and catalog keys, a line ending in \\ continues
 
 GLOBAL:
     --dir <dir>         the Host's data directory, instead of the one the configuration
@@ -73,6 +76,7 @@ GLOBAL:
     --profile <name>    a shipped config profile: dev | laptop | server | analytics
     --config <file>     a host config file
     --format <f>        text (default) | json — JSON Lines, one object per record
+    --no-color          plain text on a terminal too (what NO_COLOR in the environment asks)
     --subject <name>    the author named in ACTION records (default: host): a label, not a login
     --secrets <file>    the secrets file (default: the config's auth.verifier_path)
     --connect \"<s>\"     the client mode: the connection string
@@ -339,8 +343,12 @@ fn write_text(sink: &mut dyn std::io::Write, text: &str) -> Result<(), CliError>
 }
 
 fn dispatch(argv: &[String], sink: &mut dyn std::io::Write) -> Result<(), CliError> {
-    let leading = Args::parse(&global_words(argv)?, &GLOBAL_VALUES, &["help", "version"])
-        .map_err(|e| CliError::Usage(e.to_string()))?;
+    let leading = Args::parse(
+        &global_words(argv)?,
+        &GLOBAL_VALUES,
+        &["help", "version", "no-color"],
+    )
+    .map_err(|e| CliError::Usage(e.to_string()))?;
     if leading.has("version") {
         return write_text(
             sink,
@@ -408,7 +416,7 @@ fn dispatch(argv: &[String], sink: &mut dyn std::io::Write) -> Result<(), CliErr
     if verb == "help" {
         return write_text(sink, &usage_text());
     }
-    let mut stream = Out::new(format);
+    let mut stream = Out::for_process(format, leading.has("no-color"));
     let result = match verb.as_str() {
         "database" => database(&global, rest, &mut stream),
         "audit" => crate::audit::run(rest, &mut stream),
@@ -505,7 +513,7 @@ fn client_mode(
         connection,
         password_file,
     };
-    let mut stream = Out::new(format);
+    let mut stream = Out::for_process(format, leading.has("no-color"));
     let result = match verb.as_str() {
         "script" => crate::script::run_client(&target, rest, &mut stream, sink),
         "shell" => crate::shell::run_client(&target, rest, &mut stream, sink),

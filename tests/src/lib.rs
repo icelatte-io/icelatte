@@ -7,5 +7,7 @@ pub mod alone;
 pub mod evidence;
 /// A process the test drives through a pipe — its lines, and its transcript (TASKS.md T-426).
 pub mod piped;
+/// A test's terminal: what a process shows on it (TASKS.md T-427).
+pub mod pty;
 /// A test's scratch directory (TASKS.md T-525).
 pub mod scratch;

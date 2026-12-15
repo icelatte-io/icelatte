@@ -1,6 +1,10 @@
 //! Output (SPEC-02 §12.16): aligned text for humans and JSON Lines for
 //! machines — one object per record with the same fields in both. Data is
 //! buffered here and written to stdout by `main`; diagnostics never mix in.
+//!
+//! On a terminal the text takes a theme (TASKS.md T-427): a table's header
+//! in bold over a rule. Every other stream — a pipe, a file, a script, JSON
+//! Lines — is plain, byte for byte as it was.
 
 use serde_json::Value;
 use std::fmt;
@@ -36,6 +40,79 @@ impl fmt::Display for FormatError {
 }
 
 impl std::error::Error for FormatError {}
+
+/// How a text stream is presented (TASKS.md T-427). `Plain` is what every
+/// pipe, file and JSON consumer gets; `Colour` is for a terminal that did
+/// not refuse colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Theme {
+    Plain,
+    Colour,
+}
+
+impl Theme {
+    /// The theme a stream starts with: colour where stdout is a terminal
+    /// and nothing asked for none — `NO_COLOR` in the environment, or
+    /// `--no-color`.
+    pub fn detect(no_color: bool) -> Self {
+        #[cfg(unix)]
+        // SAFETY: `isatty` takes a plain descriptor and has no side effect.
+        let terminal = unsafe { libc::isatty(libc::STDOUT_FILENO) != 0 };
+        #[cfg(not(unix))]
+        let terminal = false;
+        if terminal && !no_color && std::env::var_os("NO_COLOR").is_none() {
+            Self::Colour
+        } else {
+            Self::Plain
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "plain" => Some(Self::Plain),
+            "color" => Some(Self::Colour),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Colour => "color",
+        }
+    }
+
+    /// `text` in bold — on a terminal with colour.
+    pub fn bold(self, text: &str) -> String {
+        match self {
+            Self::Colour => format!("\x1b[1m{text}\x1b[0m"),
+            Self::Plain => text.to_string(),
+        }
+    }
+
+    /// `text` dimmed — on a terminal with colour.
+    pub fn dim(self, text: &str) -> String {
+        match self {
+            Self::Colour => format!("\x1b[2m{text}\x1b[0m"),
+            Self::Plain => text.to_string(),
+        }
+    }
+
+    /// The rule under a table's header, as wide as its columns: on a
+    /// terminal with colour.
+    fn rule(self, widths: &[usize]) -> Option<String> {
+        match self {
+            Self::Colour => Some(
+                widths
+                    .iter()
+                    .map(|width| "─".repeat(*width))
+                    .collect::<Vec<_>>()
+                    .join("  "),
+            ),
+            Self::Plain => None,
+        }
+    }
+}
 
 /// A table cell with two faces: the value a machine reads and the text a
 /// human reads. Built from a JSON value alone (its JSON spelling is its
@@ -115,18 +192,79 @@ pub fn absent() -> Dual {
 }
 
 /// One output stream.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Out {
     pub format: Option<Format>,
     text: String,
+    theme: Theme,
+    /// Whether a table names its columns.
+    headers: bool,
+    /// Whether this session may take colour at all: stdout is a terminal,
+    /// and neither `NO_COLOR` nor `--no-color` said no.
+    colour_allowed: bool,
+}
+
+impl Default for Out {
+    fn default() -> Self {
+        Self {
+            format: None,
+            text: String::new(),
+            theme: Theme::Plain,
+            headers: true,
+            colour_allowed: false,
+        }
+    }
 }
 
 impl Out {
+    /// A plain stream: what a pipe or a JSON consumer reads.
     pub fn new(format: Format) -> Self {
         Self {
             format: Some(format),
-            text: String::new(),
+            ..Self::default()
         }
+    }
+
+    /// The stream a process starts with: plain, or with colour where stdout
+    /// is a terminal and `no_color` did not refuse it.
+    pub fn for_process(format: Format, no_color: bool) -> Self {
+        let theme = Theme::detect(no_color);
+        Self {
+            format: Some(format),
+            theme,
+            colour_allowed: theme == Theme::Colour,
+            ..Self::default()
+        }
+    }
+
+    /// The theme in force.
+    pub fn theme(&self) -> Theme {
+        self.theme
+    }
+
+    /// Whether this session may show colour (stdout is a terminal, and
+    /// neither `NO_COLOR` nor `--no-color` said no).
+    pub fn colour_allowed(&self) -> bool {
+        self.colour_allowed
+    }
+
+    /// Take a theme; a plain stream stays plain whatever is asked.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = if self.colour_allowed {
+            theme
+        } else {
+            Theme::Plain
+        };
+    }
+
+    /// Whether a table names its columns.
+    pub fn headers(&self) -> bool {
+        self.headers
+    }
+
+    /// Show or hide the column names of the tables that follow.
+    pub fn set_headers(&mut self, headers: bool) {
+        self.headers = headers;
     }
 
     /// Whether this stream is JSON Lines.
@@ -199,7 +337,10 @@ impl Out {
                         widths[col] = widths[col].max(text.chars().count());
                     }
                 }
-                for row in &cells {
+                let mut rows = cells.iter();
+                // The first row names the columns; it is shown only with them.
+                let names = rows.next().filter(|_| self.headers);
+                for row in names.into_iter().chain(rows) {
                     let mut line = String::new();
                     for (col, text) in row.iter().enumerate() {
                         if col > 0 {
@@ -211,8 +352,17 @@ impl Out {
                             line.extend(std::iter::repeat_n(' ', pad));
                         }
                     }
+                    // The header in bold, a rule under it — on a terminal.
+                    let named = names.is_some_and(|name| std::ptr::eq(row, name));
+                    if named {
+                        line = self.theme.bold(&line);
+                    }
                     self.text.push_str(&line);
                     self.text.push('\n');
+                    if named && let Some(rule) = self.theme.rule(&widths) {
+                        self.text.push_str(&self.theme.dim(&rule));
+                        self.text.push('\n');
+                    }
                 }
             }
         }
@@ -261,5 +411,102 @@ fn cell_text(value: &Value) -> String {
         Value::String(text) => text.clone(),
         Value::Null => String::new(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn themed(mut out: Out) -> String {
+        out.table(
+            &["node", "title"],
+            &[
+                vec![Dual::from(1u64), "one".into()],
+                vec![Dual::from(22u64), "twenty two".into()],
+            ],
+        );
+        out.finish()
+    }
+
+    /// A stream with the theme of a terminal: colour allowed, as a process
+    /// whose stdout is a terminal gets it.
+    fn terminal(format: Format) -> Out {
+        let mut out = Out::new(format);
+        out.colour_allowed = true;
+        out.set_theme(Theme::Colour);
+        out
+    }
+
+    #[test]
+    fn a_plain_table_is_what_a_pipe_reads() {
+        let out = Out::new(Format::Text);
+        assert_eq!(out.theme(), Theme::Plain);
+        assert_eq!(themed(out), "node  title\n1     one\n22    twenty two\n");
+    }
+
+    #[test]
+    fn a_table_on_a_terminal_names_its_columns_in_bold_over_a_rule() {
+        let out = terminal(Format::Text);
+        assert_eq!(out.theme(), Theme::Colour);
+        assert_eq!(
+            themed(out),
+            "\x1b[1mnode  title\x1b[0m\n\x1b[2m────  ──────────\x1b[0m\n1     one\n22    twenty two\n"
+        );
+    }
+
+    #[test]
+    fn without_its_column_names_a_table_has_no_rule() {
+        let mut out = terminal(Format::Text);
+        out.set_headers(false);
+        assert!(!out.headers());
+        assert_eq!(themed(out), "1     one\n22    twenty two\n");
+        let mut out = Out::new(Format::Text);
+        out.set_headers(false);
+        assert_eq!(themed(out), "1     one\n22    twenty two\n");
+    }
+
+    #[test]
+    fn colour_comes_only_where_the_process_was_given_it() {
+        let mut out = Out::new(Format::Text);
+        out.set_theme(Theme::Colour);
+        assert_eq!(
+            out.theme(),
+            Theme::Plain,
+            "a pipe never takes colour, whatever is asked"
+        );
+        assert!(!out.colour_allowed());
+        let plain = Out::for_process(Format::Text, true);
+        assert!(!plain.colour_allowed(), "--no-color said no");
+        let plain = themed(plain);
+        let mut again = Out::new(Format::Text);
+        again.set_theme(Theme::Colour);
+        assert_eq!(themed(again), plain);
+    }
+
+    #[test]
+    fn a_json_stream_never_takes_the_theme() {
+        let mut out = terminal(Format::Json);
+        out.set_headers(false);
+        assert_eq!(
+            themed(out),
+            "{\"node\":1,\"title\":\"one\"}\n{\"node\":22,\"title\":\"twenty two\"}\n"
+        );
+    }
+
+    #[test]
+    fn a_theme_is_named_and_read_back() {
+        assert_eq!(Theme::parse("plain"), Some(Theme::Plain));
+        assert_eq!(Theme::parse("color"), Some(Theme::Colour));
+        assert_eq!(
+            Theme::parse("colour"),
+            None,
+            "the one spelling is the one the meta command takes"
+        );
+        assert_eq!(Theme::Colour.name(), "color");
+        assert_eq!(Theme::Colour.bold("x"), "\x1b[1mx\x1b[0m");
+        assert_eq!(Theme::Colour.dim("x"), "\x1b[2mx\x1b[0m");
+        assert_eq!(Theme::Plain.bold("x"), "x");
+        assert_eq!(Theme::Plain.dim("x"), "x");
     }
 }

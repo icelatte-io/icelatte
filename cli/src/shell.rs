@@ -5,11 +5,16 @@
 //! asynchronously while idle, answers server keepalives, and recovers from
 //! command errors without terminating the session.
 //!
-//! Line editing (Rule 14 decision): no external line-editing crate is taken
-//! (MANIFEST P11 — Compact). On a tty, canonical OS line editing runs with
-//! prompts written to stderr (`icelatte(<db>)> `, `*` in open txn, `!` in
-//! aborted txn waiting for rollback/commit); when piped, zero prompts are
-//! written so stdout carries pure text or JSON Lines.
+//! Two input backends, one loop (Rule 14 decision; MANIFEST P11 — no external
+//! line-editing crate). On a terminal the line is edited
+//! ([`crate::lineedit`]): the arrows and the Ctrl keys, a history that
+//! outlives the session, completion, a line ending in a backslash continued
+//! on the next, and a watch event pushed while a line is being typed printed
+//! above it (TASKS.md T-427). The prompt `icelatte(<db>)> ` names the
+//! transaction — `(txn)`, `(aborted)` — and goes to stderr with everything
+//! else the terminal shows. Piped, lines are read as they come and nothing
+//! is written to the prompt: stdout carries the text or the JSON Lines
+//! alone, byte for byte as it was.
 
 use crate::app::{CliError, Global};
 use crate::command::{self, Mode};
@@ -17,23 +22,37 @@ use crate::connect::ClientTarget;
 use crate::read;
 use crate::session::{LiveEvent, LiveNotice, Session, TxnPrompt};
 use icelatte_cli::args::Args;
-use icelatte_cli::output::{Format, FormatError, Out};
+use icelatte_cli::lineedit::{self, Action, History, LineEditor, RawMode};
+use icelatte_cli::output::{Format, FormatError, Out, Theme};
 use icelatte_cli::syntax::split_line;
 use serde_json::Value as Json;
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Poll slice for server-pushed watch events and keepalive PINGs while idle.
 const POLL_SLICE: Duration = Duration::from_millis(25);
+
+/// How long the wire is asked between two keys on a terminal: a client's poll
+/// of no time at all reads nothing.
+const POLL_PUSH: Duration = Duration::from_millis(1);
 
 pub const SHELL_HELP: &str = "\
 SHELL COMMANDS
     .help                                   this list
     .format [text|json]                     show or switch output format
+    .timing on|off                          show how long each command took
+    .headers on|off                         name the columns of the tables
+    .theme [plain|color]                    show or switch the terminal theme
     .watches                                list active live watch subscriptions
     .quit | .exit                           close the session and leave
+
+ON A TERMINAL
+    arrows · Home/End · Ctrl-A/Ctrl-E       move · Backspace/Delete · Ctrl-W/U/K edit
+    Up/Down · Ctrl-P/Ctrl-N                 the history ($XDG_STATE_HOME/icelatte/shell_history)
+    Tab                                     verbs, dot-commands, catalog keys
+    a line ending in \\ continues · Ctrl-L clears · Ctrl-C drops the line · Ctrl-D leaves
 
 LIVE WATCHES
     watch sub [--since lsn] [--kinds state,attr,struct,action,enabled,timer] [--subtree id]
@@ -122,26 +141,35 @@ fn spawn_stdin_reader() -> Receiver<Input> {
     rx
 }
 
+/// Whether the shell edits on a terminal: stdin and stderr are one.
 #[cfg(unix)]
-fn tty_prompt() -> bool {
+fn on_terminal() -> bool {
     // SAFETY: `isatty` takes plain POSIX file descriptors and has no side effects.
     unsafe { libc::isatty(libc::STDIN_FILENO) != 0 && libc::isatty(libc::STDERR_FILENO) != 0 }
 }
 
 #[cfg(not(unix))]
-fn tty_prompt() -> bool {
+fn on_terminal() -> bool {
     false
 }
 
-fn write_prompt(session: &Session) {
+/// The prompt: the database, and a transaction when one is open or aborted.
+fn prompt_text(session: &Session) -> String {
     let mark = match session.txn_prompt() {
         TxnPrompt::None => "",
-        TxnPrompt::Open => "*",
-        TxnPrompt::Aborted => "!",
+        TxnPrompt::Open => " (txn)",
+        TxnPrompt::Aborted => " (aborted)",
     };
-    let mut stderr = io::stderr();
-    let _ = write!(stderr, "icelatte({}){mark}> ", session.database_key());
-    let _ = stderr.flush();
+    format!("icelatte({}){mark}> ", session.database_key())
+}
+
+/// What the shell's meta commands set while it runs.
+#[derive(Debug, Default, Clone, Copy)]
+struct Settings {
+    /// `Time: …` after each command.
+    timing: bool,
+    /// The input is a terminal: what only a terminal shows is allowed.
+    terminal: bool,
 }
 
 enum Control {
@@ -150,17 +178,16 @@ enum Control {
 }
 
 fn run_loop(mut session: Session, out: &mut Out, sink: &mut dyn Write) -> Result<(), CliError> {
+    if on_terminal() {
+        return terminal_loop(session, out, sink);
+    }
     let rx = spawn_stdin_reader();
-    let interactive = tty_prompt();
     let mut line_no: usize = 0;
+    let mut settings = Settings::default();
     let mut fatal: Option<CliError> = None;
 
-    if interactive {
-        write_prompt(&session);
-    }
-
     loop {
-        let input = match next_input(&mut session, &rx, out, sink, interactive) {
+        let input = match next_input(&mut session, &rx, out, sink) {
             Ok(Some(input)) => input,
             Ok(None) => break,
             Err(err) => {
@@ -170,12 +197,7 @@ fn run_loop(mut session: Session, out: &mut Out, sink: &mut dyn Write) -> Result
         };
 
         match input {
-            Input::Eof => {
-                if interactive {
-                    eprintln!();
-                }
-                break;
-            }
+            Input::Eof => break,
             Input::InvalidUtf8 => {
                 line_no += 1;
                 eprintln!("icelatte-cli: line {line_no}: not UTF-8");
@@ -188,7 +210,7 @@ fn run_loop(mut session: Session, out: &mut Out, sink: &mut dyn Write) -> Result
                 line_no += 1;
                 let line = raw.strip_suffix('\n').unwrap_or(&raw);
                 let line = line.strip_suffix('\r').unwrap_or(line);
-                match handle_line(&mut session, line_no, line, out, sink) {
+                match handle_line(&mut session, line_no, line, out, sink, &mut settings) {
                     Ok(Control::Continue) => {}
                     Ok(Control::Quit) => break,
                     Err(err) => {
@@ -197,10 +219,6 @@ fn run_loop(mut session: Session, out: &mut Out, sink: &mut dyn Write) -> Result
                     }
                 }
             }
-        }
-
-        if interactive {
-            write_prompt(&session);
         }
     }
 
@@ -212,6 +230,155 @@ fn run_loop(mut session: Session, out: &mut Out, sink: &mut dyn Write) -> Result
     session.close()
 }
 
+/// The shell on a terminal: every line is edited, and the loop between two
+/// lines polls the wire as the piped loop does. The terminal is back to what
+/// it was before the session closes and anything is said of how that went.
+fn terminal_loop(
+    mut session: Session,
+    out: &mut Out,
+    sink: &mut dyn Write,
+) -> Result<(), CliError> {
+    let (fatal, on_prompt) = {
+        let raw = RawMode::enter().map_err(terminal)?;
+        let (file, history) = load_history();
+        let mut editor = LineEditor::new(file, history);
+        let mut settings = Settings {
+            timing: false,
+            terminal: true,
+        };
+        let mut line_no: usize = 0;
+        let mut fatal = None;
+        let mut on_prompt = true;
+        editor.start(&prompt_text(&session)).map_err(terminal)?;
+        while fatal.is_none() {
+            let taken = match read_edited(&mut editor, &mut session, out, sink) {
+                Ok(taken) => taken,
+                Err(err) => {
+                    fatal = Some(err);
+                    break;
+                }
+            };
+            let line = match taken {
+                Input::Line(line) => line,
+                Input::Eof => break,
+                Input::InvalidUtf8 | Input::Io(_) => unreachable!("an edited line is UTF-8"),
+            };
+            line_no += 1;
+            let started = Instant::now();
+            let result = handle_line(&mut session, line_no, &line, out, sink, &mut settings);
+            if settings.timing {
+                eprintln!("Time: {}", elapsed_text(started.elapsed()));
+            }
+            match result {
+                Ok(Control::Continue) => {}
+                Ok(Control::Quit) => {
+                    on_prompt = false;
+                    break;
+                }
+                Err(err) => {
+                    fatal = Some(err);
+                    break;
+                }
+            }
+            if !line.trim().is_empty()
+                && let Err(e) = editor.remember(&line)
+            {
+                eprintln!("icelatte-cli: history: {e}");
+            }
+            match editor.start(&prompt_text(&session)) {
+                Ok(()) => {}
+                Err(err) => fatal = Some(terminal(err)),
+            }
+        }
+        drop(editor);
+        drop(raw);
+        (fatal, on_prompt)
+    };
+    if on_prompt {
+        // The cursor waited at a prompt: give the terminal its line back.
+        let _ = writeln!(io::stderr());
+    }
+    if let Some(err) = fatal {
+        let _ = session.close();
+        return Err(err);
+    }
+    session.close()
+}
+
+/// One line from the terminal: keys applied until Enter, the wire polled
+/// after every key and whenever none arrived.
+fn read_edited(
+    editor: &mut LineEditor,
+    session: &mut Session,
+    out: &mut Out,
+    sink: &mut dyn Write,
+) -> Result<Input, CliError> {
+    loop {
+        let key = editor.next_key(POLL_SLICE).map_err(terminal)?;
+        if let Some(key) = key {
+            match editor
+                .apply(key, &|word, before| completions(session, word, before))
+                .map_err(terminal)?
+            {
+                Action::Editing => {}
+                Action::Submit(text) => return Ok(Input::Line(text)),
+                Action::Eof => return Ok(Input::Eof),
+            }
+        }
+        pushed(editor, session, out, sink)?;
+    }
+}
+
+/// What the server pushed while no key arrived, printed above the line.
+fn pushed(
+    editor: &mut LineEditor,
+    session: &mut Session,
+    out: &mut Out,
+    sink: &mut dyn Write,
+) -> Result<(), CliError> {
+    let (events, notices) = session.poll_live(POLL_PUSH)?;
+    if events.is_empty() && notices.is_empty() {
+        return Ok(());
+    }
+    editor
+        .external()
+        .above_prompt(|_| {
+            render_live(&events, &notices, out);
+            out.flush_to(sink)
+        })
+        .map_err(|e| CliError::Internal(format!("stdout: {e}")))
+}
+
+fn terminal(error: io::Error) -> CliError {
+    CliError::Internal(format!("terminal: {error}"))
+}
+
+/// The history of the sessions before, and the file this one adds to.
+fn load_history() -> (Option<std::path::PathBuf>, History) {
+    let Some(file) = lineedit::history_path() else {
+        return (None, History::default());
+    };
+    match lineedit::load_history(&file) {
+        Ok(history) => (Some(file), history),
+        Err(e) => {
+            eprintln!("icelatte-cli: history: {}: {e}", file.display());
+            (None, History::default())
+        }
+    }
+}
+
+/// A duration as a timing footer reads it.
+fn elapsed_text(took: Duration) -> String {
+    let micros = took.as_micros();
+    if micros < 1_000 {
+        format!("{micros} µs")
+    } else if micros < 1_000_000 {
+        format!("{:.3} ms", micros as f64 / 1_000.0)
+    } else {
+        format!("{:.3} s", micros as f64 / 1_000_000.0)
+    }
+}
+
 /// Wait for the next input event while polling the wire socket (in client mode)
 /// for live server-pushed watch events, notices, and keepalive PINGs.
 fn next_input(
@@ -219,7 +386,6 @@ fn next_input(
     rx: &Receiver<Input>,
     out: &mut Out,
     sink: &mut dyn Write,
-    interactive: bool,
 ) -> Result<Option<Input>, CliError> {
     if !session.is_client() {
         return Ok(rx.recv().ok());
@@ -232,15 +398,9 @@ fn next_input(
         }
         let (events, notices) = session.poll_live(POLL_SLICE)?;
         if !events.is_empty() || !notices.is_empty() {
-            if interactive {
-                eprintln!();
-            }
             render_live(&events, &notices, out);
             out.flush_to(sink)
                 .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
-            if interactive {
-                write_prompt(session);
-            }
         }
     }
 }
@@ -251,6 +411,7 @@ fn handle_line(
     line: &str,
     out: &mut Out,
     sink: &mut dyn Write,
+    settings: &mut Settings,
 ) -> Result<Control, CliError> {
     let words = match split_line(line_no, line) {
         Ok(words) => words,
@@ -264,7 +425,7 @@ fn handle_line(
     }
 
     if words[0].starts_with('.') {
-        return handle_dot(session, &words, out, sink);
+        return handle_dot(session, &words, out, sink, settings);
     }
 
     if reads_stdin(&words) {
@@ -303,6 +464,7 @@ fn handle_dot(
     words: &[String],
     out: &mut Out,
     sink: &mut dyn Write,
+    settings: &mut Settings,
 ) -> Result<Control, CliError> {
     let cmd = words[0].as_str();
     let rest = &words[1..];
@@ -348,6 +510,51 @@ fn handle_dot(
                 .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
             Ok(Control::Continue)
         }
+        ".timing" => {
+            if !settings.terminal {
+                eprintln!(
+                    "icelatte-cli: `.timing` shows on a terminal; this shell's input is not one"
+                );
+                return Ok(Control::Continue);
+            }
+            setting(".timing", rest, &mut settings.timing, out, sink)
+        }
+        ".headers" => {
+            let mut headers = out.headers();
+            let control = setting(".headers", rest, &mut headers, out, sink)?;
+            out.set_headers(headers);
+            Ok(control)
+        }
+        ".theme" => {
+            let theme = match rest {
+                [] => None,
+                [word] => match Theme::parse(word) {
+                    Some(theme) => Some(theme),
+                    None => {
+                        eprintln!("icelatte-cli: `.theme` takes: plain | color (not `{word}`)");
+                        return Ok(Control::Continue);
+                    }
+                },
+                _ => {
+                    eprintln!("icelatte-cli: `.theme` takes: plain | color");
+                    return Ok(Control::Continue);
+                }
+            };
+            if theme == Some(Theme::Colour) && !out.colour_allowed() {
+                eprintln!(
+                    "icelatte-cli: colour is off for this session — stdout is not a terminal, \
+                     or NO_COLOR or --no-color says no; `.theme plain` is in force"
+                );
+                return Ok(Control::Continue);
+            }
+            if let Some(theme) = theme {
+                out.set_theme(theme);
+            }
+            out.record(&[("theme", Json::String(out.theme().name().into()))]);
+            out.flush_to(sink)
+                .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
+            Ok(Control::Continue)
+        }
         ".watches" => {
             if !rest.is_empty() {
                 eprintln!("icelatte-cli: `.watches` takes no argument");
@@ -363,6 +570,128 @@ fn handle_dot(
             Ok(Control::Continue)
         }
     }
+}
+
+/// `.name on` or `.name off`: the switch set, or shown as it stands; a word
+/// that is neither is refused by name.
+fn setting(
+    name: &str,
+    rest: &[String],
+    value: &mut bool,
+    out: &mut Out,
+    sink: &mut dyn Write,
+) -> Result<Control, CliError> {
+    match rest {
+        [] => {}
+        [word] => match word.as_str() {
+            "on" => *value = true,
+            "off" => *value = false,
+            other => {
+                eprintln!("icelatte-cli: `{name}` takes: on | off (not `{other}`)");
+                return Ok(Control::Continue);
+            }
+        },
+        _ => {
+            eprintln!("icelatte-cli: `{name}` takes: on | off");
+            return Ok(Control::Continue);
+        }
+    }
+    out.record(&[(name.trim_start_matches('.'), Json::Bool(*value))]);
+    out.flush_to(sink)
+        .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
+    Ok(Control::Continue)
+}
+
+/// The names a `watch --kinds` takes.
+const EVENT_KINDS: [&str; 6] = ["state", "attr", "struct", "action", "enabled", "timer"];
+
+/// What Tab offers for `word` once `before` it: the verbs and the
+/// dot-commands first, a flag's catalog keys after it, the transitions for
+/// an action's second word, and the event kinds of a watch.
+fn completions(session: &Session, word: &str, before: &[String]) -> Vec<String> {
+    let catalog = session.catalog();
+    let flag = before
+        .iter()
+        .rev()
+        .find(|word| word.starts_with("--"))
+        .map(String::as_str);
+    let named: Vec<String> = match flag {
+        Some("--graph") => catalog
+            .graphs
+            .keys()
+            .map(|k| k.as_str().to_string())
+            .collect(),
+        Some("--type") => catalog
+            .node_types
+            .keys()
+            .map(|k| k.as_str().to_string())
+            .collect(),
+        Some("--set") => catalog
+            .attr_sets
+            .keys()
+            .map(|k| k.as_str().to_string())
+            .collect(),
+        Some("--attr") => catalog
+            .attributes
+            .keys()
+            .map(|k| k.as_str().to_string())
+            .collect(),
+        Some("--model") => catalog
+            .state_models
+            .keys()
+            .map(|k| k.as_str().to_string())
+            .collect(),
+        Some("--role") => catalog
+            .roles
+            .keys()
+            .map(|k| k.as_str().to_string())
+            .collect(),
+        Some("--kinds") => return list_values(word, &EVENT_KINDS),
+        Some(_) => Vec::new(),
+        None => match before {
+            [] => offered_first(),
+            [verb, node] if verb == "action" && node.chars().all(|c| c.is_ascii_digit()) => catalog
+                .transitions
+                .keys()
+                .map(|k| k.as_str().to_string())
+                .collect(),
+            _ => Vec::new(),
+        },
+    };
+    let mut found: Vec<String> = named
+        .into_iter()
+        .filter(|name| name.starts_with(word))
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// What the first word of a line may be: every verb, and the dot-commands.
+fn offered_first() -> Vec<String> {
+    let mut all: Vec<String> = command::VERBS.iter().map(|v| v.to_string()).collect();
+    all.extend(
+        [
+            ".help", ".format", ".timing", ".headers", ".theme", ".watches", ".quit", ".exit",
+        ]
+        .map(String::from),
+    );
+    all
+}
+
+/// The candidates for the last value of a comma-separated list.
+fn list_values(word: &str, values: &[&str]) -> Vec<String> {
+    let (head, last) = word
+        .rsplit_once(',')
+        .map_or((None, word), |(head, last)| (Some(head), last));
+    values
+        .iter()
+        .filter(|value| value.starts_with(last))
+        .map(|value| match head {
+            Some(head) => format!("{head},{value}"),
+            None => (*value).to_string(),
+        })
+        .collect()
 }
 
 fn reads_stdin(words: &[String]) -> bool {
@@ -413,5 +742,75 @@ fn render_live(events: &[LiveEvent], notices: &[LiveNotice], out: &mut Out) {
             }
             out.note(&line);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_duration_reads_as_a_timing_footer() {
+        assert_eq!(elapsed_text(Duration::from_micros(42)), "42 µs");
+        assert_eq!(elapsed_text(Duration::from_micros(999)), "999 µs");
+        assert_eq!(elapsed_text(Duration::from_micros(1_000)), "1.000 ms");
+        assert_eq!(elapsed_text(Duration::from_micros(12_345)), "12.345 ms");
+        assert_eq!(elapsed_text(Duration::from_millis(1500)), "1.500 s");
+    }
+
+    #[test]
+    fn every_verb_is_offered_and_the_dot_commands_with_them() {
+        let mut first = offered_first();
+        first.sort();
+        for verb in command::VERBS {
+            assert!(
+                first.iter().any(|found| found == verb),
+                "`{verb}` is offered"
+            );
+        }
+        for dot in [
+            ".help", ".format", ".timing", ".headers", ".theme", ".watches", ".quit", ".exit",
+        ] {
+            assert!(first.iter().any(|found| found == dot), "`{dot}` is offered");
+        }
+        assert_eq!(
+            first.iter().filter(|found| found.starts_with('.')).count(),
+            8
+        );
+        assert!(
+            first.windows(2).all(|pair| pair[0] < pair[1]),
+            "offered in order, once each"
+        );
+    }
+
+    #[test]
+    fn a_kind_list_completes_its_last_value() {
+        let kinds = |word: &str| list_values(word, &EVENT_KINDS);
+        assert_eq!(kinds("sta"), ["state"]);
+        assert_eq!(
+            kinds("st"),
+            ["state", "struct"],
+            "what matches is offered, in order"
+        );
+        assert_eq!(kinds(""), EVENT_KINDS.map(String::from).to_vec());
+        assert_eq!(kinds("state,at"), ["state,attr"]);
+        assert_eq!(
+            kinds("state,"),
+            [
+                "state,state",
+                "state,attr",
+                "state,struct",
+                "state,action",
+                "state,enabled",
+                "state,timer"
+            ],
+            "after a comma every value is offered, the list kept"
+        );
+        assert!(kinds("state,zz").is_empty());
+        assert!(kinds("zz").is_empty());
+        assert_eq!(
+            EVENT_KINDS,
+            ["state", "attr", "struct", "action", "enabled", "timer"]
+        );
     }
 }

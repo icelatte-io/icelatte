@@ -2,7 +2,14 @@
 //! over a network connection or an embedded data directory — a session held
 //! open, live server-pushed `watch` events printing as they happen, multi-line
 //! transactions, page-by-page cursor fetching, keepalive while idle, error
-//! resilience, and `.help`.
+//! resilience, and `.help`. Piped throughout: stdin is a pipe, so stdout is
+//! what a consumer reads, byte for byte.
+//!
+//! On a terminal (TASKS.md T-427) the same shell edits its lines: the tests
+//! at the end drive it through a pseudo-terminal (`icelatte_tests::pty`) and
+//! read what the terminal shows — the keys, the history kept across
+//! sessions, completion, a watch event printed above the line being edited,
+//! the continued line, the table's rule and the timing footer.
 
 use icelatte_tx::Kernel;
 use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
@@ -12,6 +19,8 @@ use icelatte::serve::{ServeHandle, ServeOptions, os_session_secret, serve};
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
 use icelatte_tests::piped;
+use icelatte_tests::pty::{self, BACKSPACE, DELETE, END, HOME, LEFT, Pty, RIGHT, TAB, UP};
+
 use serde_json::Value as Json;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -746,4 +755,632 @@ fn shell_text_live_watch_and_mode_guards() {
     assert!(err.contains("stdin"), "schema - refusal on stderr: {err}");
 
     drop(handle.shutdown().expect("shutdown"));
+}
+
+// ---- on a terminal (TASKS.md T-427) ------------------------------------------
+
+const PROMPT: &str = "icelatte(pm)> ";
+
+/// The shell's arguments on an embedded database, in one output format.
+fn shell_args(host_dir: &Path, format: &str, extra: &[&str]) -> Vec<String> {
+    let mut args: Vec<String> = extra.iter().map(|word| (*word).to_string()).collect();
+    args.extend([
+        "--dir".to_string(),
+        host_dir.display().to_string(),
+        "--profile".to_string(),
+        "dev".to_string(),
+        "--db".to_string(),
+        KEY.to_string(),
+        "--format".to_string(),
+        format.to_string(),
+        "shell".to_string(),
+    ]);
+    args
+}
+
+/// The shell on a test's terminal: its three streams are the terminal's
+/// slave side. With `colour` the launch says the terminal may show colour;
+/// without, `NO_COLOR` refuses it — whatever the run's environment holds.
+struct TtyShell {
+    pty: Pty,
+    child: Option<evidence::Spawned>,
+}
+
+impl TtyShell {
+    fn spawn(args: &[String], env: &[(&str, &str)], colour: bool) -> Self {
+        let (pty, slave) = Pty::open().expect("a terminal");
+        let mut argv = vec![env!("CARGO_BIN_EXE_icelatte-cli").to_string()];
+        argv.extend_from_slice(args);
+        let child = evidence::start(&argv, |cmd: &mut Command| {
+            let opened = slave.try_clone().expect("the terminal again");
+            let command = cmd
+                .stdin(Stdio::from(opened))
+                .stdout(Stdio::from(slave.try_clone().expect("the terminal again")))
+                .stderr(Stdio::from(slave))
+                .envs(env.iter().map(|(key, value)| (*key, *value)));
+            if colour {
+                command.env_remove("NO_COLOR")
+            } else {
+                command.env("NO_COLOR", "1")
+            }
+            .spawn()
+        })
+        .expect("spawn the shell on a terminal");
+        Self {
+            pty,
+            child: Some(child),
+        }
+    }
+
+    /// Leave by `.quit`; the exit code. The terminal's transcript — every
+    /// line that ended — is what the recorder keeps for this launch.
+    fn quit(self) -> i32 {
+        self.pty.type_text(".quit");
+        self.pty.press(pty::ENTER);
+        self.end()
+    }
+
+    fn end(mut self) -> i32 {
+        let mut child = self.child.take().expect("the shell");
+        let by = Instant::now() + STEP_TIMEOUT;
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("ask the shell") {
+                break status;
+            }
+            if Instant::now() >= by {
+                let screen = self.pty.screen();
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the shell did not end; the screen:\n{screen}");
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        self.pty.settle();
+        let transcript = self.pty.transcript();
+        assert_eq!(
+            child.settle_both(Some(status), &[], transcript.as_bytes()),
+            evidence::handed(&[], transcript.as_bytes()),
+            "the recorder kept the terminal's transcript"
+        );
+        status.code().unwrap_or(-1)
+    }
+}
+
+impl Drop for TtyShell {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+#[test]
+fn on_a_terminal_the_shell_edits_the_line_and_keeps_what_was_entered() {
+    let _g = alone();
+    let base = scratch("tty-edit");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+    let state = base.path().join("state");
+    let state_s = state.display().to_string();
+    let history = state.join("icelatte/shell_history");
+    let args = shell_args(&host_dir, "json", &[]);
+    assert!(!history.exists(), "no history before the first session");
+
+    let shell = TtyShell::spawn(&args, &[("XDG_STATE_HOME", state_s.as_str())], false);
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text("sts");
+    shell.pty.expect("icelatte(pm)> sts");
+    // Where the cursor is drawn: after the last character, then one left.
+    shell.pty.settle();
+    assert_eq!(shell.pty.column(), 18, "the cursor after `sts`");
+    shell.pty.press(LEFT);
+    shell.pty.settle();
+    assert_eq!(
+        shell.pty.column(),
+        17,
+        "one character left, between `s` and `s`"
+    );
+    shell.pty.press(RIGHT);
+    shell.pty.settle();
+    assert_eq!(shell.pty.column(), 18, "and back");
+    // A left, then three characters in the middle: `status`.
+    shell.pty.press(&format!("{LEFT}atu{END}"));
+    shell.pty.expect("icelatte(pm)> status");
+    // The start, the character under the cursor deleted, one typed in its place.
+    shell.pty.press(&format!("{HOME}{DELETE}"));
+    shell.pty.expect("icelatte(pm)> tatus");
+    shell.pty.type_text("s");
+    shell.pty.expect("icelatte(pm)> status");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("\"key\":\"pm\"");
+    shell.pty.expect(PROMPT);
+    // Ctrl-A, a right, a delete; Ctrl-W the word before the cursor; Ctrl-U.
+    shell.pty.type_text("xx status");
+    shell
+        .pty
+        .press(&format!("{}{RIGHT}{DELETE}", pty::control('a')));
+    shell.pty.expect("icelatte(pm)> x status");
+    shell.pty.press(&format!("{}{}", pty::control('w'), END));
+    shell.pty.expect("icelatte(pm)> status");
+    shell.pty.press(&pty::control('u'));
+    shell.pty.expect(PROMPT);
+    // A backspace in the middle, then the rest of the line killed.
+    shell.pty.type_text("in the middle");
+    shell.pty.press(HOME);
+    shell.pty.press(&RIGHT.repeat(7));
+    shell.pty.press(BACKSPACE);
+    shell.pty.expect("icelatte(pm)> in themiddle");
+    shell.pty.press(&pty::control('k'));
+    shell.pty.expect("icelatte(pm)> in the");
+    shell.pty.press(&pty::control('u'));
+    // The history: the line entered before, recalled by the arrow and run.
+    let ran = |shell: &TtyShell| {
+        shell
+            .pty
+            .lines()
+            .iter()
+            .filter(|line| line.contains("\"database_id\":1,"))
+            .count()
+    };
+    let before = ran(&shell);
+    shell.pty.press(UP);
+    shell.pty.expect("icelatte(pm)> status");
+    shell.pty.press(pty::ENTER);
+    shell.pty.settle();
+    assert_eq!(ran(&shell), before + 1, "the recalled line ran once more");
+    shell.pty.expect(PROMPT);
+
+    assert_eq!(shell.quit(), 0, "left by .quit");
+    assert_eq!(
+        std::fs::read_to_string(&history).expect("the history file"),
+        "status\n"
+    );
+
+    // The next session recalls it from the file; Ctrl-C drops the line, Ctrl-D leaves.
+    let shell = TtyShell::spawn(&args, &[("XDG_STATE_HOME", state_s.as_str())], false);
+    shell.pty.expect(PROMPT);
+    shell.pty.press(UP);
+    shell.pty.expect("icelatte(pm)> status");
+    shell.pty.press(&pty::control('c'));
+    shell.pty.expect_line("^C");
+    shell.pty.expect(PROMPT);
+    shell.pty.press(&pty::control('l'));
+    shell.pty.expect(PROMPT);
+    shell.pty.press(&pty::control('d'));
+    assert_eq!(shell.end(), 0, "Ctrl-D on an empty line leaves");
+    assert_eq!(
+        std::fs::read_to_string(&history).expect("the history file"),
+        "status\n",
+        "a dropped line is not history"
+    );
+
+    // Without XDG_STATE_HOME the history lives under HOME.
+    let home = base.path().join("home");
+    let shell = TtyShell::spawn(
+        &args,
+        &[("HOME", home.display().to_string().as_str())],
+        false,
+    );
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text("status");
+    shell.pty.press(pty::ENTER);
+    shell.pty.settle();
+    assert_eq!(shell.quit(), 0);
+    assert_eq!(
+        std::fs::read_to_string(home.join(".local/state/icelatte/shell_history"))
+            .expect("the history under HOME"),
+        "status\n"
+    );
+}
+
+#[test]
+fn on_a_terminal_tab_completes_verbs_dot_commands_and_the_live_catalog() {
+    let _g = alone();
+    let base = scratch("tty-complete");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+    let shell = TtyShell::spawn(&shell_args(&host_dir, "json", &[]), &[], false);
+    shell.pty.expect(PROMPT);
+
+    shell.pty.type_text("cre");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> create-node ");
+    shell.pty.type_text("--graph ");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> create-node --graph pm ");
+    // Two node types: listed above the line, which does not move.
+    shell.pty.type_text("--type ");
+    shell.pty.press(TAB);
+    shell.pty.expect_line("project  task");
+    shell
+        .pty
+        .expect("icelatte(pm)> create-node --graph pm --type ");
+    shell.pty.type_text("proj");
+    shell.pty.press(TAB);
+    shell
+        .pty
+        .expect("icelatte(pm)> create-node --graph pm --type project ");
+    shell.pty.type_text("title=FromTab");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("\"node\":0");
+
+    // Two attribute sets after the flag that takes one: listed, then one of them.
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text("append-r");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> append-rows ");
+    shell.pty.type_text("0 --set ");
+    shell.pty.press(TAB);
+    shell.pty.expect_line("meta  task_table");
+    shell.pty.expect("icelatte(pm)> append-rows 0 --set ");
+    shell.pty.type_text("task");
+    shell.pty.press(TAB);
+    shell
+        .pty
+        .expect("icelatte(pm)> append-rows 0 --set task_table ");
+    shell.pty.press(&pty::control('u'));
+
+    // An action's transition, from the catalog.
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text("act");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> action ");
+    shell.pty.type_text("0 ");
+    shell.pty.press(TAB);
+    shell.pty.expect_line("fail  finish  start");
+    shell.pty.type_text("sta");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> action 0 start ");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("\"to\":\"running\"");
+
+    // A list of kinds, value by value.
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text("watch sub --kinds s");
+    shell.pty.press(TAB);
+    shell.pty.expect_line("state  struct");
+    shell.pty.expect("icelatte(pm)> watch sub --kinds st");
+    shell.pty.type_text("ate,ac");
+    shell.pty.press(TAB);
+    shell
+        .pty
+        .expect("icelatte(pm)> watch sub --kinds state,action ");
+    shell.pty.press(BACKSPACE);
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("\"subscribed\":true");
+
+    // The dot-commands; one that matches nothing rings, and changes nothing.
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text(".zz");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> .zz");
+    shell.pty.press(&pty::control('u'));
+    shell.pty.type_text(".tim");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> .timing ");
+    shell.pty.type_text("on");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("\"timing\":true");
+    assert_eq!(shell.quit(), 0);
+}
+
+#[test]
+fn on_a_terminal_a_pushed_watch_prints_above_the_line_being_edited() {
+    let _g = alone();
+    let base = scratch("tty-watch");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+    let sock = base.path().join("tty.sock");
+    let handle = serve_peer(&host_dir.join(KEY), &sock, 500, 3);
+    let connect = format!("host={} dbname={KEY}", sock.display());
+    let shell = TtyShell::spawn(
+        &[
+            "--connect".to_string(),
+            connect.clone(),
+            "--format".to_string(),
+            "json".to_string(),
+            "shell".to_string(),
+        ],
+        &[],
+        false,
+    );
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text("watch sub --kinds struct");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("\"subscribed\":true");
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text("read-node ");
+    shell.pty.expect("icelatte(pm)> read-node ");
+
+    // While that line waits, another client writes: the event lands above it.
+    let before = shell.pty.lines().len();
+    let (code, _, err) = run_cli(&[
+        "--connect".to_string(),
+        connect.clone(),
+        "create-node".to_string(),
+        "--graph".to_string(),
+        "pm".to_string(),
+        "--type".to_string(),
+        "project".to_string(),
+        "title=Pushed".to_string(),
+    ]);
+    assert_eq!(code, 0, "the write that is watched: {err}");
+    shell.pty.expect_line("\"kind\":\"struct\"");
+    shell.pty.settle();
+    let pushed_at = shell.pty.lines()[before..]
+        .iter()
+        .position(|line| line.contains("\"event\":\"watch\""))
+        .expect("the pushed event, as a line that ended");
+    assert!(
+        shell.pty.lines()[before + pushed_at].contains("\"node\":0"),
+        "the event names the node: {:?}",
+        &shell.pty.lines()[before..]
+    );
+    shell.pty.expect("icelatte(pm)> read-node ");
+
+    // The line is still the one being typed: it runs as it stood.
+    shell.pty.type_text("0");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("\"title\":\"Pushed\"");
+    let lines = shell.pty.lines();
+    let read_at = lines[before..]
+        .iter()
+        .position(|line| line.contains("\"scalars\""))
+        .expect("the read's answer, after the event");
+    assert!(
+        pushed_at < read_at,
+        "the event printed above the line, the line's answer after it"
+    );
+    shell.pty.expect(PROMPT);
+    assert_eq!(shell.quit(), 0);
+    drop(handle.shutdown().expect("shutdown"));
+}
+
+#[test]
+fn on_a_terminal_a_line_ending_in_a_backslash_continues_on_the_next() {
+    let _g = alone();
+    let base = scratch("tty-continue");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+    let state = base.path().join("state");
+    let shell = TtyShell::spawn(
+        &shell_args(&host_dir, "json", &[]),
+        &[("XDG_STATE_HOME", state.display().to_string().as_str())],
+        false,
+    );
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text("create-node --graph pm \\");
+    shell.pty.expect("icelatte(pm)> create-node --graph pm \\");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect("…> ");
+    shell.pty.type_text("--type project \\");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("…> --type project");
+    shell.pty.type_text("title=TwoLines");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("\"node\":0");
+    shell.pty.expect(PROMPT);
+    // A backslash inside an open quote is an escape, not a continuation: the
+    // line is submitted, and refused as it always was.
+    shell.pty.type_text("set-attr 0 title \"open\\");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("never closed");
+    shell.pty.expect(PROMPT);
+    assert_eq!(shell.quit(), 0);
+    // The continued line is one line of history, as it ran.
+    assert_eq!(
+        std::fs::read_to_string(state.join("icelatte/shell_history")).expect("the history"),
+        "create-node --graph pm --type project title=TwoLines\nset-attr 0 title \"open\\\n"
+    );
+}
+
+#[test]
+fn on_a_terminal_the_prompt_names_the_transaction_and_the_timing_follows() {
+    let _g = alone();
+    let base = scratch("tty-timing");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+    let shell = TtyShell::spawn(&shell_args(&host_dir, "text", &[]), &[], false);
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text("status");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("schema_epoch");
+    shell.pty.expect(PROMPT);
+    assert!(
+        !shell
+            .pty
+            .lines()
+            .iter()
+            .any(|line| line.starts_with("Time:")),
+        "no timing until it is asked for"
+    );
+    shell.pty.type_text(".timing on");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("timing  true");
+    shell.pty.type_text("status");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("Time: ");
+    // The prompt names an open transaction, and one that failed.
+    shell.pty.type_text("txn begin");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect("icelatte(pm) (txn)> ");
+    shell.pty.type_text("delete-node 99");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect("icelatte(pm) (aborted)> ");
+    shell.pty.type_text("txn rollback");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text(".timing off");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("timing  false");
+    let timed = shell
+        .pty
+        .lines()
+        .iter()
+        .filter(|line| line.starts_with("Time:"))
+        .count();
+    shell.pty.type_text("status");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect(PROMPT);
+    shell.pty.settle();
+    assert_eq!(
+        shell
+            .pty
+            .lines()
+            .iter()
+            .filter(|line| line.starts_with("Time:"))
+            .count(),
+        timed,
+        "off: nothing more"
+    );
+    assert_eq!(shell.quit(), 0);
+}
+
+#[test]
+fn on_a_terminal_tables_have_a_rule_and_colour_unless_it_is_refused() {
+    let _g = alone();
+    let base = scratch("tty-theme");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+
+    // Colour allowed: the header of a table in bold over a rule.
+    let shell = TtyShell::spawn(&shell_args(&host_dir, "text", &[]), &[], true);
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text("watch sub --kinds struct");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("current_epoch");
+    shell.pty.type_text(".watches");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("──────");
+    let lines = shell.pty.lines();
+    let header = lines
+        .iter()
+        .position(|line| line.starts_with("watch_id  kinds"))
+        .expect("the header");
+    assert!(
+        lines[header + 1].starts_with('─'),
+        "the rule under the header"
+    );
+    assert!(
+        lines[header + 2].starts_with("1  "),
+        "the row under the rule"
+    );
+    // Without the column names there is no rule either.
+    shell.pty.type_text(".headers off");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("headers  false");
+    let shown = shell.pty.lines().len();
+    shell.pty.type_text(".watches");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("struct  all");
+    assert!(
+        !shell.pty.lines()[shown..]
+            .iter()
+            .any(|line| line.starts_with('─') || line.starts_with("watch_id")),
+        "no names, no rule: {:?}",
+        &shell.pty.lines()[shown..]
+    );
+    shell.pty.type_text(".theme");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("theme  color");
+    shell.pty.type_text(".theme plain");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("theme  plain");
+    let shown = shell.pty.lines().len();
+    shell.pty.type_text(".headers on");
+    shell.pty.press(pty::ENTER);
+    shell.pty.type_text(".watches");
+    shell.pty.press(pty::ENTER);
+    shell.pty.settle();
+    assert!(
+        !shell.pty.lines()[shown..]
+            .iter()
+            .any(|line| line.starts_with('─')),
+        "the plain theme has no rule"
+    );
+    assert_eq!(shell.quit(), 0);
+
+    // NO_COLOR: colour is refused by name, with the way out.
+    let shell = TtyShell::spawn(&shell_args(&host_dir, "text", &[]), &[], false);
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text(".theme color");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("colour is off for this session");
+    shell.pty.expect_line("`.theme plain` is in force");
+    shell.pty.type_text(".theme");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("theme  plain");
+    assert_eq!(shell.quit(), 0);
+
+    // --no-color says the same, on a terminal that may show colour.
+    let shell = TtyShell::spawn(&shell_args(&host_dir, "text", &["--no-color"]), &[], true);
+    shell.pty.expect(PROMPT);
+    shell.pty.type_text(".theme");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("theme  plain");
+    assert_eq!(shell.quit(), 0);
+}
+
+#[test]
+fn through_a_pipe_the_shell_writes_what_it_wrote_before_the_theme() {
+    let _g = alone();
+    let base = scratch("pipe-plain");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+    let script = "watch sub --kinds struct\n.watches\n.timing on\n.theme color\n.theme\n.format json\n.theme\n.watches\n.quit\n";
+    let mut answers = Vec::new();
+    for (extra, env) in [
+        (vec![], vec![("NO_COLOR", "1")]),
+        (vec!["--no-color"], vec![]),
+        (vec![], vec![]),
+    ] {
+        let mut argv = vec![env!("CARGO_BIN_EXE_icelatte-cli").to_string()];
+        argv.extend(shell_args(&host_dir, "text", &extra));
+        let mut session = piped::Session::start(&argv, |cmd: &mut Command| {
+            cmd.envs(env.iter().copied()).spawn()
+        })
+        .expect("the piped shell");
+        session.send(script).expect("the script");
+        let ended = session.finish(true, STEP_TIMEOUT).expect("it ends");
+        assert_eq!(
+            ended.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&ended.log)
+        );
+        let text = String::from_utf8_lossy(&ended.transcript).into_owned();
+        assert!(
+            !text.contains('\x1b') && !text.contains('─'),
+            "plain through a pipe, colour asked or not: {text}"
+        );
+        assert!(
+            text.contains("watch_id  kinds   subtree\n1         struct  all\n"),
+            "the table as it always was: {text}"
+        );
+        assert!(
+            text.contains("theme  plain\n") && text.contains("{\"theme\":\"plain\"}\n"),
+            "the theme shown through a pipe is the plain one, colour asked or not: {text}"
+        );
+        assert!(
+            String::from_utf8_lossy(&ended.log).contains("colour is off for this session"),
+            "a theme asked for through a pipe is refused by name, with the way out: {}",
+            String::from_utf8_lossy(&ended.log)
+        );
+        assert!(
+            String::from_utf8_lossy(&ended.log).contains("`.timing` shows on a terminal"),
+            "timing through a pipe says why it shows nothing: {}",
+            String::from_utf8_lossy(&ended.log)
+        );
+        answers.push(text);
+    }
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!(answers[0], answers[2]);
 }
