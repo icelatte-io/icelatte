@@ -140,23 +140,33 @@
    identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
    `iana@icelatte.io`); the form has no phone field; 1–2 month Expert
    Review. Until the port is assigned, no port is defaulted.
-3. **CI: three defects of `T-430`'s own tests found, fixed; the next run
-   confirms.** (a) `ED-119`: a unit test asserted silence on a released port
-   (runs #196–#198). (b) `ED-120`: `sibling_binary` guessed the binaries'
-   directory from the test executable's path. (c) `ED-121`: the real test's
-   socket path sat on the Unix-socket limit. (b) and (c) are in
-   `crates/icelatte/tests/service.rs`; they were hidden behind (a) until CI
-   ran every binary (`--no-fail-fast`). The owner pasted both logs; the logs
-   need an authenticated client. **Failures are readable from here now:**
-   CI names each failing test and each panic's first line as annotations
-   (`.github/matchers/rust-test.json`), and `GET /check-runs/<job id>/annotations`
-   is public. The real flow runs on GitHub's runners (their user manager
-   answers); when the service does not come up, the failure carries the
-   manager's status and the Host's last journal lines. Found and fixed on
-   the way (`ED-116`, `ED-117`); seen once locally and open (`ED-118`).
-   Run #193 (`T-427`) failed before any of this and its test is not known.
-   A lesson kept: a step's duration says nothing about where in the suite
-   it failed — `cargo test` compiles the test binaries inside that step.
+3. **CI: four defects found with the owner's pasted logs, fixed; the next
+   run confirms.** (a) `ED-119`: a unit test asserted silence on a released
+   port (runs #196–#198). (b) `ED-120`: `sibling_binary` guessed the
+   binaries' directory from the test executable's path. (c) `ED-121`: the
+   real test's socket path sat on the Unix-socket limit. (d) `ED-122`, a
+   defect of the product: the user unit carried `CapabilityBoundingSet=`,
+   which a user manager cannot apply — systemd 255 refuses the start with
+   `218/CAPABILITIES` (a hosted runner; systemd 259 here tolerates it); the
+   two lines are the system's unit's alone now. (b)–(d) are in
+   `crates/icelatte/tests/service.rs` and `crates/icelatte/src/service.rs`;
+   (b)–(d) were hidden behind (a) until CI ran every binary
+   (`--no-fail-fast`). The logs need an authenticated client, which this
+   environment does not have. **Failures are readable from here now:** CI
+   names each failing test and each panic's first line as annotations
+   (`.github/matchers/rust-test-{failed,panicked}.json` — one matcher a
+   file, each `{"problemMatcher": {"owner", "severity", "pattern": […]}}`),
+   and `GET /check-runs/<job id>/annotations` is public. The real flow runs
+   on GitHub's runners (their user manager answers); when the service does
+   not come up, the failure carries the manager's status and the Host's last
+   journal lines. Also closed: the workspace's `license` was inherited by no
+   package (a warning on the runner's newer cargo) — all 13 inherit it now.
+   Found and fixed on the way (`ED-116`, `ED-117`); seen once locally and
+   open (`ED-118`). Run #193 (`T-427`) failed before any of this and its
+   test is not known. A lesson kept: a step's duration says nothing about
+   where in the suite it failed — `cargo test` compiles the test binaries
+   inside that step.
+
 4. **This machine hosts no production instance** (the owner, 2026-12-15):
    every IcelatteDB layout on it is a test's and may be cleaned freely; the
    owner asks explicitly when a layout is wanted.
@@ -228,6 +238,12 @@
   raised (Docker's soft 1024 breaks the 500-connection tests, and its
   network lets every uid bind port 1) — then `cargo test --workspace
   --no-fail-fast`. The scripts are `/tmp/opencode/t430-ci-repro*.sh`.
+- **A unit is verified only by the manager that starts it (`ED-122`):**
+  `systemd-analyze verify` passes a unit systemd 255 refuses at exec. What
+  the real-manager test cannot say from a green machine it says from the
+  runner's journal: when a service does not come up, the failure carries
+  `systemctl --user show` and `status`. A hosted runner is a systemd 255 —
+  the oldest this product must start on is what CI runs, not the newest.
 - **A port asked for and released is nobody's for an instant (`ED-119`):**
   a test that asserts *silence* on a port must hold it — `ReservedTcp` in
   `crates/icelatte/src/service.rs`'s tests (bound, not listening, until the
