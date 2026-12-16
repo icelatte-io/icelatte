@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-15 (late night) · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-16 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -140,19 +140,17 @@
    identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
    `iana@icelatte.io`); the form has no phone field; 1–2 month Expert
    Review. Until the port is assigned, no port is defaulted.
-3. **CI is red and its cause is not yet known — the log is needed.** Runs
-   #193 (`T-427`), #196 and #197 (`T-430`) fail in the `cargo test` step
-   (exit 101); #194, #195 and every run before passed; `fmt`, `clippy` and
-   the `docs` job pass every time. The log needs an authenticated client,
-   which this environment does not have: `gh auth login`, or a token of any
-   user that reads the repository. What is established: the failing runs stop
-   after 246–283 s where a complete passing run takes 207–260 s, so the
-   failing binary is late in the suite (the `icelatte-cli` tests and the
-   shared test crate's are the last) and waits tens of seconds first.
-   Reproduced and fixed on the way (`ED-116`, `ED-117`); seen once locally
-   and open (`ED-118`, the pooler). The whole suite is green on four cores
-   (twice), on two cores (three times) and in Ubuntu 24.04 as an
-   unprivileged user. Change nothing more on a guess: read the log first.
+3. **CI's failure is found and fixed — the next run confirms it.** Runs
+   #196, #197 and #198 (`T-430`) failed in one test of `T-430` itself,
+   `service::tests::status_says_what_answers_on_each_listener`: it asserted
+   silence on a port it had released, and a parallel test's listener had
+   that port (`ED-119`). The owner pasted the log; without an authenticated
+   `gh` this environment cannot read one. The fix holds the port for the
+   test's whole run (`ReservedTcp`). Found and fixed on the way (`ED-116`,
+   `ED-117`); seen once locally and open (`ED-118`, the pooler). Run #193
+   (`T-427`) failed before any of this and its test is not known. A lesson
+   kept: a step's duration says nothing about where in the suite it failed —
+   `cargo test` compiles the test binaries inside that step.
 4. **This machine hosts no production instance** (the owner, 2026-12-15):
    every IcelatteDB layout on it is a test's and may be cleaned freely; the
    owner asks explicitly when a layout is wanted.
@@ -224,6 +222,13 @@
   raised (Docker's soft 1024 breaks the 500-connection tests, and its
   network lets every uid bind port 1) — then `cargo test --workspace
   --no-fail-fast`. The scripts are `/tmp/opencode/t430-ci-repro*.sh`.
+- **A port asked for and released is nobody's for an instant (`ED-119`):**
+  a test that asserts *silence* on a port must hold it — `ReservedTcp` in
+  `crates/icelatte/src/service.rs`'s tests (bound, not listening, until the
+  test listens). The free-port helpers elsewhere are right to release: the
+  product binds the port at once. This machine's kernel never reused a
+  released port in 40 000 tries, so no local run could show CI's failure;
+  the log did (the owner pasted it).
 - **A test that idles a session outruns nothing (`ED-116`):** the harness's
   default keepalive closes a session after 500 ms × 3 without a read. A test
   that leaves a session idle while another works has a wall-clock budget —
