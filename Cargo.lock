@@ -890,7 +890,6 @@ dependencies = [
  "icelatte-schema",
  "icelatte-tests",
  "toml",
- "tracing",
  "zstd",
 ]
 

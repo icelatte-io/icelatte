@@ -776,6 +776,11 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **No unused dependencies (T-430).** `icelatte-storage` no longer names `tracing`,
+  which it never used; the tests crate reads manifests with `toml` in its tests
+  only, so the dependency is a development one. Both were warnings on the
+  newer cargo of CI.
+
 - **Derived transitions in `history`, a faster `history` scan, and `advance-time`
   reporting guard firings (ED-103; T-425, DEC-58).** `history <node>` now lists the
   state motions the engine derives with no command of anyone's — a guard's firing

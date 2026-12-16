@@ -7,12 +7,14 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-# The manifests, read by the dependency fence (SPEC-02 §12.8).
-toml = "0.9"
 # The evidence records are JSON Lines.
 serde_json = "1"
 # The handler that removes a handed-over scratch when the process ends.
 libc = "0.2"
+
+[dev-dependencies]
+# The manifests, read by the dependency fence's tests (SPEC-02 §12.8).
+toml = "0.9"
 
 [lints]
 workspace = true
