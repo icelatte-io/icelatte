@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-15 (night) · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-15 (late night) · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -114,38 +114,44 @@
   the `PATH`, `--service` handing over to the installed server. The real flow
   is tested under the invoking user's own manager and skips, saying why, on
   CI and in the mutation copy. 92 mutants: 91 killed, 1 caught by timeout,
-  0 survived (run 2); 1061 workspace tests green. The port stays unset until
+  0 survived (run 2); 1061 workspace tests green. **Follow-up the same day,
+  the owner's decisions:** `DEC-63` — the system unit carries no
+  `ConfigurationDirectory=` (the running Host never writes `/etc/icelatte`);
+  two defects of older tests found through CI's failing runs are fixed
+  (`ED-116`, `ED-117`). The port stays unset until
   the IANA assignment
   (`DEC-59`; the application is the owner's). Open: `SQ-90`
   (`ConfigurationDirectory=` in the system unit).
 - **Aligned execution sequence (AGENTS rule 16):**
-  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430 complete, in review) → M4.3 (T-431..T-439, SDKs & gateways) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430 complete, in review) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
-1. **Resume at `M4.3` `T-431`** (`T-430` closed `M4.2`): contract review
-   first — `engineering/MODEL.md`, `MANIFEST.md` §8, `ARCHITECTURE.md` §13
-   and every section the task cites — then mutants, full workspace, docs
-   gate, `examples/run.sh`, ledgers, CHANGELOG.
-2. **Owner:** submit the IANA User Port application (`icelatte` / `24042/tcp`) —
-   the filled copy is gitignored in `.local-research/iana/application-2026-12-14.md`;
-   one identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
-   `iana@icelatte.io`); the form has no phone field; 1–2 month Expert Review.
-   Until the port is assigned, `service install --tcp` and `init --tcp` name an
-   address and no port is defaulted (`DEC-59`).
-3. **Owner decides `SQ-90`:** does the system's service need
-   `ConfigurationDirectory=icelatte` (write access to `/etc/icelatte`)? The
-   unit follows `engineering/INSTALLATION.md` §5.4's sketch; dropping the line
-   is a one-line hardening.
-4. **Supervisor review** of `T-420`..`T-430` (all pushed; `main` is the
-   `T-430` record commit). Owner decides on task tags and on the open
-   `T-420` items (`SQ-87`, `ED-105`–`ED-114` in `engineering/ledgers/BACKLOG.md`).
-5. `T-504.3` publishes the binary archive `install.sh` reads
-   (`icelatte-<version>-<platform>.tar.gz` + `.sha256`; recorded under
-   `BL-07`), and a root run on a systemd machine closes the `--system` gap.
-6. The first `v…` tag cut after `T-420` is the first release with a documentation
-   bundle: the documentation site's (under development, `icelatte.io`) first
-   end-to-end fetch is against it.
+1. **Wait for the Public Site developers' letters** (the owner's direction,
+   2026-12-15). The next work is the documentation requirements they send;
+   when that documentation is finished, prepare the auditor kit folder for
+   the third pre-release session. Nothing of `M4.3` (`T-431`, the
+   Java/Kotlin SDK in its own `sdk-kotlin` repository) starts before the
+   owner says so.
+2. **IANA User Port application — remind the owner in every report** (the
+   owner's direction: track it; it is submitted once the public sites are
+   ready). `icelatte` / `24042/tcp` per `DEC-59`; the filled copy is
+   gitignored in `.local-research/iana/application-2026-12-14.md`; one
+   identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
+   `iana@icelatte.io`); the form has no phone field; 1–2 month Expert
+   Review. Until the port is assigned, no port is defaulted.
+3. **CI:** runs #193 (`T-427`) and #196 (`T-430`) failed in the `cargo test`
+   step (exit 101); every run between and before passed. The logs need an
+   authenticated `gh`, which this environment does not have (`gh auth
+   login`, or a token that reads the repository). Reproduced in Ubuntu 24.04:
+   `ED-116` and `ED-117` are fixed; the next push's run says whether CI is
+   green. If it fails again, read the log first — change nothing on a guess.
+4. **This machine hosts no production instance** (the owner, 2026-12-15):
+   every IcelatteDB layout on it is a test's and may be cleaned freely; the
+   owner asks explicitly when a layout is wanted.
+5. **Supervisor review:** the owner asks the auditor for a third pre-release
+   session once the documentation work is done; the kit folder for the third
+   stage is prepared then. `T-420`..`T-430` are pushed and wait for it.
 
 ## Session Notes (2026-12-13 → 2026-12-14)
 
@@ -194,6 +200,29 @@
   with a forced failure). After a mutation run: `pgrep -x icelatte`, and
   the kept `/tmp/icelatte-<label>-*` of the killed tests are the run's to
   remove.
+- **The owner's directions of 2026-12-15 (evening):** `SQ-90` decided — drop
+  `ConfigurationDirectory=` (`DEC-63`); the IANA application is tracked and
+  the owner is reminded at every report, to be submitted when the public
+  sites are ready; the sequence pauses before `M4.3` for the Public Site
+  developers' documentation requirements, then the auditor kit of the third
+  pre-release session; failed GitHub Actions are looked at first.
+- **CI without `gh` (2026-12-15):** the public API answers what failed and
+  where — `/repos/<owner>/<repo>/actions/runs` (conclusions per run),
+  `<run>.jobs_url` (the failed step), `/check-runs/<job id>/annotations`
+  (the exit code) — never the log, which needs an authenticated client. What
+  is left is reproduction: `docker run` of `ubuntu:24.04` (the runner's base
+  system) with the checkout mounted read-only, the host's `~/.rustup` and
+  `~/.cargo` mounted, `CARGO_TARGET_DIR` outside the tree, and inside it
+  `build-essential`, `python3`, `git`, an unprivileged uid and `ulimit -n`
+  raised (Docker's soft 1024 breaks the 500-connection tests, and its
+  network lets every uid bind port 1) — then `cargo test --workspace
+  --no-fail-fast`. The scripts are `/tmp/opencode/t430-ci-repro*.sh`.
+- **A test that idles a session outruns nothing (`ED-116`):** the harness's
+  default keepalive closes a session after 500 ms × 3 without a read. A test
+  that leaves a session idle while another works has a wall-clock budget —
+  `mct_6_2` had a quarter of a second of it on the development machine and
+  none on a runner. Such a test sets `keepalive_ms: 60_000`; it is not about
+  the keepalive.
 - **A real user manager from a test (`T-430`):** `systemctl --user` of the
   product process reaches the manager through `<XDG_RUNTIME_DIR>/systemd/private`
   (this systemd's local transport), so a scratch runtime directory needs that
