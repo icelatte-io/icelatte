@@ -1265,7 +1265,6 @@ pub fn run(command: &ServiceCommand) -> Result<String, ServiceError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|word| (*word).to_string()).collect()
@@ -1629,16 +1628,105 @@ Restart=on-failure
         );
     }
 
+    /// A TCP port that is this test's for its whole run. The system hands it
+    /// out and from then on nothing else may take it: reserved — bound and
+    /// not listening, so every connection is refused — until
+    /// [`ReservedTcp::listen`]. (A port merely asked for and released is
+    /// nobody's for an instant: the binary's tests run in parallel, and a
+    /// neighbor's listener lands on it.)
+    struct ReservedTcp {
+        fd: libc::c_int,
+        addr: SocketAddr,
+    }
+
+    impl ReservedTcp {
+        fn bind() -> Self {
+            // SAFETY: one socket is made below and closed on every path that
+            // leaves without it; each pointer is to a `sockaddr_in` of this
+            // function, alive through its call, given with its size.
+            unsafe {
+                let failed = |what: &str| {
+                    let said = std::io::Error::last_os_error();
+                    panic!("{what}: {said}");
+                };
+                let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+                if fd < 0 {
+                    failed("a socket");
+                }
+                let asked = libc::sockaddr_in {
+                    sin_family: libc::AF_INET as libc::sa_family_t,
+                    sin_port: 0,
+                    sin_addr: libc::in_addr {
+                        s_addr: u32::from_ne_bytes([127, 0, 0, 1]),
+                    },
+                    sin_zero: [0; 8],
+                };
+                let mut size = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+                if libc::bind(fd, (&asked as *const libc::sockaddr_in).cast(), size) != 0 {
+                    libc::close(fd);
+                    failed("bind");
+                }
+                let mut got = asked;
+                if libc::getsockname(fd, (&mut got as *mut libc::sockaddr_in).cast(), &mut size)
+                    != 0
+                {
+                    libc::close(fd);
+                    failed("getsockname");
+                }
+                Self {
+                    fd,
+                    addr: SocketAddr::from((
+                        std::net::Ipv4Addr::LOCALHOST,
+                        u16::from_be(got.sin_port),
+                    )),
+                }
+            }
+        }
+
+        /// From here every connection to the port is answered.
+        fn listen(&self) {
+            // SAFETY: `fd` is this test's open socket.
+            let refused = unsafe { libc::listen(self.fd, 8) };
+            let said = std::io::Error::last_os_error();
+            assert_eq!(refused, 0, "listen: {said}");
+        }
+    }
+
+    impl Drop for ReservedTcp {
+        fn drop(&mut self) {
+            // SAFETY: `fd` is this test's open socket, closed here once.
+            unsafe { libc::close(self.fd) };
+        }
+    }
+
+    #[test]
+    fn a_reserved_port_is_the_test_s_alone() {
+        // Reserved: refused to a client, and untakeable by a listener.
+        let tcp = ReservedTcp::bind();
+        assert_eq!(tcp.addr.ip(), std::net::Ipv4Addr::LOCALHOST);
+        assert!(TcpStream::connect(tcp.addr).is_err(), "nothing answers yet");
+        for asked in [
+            tcp.addr,
+            SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, tcp.addr.port())),
+        ] {
+            let taken = std::net::TcpListener::bind(asked)
+                .expect_err("the port is this test's")
+                .kind();
+            assert_eq!(taken, std::io::ErrorKind::AddrInUse, "{asked}");
+        }
+        // Listening: answered.
+        tcp.listen();
+        assert!(TcpStream::connect(tcp.addr).is_ok(), "it answers");
+    }
+
     #[test]
     fn status_says_what_answers_on_each_listener() {
         let scratch = icelatte_tests::scratch::Scratch::made("t430-listener");
         let dir = scratch.path().join("run/icelatte");
         std::fs::create_dir_all(&dir).expect("the socket's directory");
-        // A port nothing holds.
-        let addr = TcpListener::bind("127.0.0.1:0")
-            .expect("a port")
-            .local_addr()
-            .expect("the address");
+        // This test's port, reserved: nobody answers on it until it listens.
+        let tcp = ReservedTcp::bind();
+        let addr = tcp.addr;
         let standing = Standing {
             config_path: scratch.path().join("config.toml"),
             data_dir: scratch.path().join("data"),
@@ -1662,7 +1750,7 @@ Restart=on-failure
             format!("listener       socket answering, tcp {addr} silent")
         );
         // Both.
-        let on_tcp = TcpListener::bind(addr).expect("the port");
+        tcp.listen();
         assert_eq!(
             standing_lines(&standing)[2],
             format!("listener       socket answering, tcp {addr} answering")
@@ -1674,7 +1762,6 @@ Restart=on-failure
             standing_lines(&standing)[2],
             format!("listener       socket silent, tcp {addr} answering")
         );
-        drop(on_tcp);
     }
 
     #[test]
@@ -1780,16 +1867,13 @@ Restart=on-failure
         let dir = scratch.path().join("run/icelatte");
         std::fs::create_dir_all(&dir).expect("the socket's directory");
         let socket = dir.join("icelatte.sock");
-        // A port nothing holds.
-        let addr = TcpListener::bind("127.0.0.1:0")
-            .expect("a port")
-            .local_addr()
-            .expect("the address");
+        // This test's port, reserved: nobody answers on it until it listens.
+        let tcp = ReservedTcp::bind();
         let standing = Standing {
             config_path: scratch.path().join("config.toml"),
             data_dir: scratch.path().join("data"),
             socket: socket.clone(),
-            tcp: Some(addr),
+            tcp: Some(tcp.addr),
             certificate: None,
             databases: vec!["demo".to_string()],
             subject: None,
@@ -1816,15 +1900,14 @@ Restart=on-failure
         let on_socket = std::os::unix::net::UnixListener::bind(&socket).expect("the socket");
         assert!(wait_for_ready_within(Mode::User, &standing, Duration::from_millis(300)).is_err());
         // Both: answered at once.
-        let on_tcp = TcpListener::bind(addr).expect("the port");
+        tcp.listen();
         wait_for_ready_within(Mode::User, &standing, Duration::from_secs(30)).expect("both answer");
-        // The socket gone: TCP alone is not enough either.
+        // The socket gone (its file outlives the listener): TCP alone is not
+        // enough either.
         drop(on_socket);
-        assert!(wait_for_ready_within(Mode::User, &standing, Duration::from_millis(300)).is_err());
-        drop(on_tcp);
-        // A layout with a socket alone needs the socket alone. (A socket's
-        // file outlives its listener: it goes first.)
         std::fs::remove_file(&socket).expect("the socket's file");
+        assert!(wait_for_ready_within(Mode::User, &standing, Duration::from_millis(300)).is_err());
+        // A layout with a socket alone needs the socket alone.
         let _on_socket = std::os::unix::net::UnixListener::bind(&socket).expect("the socket");
         let socket_only = Standing {
             tcp: None,
