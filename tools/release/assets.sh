@@ -30,7 +30,8 @@ NAME="icelatte-$TAG-$TARGET"
 mkdir -p "$DIST"
 python3 tools/docs/docs.py check
 python3 tools/docs/docs.py bundle --out "$DIST/icelatte-docs-$TAG.tar.gz" --tag "$TAG" --commit "$COMMIT" --date "$DATE"
-sha256sum "$DIST/icelatte-docs-$TAG.tar.gz" > "$DIST/icelatte-docs-$TAG.tar.gz.sha256"
+# The digest beside a file names it alone, as `sha256sum -c` reads it beside it.
+(cd "$DIST" && sha256sum "icelatte-docs-$TAG.tar.gz" > "icelatte-docs-$TAG.tar.gz.sha256")
 
 rustup target add "$TARGET"
 sudo apt-get install -y -qq musl-tools > /dev/null
@@ -45,6 +46,9 @@ install -m 0644 install.sh "$STAGE/$NAME/install.sh"
 # Sorted, owned by root, at the commit's time: the same tree is the same archive.
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="$(git log -1 --format=%cI "$COMMIT")" \
     -czf "$DIST/$NAME.tar.gz" -C "$STAGE" "$NAME"
-sha256sum "$DIST/$NAME.tar.gz" > "$DIST/$NAME.tar.gz.sha256"
+(cd "$DIST" && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
 install -m 0644 install.sh "$DIST/install.sh"
+# What the release carries is what the digests name: checked once more, as a
+# downloader does, beside the files.
+(cd "$DIST" && sha256sum -c --quiet ./*.sha256)
 ls -l "$DIST"

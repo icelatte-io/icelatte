@@ -62,6 +62,9 @@ fn a_passing_test_s_directory_goes_and_a_failing_test_s_stays() {
 /// and the directory stays — until the file is dropped, then it goes.
 #[test]
 fn a_directory_is_never_taken_from_under_a_live_descriptor() {
+    // A fork copies every descriptor this process holds (BACKLOG ED-85), and
+    // these tests hold descriptors in one: one at a time.
+    let _alone = icelatte_tests::alone::alone();
     let scratch = Scratch::made("scratch-live");
     let open = std::fs::File::create(scratch.join("journal")).expect("a file");
     let said = release(scratch.path()).expect_err("still in use");
@@ -83,6 +86,9 @@ fn a_directory_is_never_taken_from_under_a_live_descriptor() {
 /// bound before it, the directory is kept and the test fails by name.
 #[test]
 fn what_a_scratch_made_is_bound_after_it() {
+    // A fork copies every descriptor this process holds (BACKLOG ED-85), and
+    // these tests hold descriptors in one: one at a time.
+    let _alone = icelatte_tests::alone::alone();
     fn made() -> (Scratch, std::fs::File) {
         let scratch = Scratch::made("scratch-order");
         let open = std::fs::File::create(scratch.join("open")).expect("a file");
@@ -193,6 +199,9 @@ fn a_directory_that_was_never_made_releases_cleanly() {
 /// gone the directory goes.
 #[test]
 fn a_child_still_holding_the_directory_is_named() {
+    // A fork copies every descriptor this process holds (BACKLOG ED-85), and
+    // these tests hold descriptors in one: one at a time.
+    let _alone = icelatte_tests::alone::alone();
     let scratch = Scratch::made("scratch-child");
     let mut child = Command::new("sleep")
         .arg("30")
@@ -271,6 +280,9 @@ fn unlock(locked: &Path) {
 /// with that said. (As root nothing is denied, and the removal is made.)
 #[test]
 fn a_removal_that_cannot_be_made_is_never_quiet() {
+    // A fork copies every descriptor this process holds (BACKLOG ED-85), and
+    // these tests hold descriptors in one: one at a time.
+    let _alone = icelatte_tests::alone::alone();
     let scratch = Scratch::made("scratch-locked");
     let locked = lock(&scratch);
     match release(scratch.path()) {

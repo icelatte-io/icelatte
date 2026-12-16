@@ -207,12 +207,12 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
     for wanted in [
         "python3 tools/docs/docs.py check",
         "--tag \"$TAG\" --commit \"$COMMIT\" --date \"$DATE\"",
-        "sha256sum \"$DIST/icelatte-docs-$TAG.tar.gz\"",
+        "sha256sum -c --quiet ./*.sha256",
+        "(cd \"$DIST\" && sha256sum \"$NAME.tar.gz\" > \"$NAME.tar.gz.sha256\")",
         "TARGET=x86_64-unknown-linux-musl",
         "cargo build --release --target \"$TARGET\" -p icelatte -p icelatte-cli -p icelatte-pooler",
         "for binary in icelatte icelatte-cli icelatte-pooler",
         "NAME=\"icelatte-$TAG-$TARGET\"",
-        "sha256sum \"$DIST/$NAME.tar.gz\"",
         "install.sh",
         "--sort=name --owner=0 --group=0 --numeric-owner",
     ] {
