@@ -27,8 +27,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      # Every test binary runs, and a failure is named where the run's summary
+      # shows it: the matcher turns `test <name> ... FAILED` and each panic's
+      # place into annotations, readable without opening the log.
       - name: cargo test
-        run: cargo test --workspace
+        run: |
+          echo "::add-matcher::${{ github.workspace }}/.github/matchers/rust-test.json"
+          cargo test --workspace --no-fail-fast
 
   # What a customer reads is gated: README.md and docs/ carry no internal
   # vocabulary, no link into engineering/, no pronoun; every page is in the

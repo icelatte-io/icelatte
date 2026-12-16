@@ -1,0 +1,28 @@
+[
+  {
+    "problemMatcher": {
+      "owner": "rust-test-failed",
+      "severity": "error",
+      "patterns": [
+        {
+          "regexp": "^test (\\S+) \\.\\.\\. FAILED$",
+          "message": 1
+        }
+      ]
+    }
+  },
+  {
+    "problemMatcher": {
+      "owner": "rust-test-panicked",
+      "severity": "error",
+      "patterns": [
+        {
+          "regexp": "^thread '[^']+' \\(\\d+\\) panicked at ([^:]+):(\\d+):(\\d+):$",
+          "file": 1,
+          "line": 2,
+          "column": 3
+        }
+      ]
+    }
+  }
+]
