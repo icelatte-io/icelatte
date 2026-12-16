@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-16 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-16 (afternoon) · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -127,12 +127,14 @@
 
 ## Immediate Next Actions
 
-1. **Wait for the Public Site developers' letters** (the owner's direction,
-   2026-12-15). The next work is the documentation requirements they send;
-   when that documentation is finished, prepare the auditor kit folder for
-   the third pre-release session. Nothing of `M4.3` (`T-431`, the
-   Java/Kotlin SDK in its own `sdk-kotlin` repository) starts before the
-   owner says so.
+1. **The public-site documentation session.** The brief is read and
+   analyzed (`~/dev/icelatte.io/governance/07-UPSTREAM-DOCS-RECOMMENDATIONS.md`,
+   ten recommendations, every claim verified against this repository on
+   2026-12-16); the report is with the owner. Next: the session with the
+   site's architect to settle the decisions and schedule the work — proposed
+   as `T-430.1…T-430.3` before `M4.3` (`T-431`), with `REC-03` (release
+   binaries, the image) being `T-504.3` unless the owner pulls it forward.
+   Nothing is implemented before the task rows exist.
 2. **IANA User Port application — remind the owner in every report** (the
    owner's direction: track it; it is submitted once the public sites are
    ready). `icelatte` / `24042/tcp` per `DEC-59`; the filled copy is
@@ -140,8 +142,11 @@
    identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
    `iana@icelatte.io`); the form has no phone field; 1–2 month Expert
    Review. Until the port is assigned, no port is defaulted.
-3. **CI is green again (run #203, 2026-12-16) after four defects found with
-   the owner's pasted logs.** (a) `ED-119`: a unit test asserted silence on a released
+3. **CI is green and warning-free (run #205, 2026-12-16).** Runs #203–#205
+   pass; #205 is the first read from here: `gh` is authenticated now
+   (`gh run view <databaseId> --json jobs`, then `--job <id> --log` — the
+   run's id, not its number) and its log holds no cargo warning. Four
+   defects were found with the owner's pasted logs before that. (a) `ED-119`: a unit test asserted silence on a released
    port (runs #196–#198). (b) `ED-120`: `sibling_binary` guessed the
    binaries' directory from the test executable's path. (c) `ED-121`: the
    real test's socket path sat on the Unix-socket limit. (d) `ED-122`, a
@@ -236,7 +241,11 @@
   sites are ready; the sequence pauses before `M4.3` for the Public Site
   developers' documentation requirements, then the auditor kit of the third
   pre-release session; failed GitHub Actions are looked at first.
-- **CI without `gh` (2026-12-15):** the public API answers what failed and
+- **CI with `gh` (since 2026-12-16):** `gh run list --json databaseId,…`
+  gives the run's id; `gh run view <id> --json jobs` its jobs;
+  `gh run view --job <job id> --log` the log (ANSI-coloured; strip
+  `\x1b[…m` before matching `warning:`). Before that, the public API
+  answered what failed and
   where — `/repos/<owner>/<repo>/actions/runs` (conclusions per run),
   `<run>.jobs_url` (the failed step), `/check-runs/<job id>/annotations`
   (the exit code) — never the log, which needs an authenticated client. What
