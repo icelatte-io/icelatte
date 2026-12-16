@@ -449,12 +449,19 @@ pub fn unit_text(mode: Mode, exec: &Path, standing: &Standing) -> String {
         "LockPersonality=yes",
         "MemoryDenyWriteExecute=yes",
         "SystemCallArchitectures=native",
-        "CapabilityBoundingSet=",
-        "AmbientCapabilities=",
         "UMask=0077",
     ] {
         text.push_str(hardening);
         text.push('\n');
+    }
+    if mode == Mode::System {
+        // The system's service starts with the manager's bounding set and is
+        // bounded to nothing. A user's unit names no capability set: a user
+        // manager holds no CAP_SETPCAP and cannot drop the bounding set —
+        // systemd 255 refuses such a start with 218/CAPABILITIES — and a
+        // user's service has no capability to bound in the first place.
+        text.push_str("CapabilityBoundingSet=\n");
+        text.push_str("AmbientCapabilities=\n");
     }
     text.push_str("StandardOutput=journal\n");
     text.push_str("StandardError=journal\n");
@@ -1424,8 +1431,6 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-CapabilityBoundingSet=
-AmbientCapabilities=
 UMask=0077
 StandardOutput=journal
 StandardError=journal
@@ -1457,6 +1462,14 @@ Restart=on-failure
             "{system}"
         );
         assert!(system.contains("\nProtectHome=yes\n"), "{system}");
+        // The system's service is bounded to no capability; a user's unit
+        // names no capability set — a user manager cannot drop one.
+        assert!(
+            system.contains("\nCapabilityBoundingSet=\n")
+                && system.contains("\nAmbientCapabilities=\n"),
+            "{system}"
+        );
+        assert!(!user.contains("Capabilit"), "{user}");
         // The configuration is read to the service, never written by it
         // (DEC-63).
         assert!(!system.contains("ConfigurationDirectory="), "{system}");

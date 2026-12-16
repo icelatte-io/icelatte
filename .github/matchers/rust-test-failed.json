@@ -1,0 +1,12 @@
+{
+  "problemMatcher": {
+    "owner": "rust-test-failed",
+    "severity": "error",
+    "pattern": [
+      {
+        "regexp": "^test (\\S+) \\.\\.\\. FAILED$",
+        "message": 1
+      }
+    ]
+  }
+}

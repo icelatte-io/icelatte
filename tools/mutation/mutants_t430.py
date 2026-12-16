@@ -66,7 +66,7 @@ MUTANTS = [
     ('S15', SE, '        "NoNewPrivileges=true",\n        "ProtectSystem=strict",', '        "NoNewPrivileges=true",\n        "ProtectSystem=yes",', LU),
     ('S16', SE, '        Mode::System => text.push_str("ProtectHome=yes\\n"),', '        Mode::System => text.push_str("ProtectHome=read-only\\n"),', LU),
     ('S17', SE, '        Mode::User => text.push_str("ProtectHome=read-only\\n"),', '        Mode::User => text.push_str("ProtectHome=yes\\n"),', LU),
-    ('S18', SE, '        "AmbientCapabilities=",\n        "UMask=0077",', '        "AmbientCapabilities=",\n        "UMask=0022",', LU),
+    ('S18', SE, '        "SystemCallArchitectures=native",\n        "UMask=0077",', '        "SystemCallArchitectures=native",\n        "UMask=0022",', LU),
     ('S19', SE, '        Mode::User => "WantedBy=default.target\\n",', '        Mode::User => "WantedBy=multi-user.target\\n",', LU),
     ('S20', SE, '        text.push_str(&format!("User={SERVICE_USER}\\n"));\n        text.push_str(&format!("Group={SERVICE_USER}\\n"));', '        text.push_str(&format!("Group={SERVICE_USER}\\n"));', LU),
     # --- what the layout holds.

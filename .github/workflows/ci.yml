@@ -32,7 +32,8 @@ jobs:
       # place into annotations, readable without opening the log.
       - name: cargo test
         run: |
-          echo "::add-matcher::${{ github.workspace }}/.github/matchers/rust-test.json"
+          echo "::add-matcher::${{ github.workspace }}/.github/matchers/rust-test-failed.json"
+          echo "::add-matcher::${{ github.workspace }}/.github/matchers/rust-test-panicked.json"
           cargo test --workspace --no-fail-fast
 
   # What a customer reads is gated: README.md and docs/ carry no internal
