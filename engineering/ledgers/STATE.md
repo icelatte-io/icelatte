@@ -127,14 +127,26 @@
 
 ## Immediate Next Actions
 
-1. **The public-site documentation session.** The brief is read and
-   analyzed (`~/dev/icelatte.io/governance/07-UPSTREAM-DOCS-RECOMMENDATIONS.md`,
-   ten recommendations, every claim verified against this repository on
-   2026-12-16); the report is with the owner. Next: the session with the
-   site's architect to settle the decisions and schedule the work — proposed
-   as `T-430.1…T-430.3` before `M4.3` (`T-431`), with `REC-03` (release
-   binaries, the image) being `T-504.3` unless the owner pulls it forward.
-   Nothing is implemented before the task rows exist.
+1. **The public-site documentation session — waiting for the site's
+   architect to finish their current step (Step 4), then a relay through the
+   owner.** Done 2026-12-16: the brief read, every claim verified, reported;
+   the release pages of twenty projects read for the archive's name; the
+   first letter written (`.local-research/site-architect/01-first-letter.md`,
+   ignored by git: the ten points answered, seven questions). **The owner's
+   decisions:** `v0.1.0-alpha.2` is cut after the third audit approves and
+   before the first SDK, with release binaries ready for it; change notices
+   (`DEC-22` of the site) are specified now; `IANA` stays deferred. **The
+   proposals of the letter, not yet agreed:** the archive
+   `icelatte-<tag>-<target triple>.tar.gz` + `.sha256`; six fence tags
+   (`sh`, `text`, `toml`, `json`, `icelatte-schema`, `icelatte-script`) and
+   five gate rules; `since: next` resolved by the builder, `features`
+   derived into the packed manifest; the site researches the comparison
+   page's ground and this side verifies and writes it; the content of a
+   diagram is specified here, its visual form and production are the site's.
+   **Proposed schedule (no row exists yet; nothing is implemented before the
+   rows do):** `T-430.1` sync and gate fixes, `T-430.2` the bundle's
+   contract incl. change notices, `T-430.3` the pages, `T-430.4` the release
+   binaries — all before the audit; then the tag, then `M4.3`.
 2. **IANA User Port application — remind the owner in every report** (the
    owner's direction: track it; it is submitted once the public sites are
    ready). `icelatte` / `24042/tcp` per `DEC-59`; the filled copy is
