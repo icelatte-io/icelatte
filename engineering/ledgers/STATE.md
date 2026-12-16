@@ -140,12 +140,19 @@
    identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
    `iana@icelatte.io`); the form has no phone field; 1–2 month Expert
    Review. Until the port is assigned, no port is defaulted.
-3. **CI:** runs #193 (`T-427`) and #196 (`T-430`) failed in the `cargo test`
-   step (exit 101); every run between and before passed. The logs need an
-   authenticated `gh`, which this environment does not have (`gh auth
-   login`, or a token that reads the repository). Reproduced in Ubuntu 24.04:
-   `ED-116` and `ED-117` are fixed; the next push's run says whether CI is
-   green. If it fails again, read the log first — change nothing on a guess.
+3. **CI is red and its cause is not yet known — the log is needed.** Runs
+   #193 (`T-427`), #196 and #197 (`T-430`) fail in the `cargo test` step
+   (exit 101); #194, #195 and every run before passed; `fmt`, `clippy` and
+   the `docs` job pass every time. The log needs an authenticated client,
+   which this environment does not have: `gh auth login`, or a token of any
+   user that reads the repository. What is established: the failing runs stop
+   after 246–283 s where a complete passing run takes 207–260 s, so the
+   failing binary is late in the suite (the `icelatte-cli` tests and the
+   shared test crate's are the last) and waits tens of seconds first.
+   Reproduced and fixed on the way (`ED-116`, `ED-117`); seen once locally
+   and open (`ED-118`, the pooler). The whole suite is green on four cores
+   (twice), on two cores (three times) and in Ubuntu 24.04 as an
+   unprivileged user. Change nothing more on a guess: read the log first.
 4. **This machine hosts no production instance** (the owner, 2026-12-15):
    every IcelatteDB layout on it is a test's and may be cleaned freely; the
    owner asks explicitly when a layout is wanted.
