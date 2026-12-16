@@ -435,12 +435,8 @@ pub fn unit_text(mode: Mode, exec: &Path, standing: &Standing) -> String {
     }
     for hardening in [
         "PrivateTmp=yes",
-        "PrivateDevices=yes",
         "ProtectKernelTunables=yes",
-        "ProtectKernelModules=yes",
-        "ProtectKernelLogs=yes",
         "ProtectControlGroups=yes",
-        "ProtectClock=yes",
         "ProtectProc=invisible",
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
         "RestrictNamespaces=yes",
@@ -455,11 +451,20 @@ pub fn unit_text(mode: Mode, exec: &Path, standing: &Standing) -> String {
         text.push('\n');
     }
     if mode == Mode::System {
-        // The system's service starts with the manager's bounding set and is
-        // bounded to nothing. A user's unit names no capability set: a user
-        // manager holds no CAP_SETPCAP and cannot drop the bounding set —
-        // systemd 255 refuses such a start with 218/CAPABILITIES — and a
-        // user's service has no capability to bound in the first place.
+        // The options that remove a capability from the bounding set — the
+        // capability sets themselves, and what four others imply
+        // (`PrivateDevices=`: CAP_MKNOD and CAP_SYS_RAWIO; `ProtectKernelModules=`:
+        // CAP_SYS_MODULE; `ProtectKernelLogs=`: CAP_SYSLOG; `ProtectClock=`:
+        // CAP_SYS_TIME and CAP_WAKE_ALARM) — are the system's unit's alone.
+        // The system's manager is root, and bounds its service to nothing. A
+        // user manager is unprivileged: where it cannot set up the user
+        // namespace these options rely on, it cannot drop from the set, and
+        // systemd refuses the whole start (218/CAPABILITIES on 255). A user's
+        // service holds no capability to protect against in the first place.
+        text.push_str("PrivateDevices=yes\n");
+        text.push_str("ProtectKernelModules=yes\n");
+        text.push_str("ProtectKernelLogs=yes\n");
+        text.push_str("ProtectClock=yes\n");
         text.push_str("CapabilityBoundingSet=\n");
         text.push_str("AmbientCapabilities=\n");
     }
@@ -1417,12 +1422,8 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=yes
-PrivateDevices=yes
 ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
 ProtectControlGroups=yes
-ProtectClock=yes
 ProtectProc=invisible
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictNamespaces=yes
@@ -1469,7 +1470,22 @@ Restart=on-failure
                 && system.contains("\nAmbientCapabilities=\n"),
             "{system}"
         );
-        assert!(!user.contains("Capabilit"), "{user}");
+        // … and no option that removes one from the bounding set — by
+        // itself (`CapabilityBoundingSet=`) or by what it implies.
+        for implied in [
+            "PrivateDevices=yes",
+            "ProtectKernelModules=yes",
+            "ProtectKernelLogs=yes",
+            "ProtectClock=yes",
+            "CapabilityBoundingSet=",
+            "AmbientCapabilities=",
+        ] {
+            assert!(system.lines().any(|l| l == implied), "{implied}: {system}");
+            assert!(
+                !user.contains(implied),
+                "{implied} in a user's unit: {user}"
+            );
+        }
         // The configuration is read to the service, never written by it
         // (DEC-63).
         assert!(!system.contains("ConfigurationDirectory="), "{system}");
@@ -1489,7 +1505,6 @@ Restart=on-failure
                 "NoNewPrivileges=true",
                 "ProtectSystem=strict",
                 "PrivateTmp=yes",
-                "PrivateDevices=yes",
                 "RestrictNamespaces=yes",
                 "MemoryDenyWriteExecute=yes",
                 "SystemCallArchitectures=native",

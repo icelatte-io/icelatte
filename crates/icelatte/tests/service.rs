@@ -500,12 +500,8 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=yes
-PrivateDevices=yes
 ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
 ProtectControlGroups=yes
-ProtectClock=yes
 ProtectProc=invisible
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictNamespaces=yes
@@ -586,6 +582,12 @@ Restart=on-failure
     );
     for line in [
         "ProtectHome=yes",
+        "PrivateDevices=yes",
+        "ProtectKernelModules=yes",
+        "ProtectKernelLogs=yes",
+        "ProtectClock=yes",
+        "CapabilityBoundingSet=",
+        "AmbientCapabilities=",
         "NoNewPrivileges=true",
         "ProtectSystem=strict",
         "StandardOutput=journal",
