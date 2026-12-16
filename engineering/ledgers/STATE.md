@@ -148,7 +148,11 @@
    defect of the product: the user unit carried `CapabilityBoundingSet=`,
    which a user manager cannot apply — systemd 255 refuses the start with
    `218/CAPABILITIES` (a hosted runner; systemd 259 here tolerates it); the
-   two lines are the system's unit's alone now. (b)–(d) are in
+   six lines are the system's unit's alone now — the two capability sets
+   and the four options that imply the same drop (`PrivateDevices=`,
+   `ProtectKernelModules=`, `ProtectKernelLogs=`, `ProtectClock=`; the
+   manual, `systemd.exec(5)`, names them). The matcher experiment is
+   withdrawn (two runs lost to its file format); `--no-fail-fast` stays. (b)–(d) are in
    `crates/icelatte/tests/service.rs` and `crates/icelatte/src/service.rs`;
    (b)–(d) were hidden behind (a) until CI ran every binary
    (`--no-fail-fast`). The logs need an authenticated client, which this
