@@ -4,14 +4,15 @@
 #
 #   sh install.sh                                        # a checkout, into ~/.local (root: /usr/local)
 #   sh install.sh --prefix /opt/icelatte                # somewhere else (or PREFIX=<dir>)
-#   sh install.sh --archive icelatte-<version>-<platform>.tar.gz
-#   sh install.sh --archive https://…/icelatte-<version>-<platform>.tar.gz
+#   sh install.sh --archive icelatte-<tag>-<target triple>.tar.gz
+#   sh install.sh --archive https://…/icelatte-<tag>-<target triple>.tar.gz
 #   sh install.sh --version <version>                    # that release's archive, by its name
 #   sh install.sh --service --user [--tcp <addr>]        # then the Host as a service of this user
 #   sudo sh install.sh --service --system [--tcp <addr>] # … or as the system's
 #   sh install.sh --dry-run                               # what would be done, nothing done
 #
-# A release archive holds the two binaries, `icelatte` and `icelatte-cli`. Its
+# A release archive holds `icelatte`, `icelatte-cli` and, when the release has
+# it, `icelatte-pooler`. Its
 # checksum sits beside it — `<archive>.sha256`, the line `sha256sum` writes —
 # and an archive without one is refused. The service's password is the
 # product's to ask for, on the terminal; it is never an argument here.
@@ -74,8 +75,10 @@ fetch() {
     fi
 }
 
-# `x86_64-linux`: the platform of a release archive's name.
-platform() {
+# The target triple of a release archive's name: the libc and the ABI in it.
+# Linux is built static, on musl — one archive runs on every distribution;
+# macOS is Apple's.
+target() {
     local machine system
     machine="$(uname -m)"
     system="$(uname -s)"
@@ -85,11 +88,10 @@ platform() {
         *) refuse "no release archive is named for $machine" ;;
     esac
     case "$system" in
-        Linux) system=linux ;;
-        Darwin) system=macos ;;
+        Linux) echo "$machine-unknown-linux-musl" ;;
+        Darwin) echo "$machine-apple-darwin" ;;
         *) refuse "no release archive is named for $system" ;;
     esac
-    echo "$machine-$system"
 }
 
 while [ $# -gt 0 ]; do
@@ -141,7 +143,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$ARCHIVE" ] && [ -n "$VERSION" ] && refuse "--archive and --version name one source: one of them"
-[ -n "$VERSION" ] && ARCHIVE="$RELEASES/v$VERSION/icelatte-$VERSION-$(platform).tar.gz"
+[ -n "$VERSION" ] && ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"
 [ "$SERVICE" -eq 1 ] || [ -z "$MODE" ] || refuse "--$MODE says which service: it needs --service"
 [ "$SERVICE" -eq 0 ] || [ -n "$MODE" ] || refuse "--service needs --user or --system"
 [ "$SERVICE" -eq 1 ] || [ -z "$TCP" ] || refuse "--tcp is the service's: it needs --service"
@@ -195,7 +197,7 @@ if [ "$DRY" -eq 1 ]; then
     fi
     echo "dry run — nothing is done:"
     echo "  source      $SOURCE"
-    echo "  install     $PREFIX/bin/icelatte, $PREFIX/bin/icelatte-cli"
+    echo "  install     $PREFIX/bin/icelatte, $PREFIX/bin/icelatte-cli, $PREFIX/bin/icelatte-pooler"
     echo "  PATH        $PREFIX/bin $ON_PATH"
     echo "  service     $ASKED"
     exit 0
@@ -203,18 +205,22 @@ fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-SERVER=""
-CLI=""
 
-# The two binaries of a directory tree: exactly one of each, wherever the
-# archive keeps them.
+# The binaries of a directory tree: exactly one of each by its name, wherever
+# the archive keeps them. `icelatte` and `icelatte-cli` are the release's;
+# `icelatte-pooler` is taken when the archive has it.
+FOUND=""
 from_tree() {
     local name found
-    for name in icelatte icelatte-cli; do
-        found="$(find "$1" -mindepth 1 -maxdepth 4 -type f -name "$name" ! -name '*.sha256')"
-        [ -n "$found" ] || refuse "no $name in the archive"
+    for name in icelatte icelatte-cli icelatte-pooler; do
+        found="$(find "$1" -mindepth 1 -maxdepth 4 -type f -name "$name")"
+        if [ -z "$found" ]; then
+            [ "$name" = icelatte-pooler ] || refuse "no $name in the archive"
+            continue
+        fi
         [ "$(printf '%s\n' "$found" | wc -l)" -eq 1 ] || refuse "more than one $name in the archive"
-        if [ "$name" = icelatte ]; then SERVER="$found"; else CLI="$found"; fi
+        FOUND="$FOUND$found
+"
     done
 }
 
@@ -247,23 +253,29 @@ if [ -n "$ARCHIVE" ]; then
 elif [ -n "$CHECKOUT" ]; then
     say "building the release binaries of $CHECKOUT"
     (cd "$CHECKOUT" && cargo build --release -p icelatte -p icelatte-cli)
-    SERVER="$CHECKOUT/target/release/icelatte"
-    CLI="$CHECKOUT/target/release/icelatte-cli"
-    [ -x "$SERVER" ] && [ -x "$CLI" ] || refuse "the build left no binaries at $SERVER and $CLI"
+    FOUND="$CHECKOUT/target/release/icelatte
+$CHECKOUT/target/release/icelatte-cli
+"
+    [ -x "$CHECKOUT/target/release/icelatte" ] && [ -x "$CHECKOUT/target/release/icelatte-cli" ] || refuse "the build left no binaries under $CHECKOUT/target/release"
 else
     refuse "no archive and no checkout here: name one with --archive <file | URL>, or run this script from a checkout"
 fi
 
 mkdir -p "$PREFIX/bin"
-for binary in "$SERVER" "$CLI"; do
+printf '%s' "$FOUND" | while IFS= read -r binary; do
     [ -x "$binary" ] || refuse "$binary is not executable"
     install -m 0755 -- "$binary" "$PREFIX/bin/$(basename "$binary")"
 done
-# Installed is what runs: each binary is asked its version.
-for binary in "$PREFIX/bin/icelatte" "$PREFIX/bin/icelatte-cli"; do
-    version="$("$binary" --version)" || refuse "$binary does not run here"
+# Installed is what runs: the server and the tool are asked their version (the
+# pooler answers none).
+INSTALLED=""
+for binary in icelatte icelatte-cli icelatte-pooler; do
+    [ -x "$PREFIX/bin/$binary" ] && INSTALLED="$INSTALLED $PREFIX/bin/$binary,"
 done
-say "installed: $PREFIX/bin/icelatte, $PREFIX/bin/icelatte-cli ($version)"
+for binary in icelatte icelatte-cli; do
+    version="$("$PREFIX/bin/$binary" --version)" || refuse "$PREFIX/bin/$binary does not run here"
+done
+say "installed:${INSTALLED%,} ($version)"
 case ":$PATH:" in
     *":$PREFIX/bin:"*) ;;
     *) say "$PREFIX/bin is not on the PATH — add it: export PATH=\"$PREFIX/bin:\$PATH\"" ;;

@@ -135,9 +135,12 @@ fn the_docs_job_gates_the_documentation_and_runs_the_examples() {
 
 /// A `v…` tag carries its documentation to the documentation site: the tag's
 /// gate passes, the bundle is built from exactly this commit and attached to
-/// the tag's release, beside its digest (T-420; `engineering/docs-delivery.md`).
+/// the tag's release (T-420; DEC-64; `engineering/docs-delivery.md`): the
+/// documentation bundle with its digest, the static binaries for Linux x86-64
+/// with theirs, and the bootstrap — built by one script, which a rehearsal
+/// runs too without touching a release.
 #[test]
-fn the_tag_job_bundles_the_documentation_and_attaches_it_to_the_release() {
+fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
     let workflow = workflow();
     let job = &workflow["jobs"]["release-tag"];
     assert_eq!(
@@ -151,17 +154,69 @@ fn the_tag_job_bundles_the_documentation_and_attaches_it_to_the_release() {
         .collect::<Vec<_>>()
         .join("\n");
     for wanted in [
-        "python3 tools/docs/docs.py check",
-        "python3 tools/docs/docs.py bundle --out \"icelatte-docs-${GITHUB_REF_NAME}.tar.gz\"",
-        "--tag \"${GITHUB_REF_NAME}\" --commit \"${GITHUB_SHA}\"",
-        "sha256sum \"icelatte-docs-${GITHUB_REF_NAME}.tar.gz\"",
-        "gh release upload",
-        "gh release create",
+        "tools/release/assets.sh dist \"${GITHUB_REF_NAME}\" \"${GITHUB_SHA}\"",
+        "gh release upload \"${GITHUB_REF_NAME}\" dist/* --clobber",
+        "gh release create \"${GITHUB_REF_NAME}\" dist/* --draft --verify-tag",
     ] {
         assert!(
             script.contains(wanted),
             "the tag job runs `{wanted}`: {script}"
         );
+    }
+
+    // The rehearsal: the same script, on the tag that is named; the assets
+    // are kept as artifacts of the run, and no release is touched.
+    let rehearsal = &workflow["jobs"]["release-rehearsal"];
+    assert_eq!(
+        rehearsal["if"].as_str(),
+        Some("github.event_name == 'workflow_dispatch'")
+    );
+    let script = steps(rehearsal)
+        .iter()
+        .filter_map(|s| s["run"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        script.contains("tools/release/assets.sh dist \"${{ inputs.tag }}\""),
+        "{script}"
+    );
+    assert!(
+        !script.contains("gh release"),
+        "a rehearsal touches no release: {script}"
+    );
+    assert_eq!(
+        workflow["on"]["workflow_dispatch"]["inputs"]["tag"]["required"].as_bool(),
+        Some(true),
+        "a workflow dispatch takes the tag to rehearse"
+    );
+    // The script itself: shell the shell accepts, and what it builds.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path = root.join("tools/release/assets.sh");
+    let text = std::fs::read_to_string(&path).expect("tools/release/assets.sh");
+    let out = Command::new("sh")
+        .arg("-n")
+        .arg(&path)
+        .output()
+        .expect("sh -n");
+    assert!(
+        out.status.success(),
+        "sh -n {}: {}",
+        path.display(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for wanted in [
+        "python3 tools/docs/docs.py check",
+        "--tag \"$TAG\" --commit \"$COMMIT\" --date \"$DATE\"",
+        "sha256sum \"$DIST/icelatte-docs-$TAG.tar.gz\"",
+        "TARGET=x86_64-unknown-linux-musl",
+        "cargo build --release --target \"$TARGET\" -p icelatte -p icelatte-cli -p icelatte-pooler",
+        "for binary in icelatte icelatte-cli icelatte-pooler",
+        "NAME=\"icelatte-$TAG-$TARGET\"",
+        "sha256sum \"$DIST/$NAME.tar.gz\"",
+        "install.sh",
+        "--sort=name --owner=0 --group=0 --numeric-owner",
+    ] {
+        assert!(text.contains(wanted), "the script holds `{wanted}`");
     }
 }
 

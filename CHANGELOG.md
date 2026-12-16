@@ -10,6 +10,17 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
+- **The documentation the site needs (T-430.1–T-430.4, DEC-64).** A
+  documentation bundle now declares every file it holds, carries `llms.txt`
+  and `llms-full.txt`, the example files its pages embed, the tool's own
+  keyword lists, and — for change notices — where each tracked feature is
+  documented. Pages use six fence tags; commands and their output are separate
+  blocks; anchors and links to the bundle's root are verified. A new page,
+  *Architecture*, maps the parts of the product. Release binaries for Linux
+  on x86-64, built static, are attached to a release with their checksum and
+  `install.sh`, which now takes a version or an archive and installs the
+  pooler beside the server and the tool. CI can rehearse a release's assets
+  before a tag is cut.
 - **The Host as a systemd service, and a bootstrap (T-430, DEC-49, DEC-59, DEC-63).**
   `icelatte service install | status | print-connection | uninstall` with
   `--user` (a service of the current user, under `systemctl --user`) or
@@ -776,6 +787,11 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **The documentation's tooling (T-430.1).** The reference sync no longer
+  takes a draft release for `latest`, downloads an asset by its address when
+  a token is set, follows every page of tags and releases, and refuses an
+  archive with a file outside its directory by that file's name. The
+  documentation gate accepts a link to the bundle's root from any page.
 - **No unused dependencies (T-430).** `icelatte-storage` no longer names `tracing`,
   which it never used; the tests crate reads manifests with `toml` in its tests
   only, so the dependency is a development one. Both were warnings on the

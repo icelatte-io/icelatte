@@ -66,15 +66,15 @@ fn with_path(path: &str) -> Vec<(String, String)> {
 
 const USR_BIN: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
-/// A release archive in `dir`: `icelatte-<version>-<platform>.tar.gz`,
-/// holding one directory with the two binaries beside `docker/` and
+/// A release archive in `dir`: `icelatte-<tag>-<target triple>.tar.gz`,
+/// holding one directory with the three binaries beside `docker/` and
 /// `examples/`; `checksum` says whether its `.sha256` is written beside it.
 /// The binaries are stand-ins — scripts that name the build's version to
 /// `--version`, as the real ones do — unless `real` asks for the server
 /// under test (hundreds of MB as built here: compressed at the fast level,
 /// for the one test that runs it).
 fn release(dir: &Path, platform: &str, checksum: bool, real: bool) -> PathBuf {
-    let name = format!("{NAME}-{VERSION}-{platform}");
+    let name = format!("{NAME}-v{VERSION}-{platform}");
     let top = dir.join(&name);
     for sub in ["bin", "docker", "examples"] {
         fs::create_dir_all(top.join(sub)).unwrap_or_else(|e| panic!("{}: {e}", top.display()));
@@ -85,6 +85,7 @@ fn release(dir: &Path, platform: &str, checksum: bool, real: bool) -> PathBuf {
         stand_in(&top.join("bin/icelatte"), "icelatte");
     }
     stand_in(&top.join("bin/icelatte-cli"), "icelatte-cli");
+    stand_in(&top.join("bin/icelatte-pooler"), "icelatte-pooler");
     let archive = dir.join(format!("{name}.tar.gz"));
     // Not `tar -czf`: its compression of a debug binary is the slowest, and
     // the script reads any gzip.
@@ -172,7 +173,7 @@ fn the_dry_run_says_what_would_be_done_and_refuses_what_it_cannot_do() {
     assert_eq!(
         out,
         format!(
-            "dry run — nothing is done:\n  source      the checkout {}: cargo build --release -p icelatte -p icelatte-cli\n  install     {shown}/bin/icelatte, {shown}/bin/icelatte-cli\n  PATH        {shown}/bin is not on the PATH — add it: export PATH=\"{shown}/bin:$PATH\"\n  service     none asked for (--service --user | --system)\n",
+            "dry run — nothing is done:\n  source      the checkout {}: cargo build --release -p icelatte -p icelatte-cli\n  install     {shown}/bin/icelatte, {shown}/bin/icelatte-cli, {shown}/bin/icelatte-pooler\n  PATH        {shown}/bin is not on the PATH — add it: export PATH=\"{shown}/bin:$PATH\"\n  service     none asked for (--service --user | --system)\n",
             root.canonicalize().expect("the checkout").display(),
         )
     );
@@ -239,14 +240,14 @@ fn the_dry_run_says_what_would_be_done_and_refuses_what_it_cannot_do() {
     );
     assert_eq!(code, 0, "{err}");
     let url = format!(
-        "https://github.com/icelatte-io/icelatte/releases/download/v{VERSION}/{NAME}-{VERSION}-"
+        "https://github.com/icelatte-io/icelatte/releases/download/v{VERSION}/{NAME}-v{VERSION}-"
     );
     assert!(
         out.contains(&format!("  source      the archive {url}")),
         "{out}"
     );
     assert!(
-        out.contains(&format!("/{NAME}-{VERSION}-{}.tar.gz", platform())),
+        out.contains(&format!("/{NAME}-v{VERSION}-{}.tar.gz", platform())),
         "{out}"
     );
     // Nothing was done: no prefix, no build.
@@ -307,7 +308,7 @@ fn the_dry_run_says_what_would_be_done_and_refuses_what_it_cannot_do() {
     assert!(!prefix.exists());
 }
 
-/// `x86_64-linux` here, as `uname` says it.
+/// `x86_64-unknown-linux-musl` here, as `uname` says it: Linux is built static.
 fn platform() -> String {
     let machine = Command::new("uname").arg("-m").output().expect("uname");
     let system = Command::new("uname").arg("-s").output().expect("uname");
@@ -321,7 +322,11 @@ fn platform() -> String {
             "arm64" => "aarch64".to_string(),
             _ => machine,
         },
-        if system == "Darwin" { "macos" } else { "linux" }
+        if system == "Darwin" {
+            "apple-darwin"
+        } else {
+            "unknown-linux-musl"
+        }
     )
 }
 
@@ -348,7 +353,7 @@ fn an_archive_is_checked_then_installed_onto_the_path() {
     assert_eq!(
         out,
         format!(
-            "install.sh: the archive's checksum matches\ninstall.sh: installed: {shown}/bin/icelatte, {shown}/bin/icelatte-cli (icelatte-cli {VERSION})\ninstall.sh: {shown}/bin is not on the PATH — add it: export PATH=\"{shown}/bin:$PATH\"\n",
+            "install.sh: the archive's checksum matches\ninstall.sh: installed: {shown}/bin/icelatte, {shown}/bin/icelatte-cli, {shown}/bin/icelatte-pooler (icelatte-cli {VERSION})\ninstall.sh: {shown}/bin is not on the PATH — add it: export PATH=\"{shown}/bin:$PATH\"\n",
         )
     );
     // Installed as they are: executable, and what they were in the archive.
@@ -381,7 +386,11 @@ fn an_archive_is_checked_then_installed_onto_the_path() {
         })
         .collect();
     installed.sort();
-    assert_eq!(installed, ["icelatte", "icelatte-cli"]);
+    assert_eq!(
+        installed,
+        ["icelatte-pooler", "icelatte", "icelatte-cli"],
+        "the pooler travels when the release has it"
+    );
 
     // With the prefix on the `PATH`, the two are what the shell finds.
     let on = with_path(&format!("{shown}/bin:{USR_BIN}"));
@@ -575,7 +584,7 @@ fn an_archive_is_refused_that_is_not_what_its_checksum_names() {
     fs::write(evil.join("outside/evil.txt"), "outside").expect("a file");
     release(&evil, "p", false, false);
     fs::rename(
-        evil.join(format!("{NAME}-{VERSION}-p.tar.gz")),
+        evil.join(format!("{NAME}-v{VERSION}-p.tar.gz")),
         evil.join("inside.tar.gz"),
     )
     .expect("moved");

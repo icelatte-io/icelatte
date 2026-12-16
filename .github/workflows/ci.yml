@@ -5,6 +5,14 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  # A rehearsal of the release's job on a tag that is named: the assets are
+  # built and kept as artifacts of the run, and no release is touched.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The v… tag to rehearse (its assets are built, kept, and attached to nothing)
+        required: true
+        type: string
 
 jobs:
   fmt:
@@ -84,14 +92,11 @@ jobs:
       # checks every `run` with `sh -n`.)
       - name: icelatte release --verify-tag
         run: cargo run --release -p icelatte -- release --verify-tag "${GITHUB_REF_NAME}"
-      # The documentation of exactly this tag: `docs/` and the files its
-      # manifest includes, reproducibly, with a checksum list
-      # (`engineering/docs-delivery.md`); the digest beside it.
-      - name: the documentation bundle
-        run: |
-          python3 tools/docs/docs.py check
-          python3 tools/docs/docs.py bundle --out "icelatte-docs-${GITHUB_REF_NAME}.tar.gz" --tag "${GITHUB_REF_NAME}" --commit "${GITHUB_SHA}"
-          sha256sum "icelatte-docs-${GITHUB_REF_NAME}.tar.gz" > "icelatte-docs-${GITHUB_REF_NAME}.tar.gz.sha256"
+      # What the release carries, from exactly this tree: the documentation
+      # bundle (reproducible, with its digest), the binaries for Linux x86-64
+      # (static, with their digest) and the bootstrap (`tools/release/assets.sh`).
+      - name: the release's assets
+        run: tools/release/assets.sh dist "${GITHUB_REF_NAME}" "${GITHUB_SHA}" "$(git log -1 --format=%cs "${GITHUB_SHA}")"
       # A draft release carries the assets until the release notes are added
       # and it is published (engineering/VERSIONING.md §6); an existing
       # release receives them.
@@ -99,9 +104,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          asset="icelatte-docs-${GITHUB_REF_NAME}.tar.gz"
           if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "${asset}" "${asset}.sha256" --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release upload "${GITHUB_REF_NAME}" dist/* --clobber --repo "${GITHUB_REPOSITORY}"
           else
-            gh release create "${GITHUB_REF_NAME}" "${asset}" "${asset}.sha256" --draft --verify-tag --title "IcelatteDB ${GITHUB_REF_NAME#v}" --repo "${GITHUB_REPOSITORY}"
+            gh release create "${GITHUB_REF_NAME}" dist/* --draft --verify-tag --title "IcelatteDB ${GITHUB_REF_NAME#v}" --repo "${GITHUB_REPOSITORY}"
           fi
+  # The job of the tag, rehearsed (`DEC-64`): the same script builds the assets
+  # of the tag that is named, and the run keeps them as artifacts. The first
+  # `v…` tag is the first run of the real job — this moves its risk off that day.
+  release-rehearsal:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: the release's assets
+        run: tools/release/assets.sh dist "${{ inputs.tag }}" "${GITHUB_SHA}" "$(git log -1 --format=%cs "${GITHUB_SHA}")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ inputs.tag }}
+          path: dist
+          retention-days: 14

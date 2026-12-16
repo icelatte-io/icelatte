@@ -52,23 +52,29 @@
   query surface. A declarative query surface over graphs, nodes, and cells requires a
   dedicated architecture research phase after V1.
 
-### BL-07 — A published container image (scheduled in M5 `T-504.3`)
+### BL-07 — A published container image and native packages (scheduled in M5 `T-504.3`; the Linux archive moved to `T-430.4`)
 - **Date:** 2026-12-13 | **Origin:** `T-420`, Proposal A (Part 8B) | **Target:** M5 (`T-504.3`)
 - **Summary:** `docker/up.sh` builds the server image from local release binaries and
   runs the Compose stack. Publishing the versioned container image
   (`ghcr.io/icelatte-io/icelatte`), release binary tarballs, and standalone
   `docker-compose.yml` per `v…` tag is scheduled in `M5` (`T-504.3`) prior to V1.0.0.
-- **The archive the bootstrap reads (2026-12-15, `T-430`):** `install.sh` installs from
-  `icelatte-<version>-<platform>.tar.gz` holding the two binaries (`icelatte`,
-  `icelatte-cli`), with `<archive>.sha256` beside it — the line `sha256sum` writes; an
-  archive without a checksum, or that is not what it names, is refused. `--version <ver>`
-  composes `<releases>/download/v<ver>/<that name>` (`ICELATTE_RELEASES` names another
-  base); `<platform>` is `x86_64-linux`, `aarch64-linux`, `x86_64-macos` or
-  `aarch64-macos`. `T-504.3` publishes that shape. Until a release carries it, the
-  bootstrap's sources are a checkout and an archive named by hand.
-- **Decided 2026-12-16 (DEC-64):** the alpha's binary archive is `T-430.4`, before the tag
-  `v0.1.0-alpha.2`: `icelatte-<tag>-<target triple>.tar.gz` and its `.sha256`, three binaries.
-  The published image and the rest of the packaging stay with `T-504.3`.
+- **The archive the bootstrap reads (2026-12-15, `T-430`; revised 2026-12-16):**
+  `install.sh` installs from `icelatte-<tag>-<target triple>.tar.gz` holding
+  `icelatte`, `icelatte-cli` and `icelatte-pooler`, with `<archive>.sha256`
+  beside it — the line `sha256sum` writes; an archive without a checksum, or
+  that is not what it names, or that holds a file outside its tree, is
+  refused. `--version <ver>` composes
+  `<releases>/download/v<ver>/<that name>` (`ICELATTE_RELEASES` names
+  another base); the triple is `x86_64-unknown-linux-musl` or
+  `aarch64-unknown-linux-musl` on Linux, Apple's on macOS.
+- **Decided 2026-12-16 (DEC-64):** the alpha's binary archive is `T-430.4`,
+  before the tag `v0.1.0-alpha.2`: `icelatte-<tag>-<target triple>.tar.gz`
+  and its `.sha256`, three binaries, built static on
+  `x86_64-unknown-linux-musl` — one archive for every distribution. (The
+  closing letter to the site named `-gnu`; musl was chosen after the glibc
+  baseline of a CI image was weighed, and the site reads the real name from
+  the page of installation.) The published image, packages for other systems
+  and macOS stay with `T-504.3`.
 
 ### BL-08 — Standalone Interactive Shell Product (`icelatte-shell` / `lq`) and Full TUI (v1.x)
 - **Date:** 2026-12-13 | **Origin:** Audit-2 `S11` P2, Proposal B
