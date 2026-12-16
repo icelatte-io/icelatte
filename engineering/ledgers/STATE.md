@@ -140,8 +140,8 @@
    identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
    `iana@icelatte.io`); the form has no phone field; 1–2 month Expert
    Review. Until the port is assigned, no port is defaulted.
-3. **CI: four defects found with the owner's pasted logs, fixed; the next
-   run confirms.** (a) `ED-119`: a unit test asserted silence on a released
+3. **CI is green again (run #203, 2026-12-16) after four defects found with
+   the owner's pasted logs.** (a) `ED-119`: a unit test asserted silence on a released
    port (runs #196–#198). (b) `ED-120`: `sibling_binary` guessed the
    binaries' directory from the test executable's path. (c) `ED-121`: the
    real test's socket path sat on the Unix-socket limit. (d) `ED-122`, a
@@ -152,7 +152,12 @@
    and the four options that imply the same drop (`PrivateDevices=`,
    `ProtectKernelModules=`, `ProtectKernelLogs=`, `ProtectClock=`; the
    manual, `systemd.exec(5)`, names them). The matcher experiment is
-   withdrawn (two runs lost to its file format); `--no-fail-fast` stays. (b)–(d) are in
+   withdrawn (two runs lost to its file format); `--no-fail-fast` stays.
+   **What the five hours cost and taught:** seven runs failed because I
+   worked without the logs — this environment has no authenticated `gh` —
+   and chose reproduction over asking; each paste from the owner settled in
+   a minute what an hour of reproduction had not. Ask for the log (or a
+   login) after the first failed reproduction, not the fifth. (b)–(d) are in
    `crates/icelatte/tests/service.rs` and `crates/icelatte/src/service.rs`;
    (b)–(d) were hidden behind (a) until CI ran every binary
    (`--no-fail-fast`). The logs need an authenticated client, which this
