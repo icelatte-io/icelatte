@@ -560,8 +560,13 @@ fn a_guard_a_mirror_and_a_deadline_say_what_moved_the_node() {
 #[test]
 fn mct_6_2_wire_a_granted_subtree_hears_nothing_from_outside_it() {
     let fx = database("mct-6-2");
+    // bob's sessions idle by design while alice works: the default
+    // keepalive (500 ms, three misses) would reclaim them on a machine
+    // slower than the five hundred round trips — the test is about the
+    // grant, not the keepalive.
     let tune = Tune {
         session_cap: 16,
+        keepalive_ms: 60_000,
         ..Tune::default()
     };
     let handle = start(

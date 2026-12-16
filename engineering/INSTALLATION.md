@@ -253,11 +253,17 @@ A system user `icelatte` owns `/var/lib/icelatte` (0700) and nothing else;
 ```
 [Service]
 User=icelatte
-ConfigurationDirectory=icelatte
 StateDirectory=icelatte
 RuntimeDirectory=icelatte
 ExecStart=/usr/bin/icelatte serve
 ```
+
+**DEC-63 (2026-12-15, SQ-90, `T-430`): no `ConfigurationDirectory=` in the unit.** The
+sketch carried it until `T-430` asked what it is for: it grants the running service write
+access to `/etc/icelatte`, and nothing the Host does at run time writes there — `init`
+writes the configuration, as the service user, before the service starts, and the service
+reads it. The owner decided to drop it: the service writes its data directory and its
+runtime directory, and nothing else.
 
 ### 5.5 Containers
 

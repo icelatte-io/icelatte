@@ -395,7 +395,11 @@ compliance time-travel (epoch reads + audit).
   `AUTH_FAILED` carries one uniform hint. `DEC-62` (`SPEC-01 §19`, SQ-88, `T-429`): a
   declarative spec is the schema file's grammar read as desired state — semantic equality on
   the declared fields, omission removes nothing, reconciling compiles the registry's own ops;
-  other spec formats and a prune are post-V1 (`BL-13`).
+  other spec formats and a prune are post-V1 (`BL-13`). `T-430` closed `M4.2` the same day:
+  the Host as a systemd service (`icelatte service`), the `install.sh` bootstrap, and no
+  port defaulted before the IANA assignment (`DEC-59`). `DEC-63` (`engineering/INSTALLATION.md`
+  §5.4, SQ-90, owner's decision): the system unit carries no `ConfigurationDirectory=` — the
+  running Host never writes `/etc/icelatte`.
 
 ## 11. Glossary
 

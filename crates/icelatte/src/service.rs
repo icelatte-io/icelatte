@@ -395,7 +395,10 @@ pub fn unit_text(mode: Mode, exec: &Path, standing: &Standing) -> String {
     ));
     match mode {
         Mode::System => {
-            text.push_str("ConfigurationDirectory=icelatte\n");
+            // No `ConfigurationDirectory=`: it would grant the running
+            // service write access to `/etc/icelatte`, which nothing the
+            // Host does at run time needs — `init` writes the configuration
+            // as the service user, before the service starts (DEC-63).
             text.push_str("StateDirectory=icelatte\n");
             text.push_str("RuntimeDirectory=icelatte\n");
         }
@@ -1447,7 +1450,6 @@ User=icelatte
 Group=icelatte
 ExecStart=/usr/bin/icelatte serve
 Environment=ICELATTE_CONFIG=/home/me/.config/icelatte/config.toml
-ConfigurationDirectory=icelatte
 StateDirectory=icelatte
 RuntimeDirectory=icelatte
 Restart=on-failure
@@ -1456,6 +1458,9 @@ Restart=on-failure
             "{system}"
         );
         assert!(system.contains("\nProtectHome=yes\n"), "{system}");
+        // The configuration is read to the service, never written by it
+        // (DEC-63).
+        assert!(!system.contains("ConfigurationDirectory="), "{system}");
         assert!(
             system.contains("\nWantedBy=multi-user.target\n"),
             "{system}"

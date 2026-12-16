@@ -579,7 +579,6 @@ User=icelatte
 Group=icelatte
 ExecStart={server} serve
 Environment=ICELATTE_CONFIG=/etc/icelatte/config.toml
-ConfigurationDirectory=icelatte
 StateDirectory=icelatte
 RuntimeDirectory=icelatte
 Restart=on-failure

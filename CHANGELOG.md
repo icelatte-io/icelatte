@@ -10,14 +10,15 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
-- **The Host as a systemd service, and a bootstrap (T-430, DEC-49, DEC-59).**
+- **The Host as a systemd service, and a bootstrap (T-430, DEC-49, DEC-59, DEC-63).**
   `icelatte service install | status | print-connection | uninstall` with
   `--user` (a service of the current user, under `systemctl --user`) or
   `--system` (the system's, installed by root and run as the service user
   `icelatte`, which is created when the system lacks it): one command makes
   what `init` makes when the layout holds no Host yet, writes a hardened unit
   — restarted when it fails, logged to the journal, no new privileges, a
-  read-only system, a private `/tmp` — enables and starts it, waits for the
+  read-only system, a private `/tmp`, and no write access to the configuration —
+  enables and starts it, waits for the
   listener and prints the connection string with the commands that keep the
   service. One service per layout: nothing is installed over an installed
   unit, over a Host answering on the layout's socket, or without a service

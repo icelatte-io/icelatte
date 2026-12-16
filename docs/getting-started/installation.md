@@ -151,7 +151,7 @@ at every boot  `loginctl enable-linger` — a user's service runs once it linger
 
 - **One service per layout.** Over an installed unit, or over a Host that answers on the layout's socket — one served by hand — nothing is installed: the command says which, and what to do first.
 - **The same Host, another start.** The service is `icelatte serve` started by the service manager with the layout's configuration named to it: a Host served by hand and a Host served as a service read and write the same files. `uninstall` stops the service and removes the unit, nothing else.
-- **Kept running.** The unit restarts the Host when it fails, logs to the journal, and is hardened — no new privileges, a read-only system, a private `/tmp`. A user's service writes its data directory and the directory of its socket, and nothing else; the system's service writes those and its configuration directory, `/etc/icelatte`.
+- **Kept running.** The unit restarts the Host when it fails, logs to the journal, and is hardened — no new privileges, a read-only system, a private `/tmp`. The service writes its data directory and the directory of its socket, and nothing else: the configuration is read to it, never written by it.
 - **The system layout is root's to install.** The service user `icelatte` is created when the system lacks it, the three directories are made that user's, `init` runs as that user, and the service runs as that user — neither `init` nor `serve` ever runs as root. `uninstall --system` is root's too.
 - **A user's service runs while the user is logged in.** `loginctl enable-linger` keeps a user's service running at every boot.
 

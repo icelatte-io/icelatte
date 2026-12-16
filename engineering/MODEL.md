@@ -564,7 +564,10 @@ checkpoint makes a stream seek again.
   environment (`%h`, its runtime directory) may be another's. **[D] A user's unit names
   no `RuntimeDirectory`**: the manager would remove `<its runtime directory>/icelatte`
   at every stop, and a Host served by hand keeps its socket there. **[S] `--tcp` names an
-  address and no port is defaulted** until the IANA assignment (`DEC-59`).
+  address and no port is defaulted** until the IANA assignment (`DEC-59`). **[S] The unit
+  grants the service no write access to the configuration** (DEC-63): no
+  `ConfigurationDirectory=` — `init` writes `/etc/icelatte` as the service user before the
+  service starts, and the running Host only reads it.
 - **[S] `trust` never crosses a wire** (SPEC-02 §4): the UDS method is `uds_peer`
   — the kernel's credentials for the peer (`SO_PEERCRED` on Linux: the
   `(pid, uid, gid)` the spec names as SCM_CREDENTIALS), mapped by the host's

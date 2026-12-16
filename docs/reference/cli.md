@@ -855,8 +855,8 @@ service user `icelatte` — and then answers for it. One service per layout:
 - The unit runs `icelatte serve` with the layout's configuration named by
   `ICELATTE_CONFIG`, restarts the Host when it fails, logs to the journal,
   and is hardened (`NoNewPrivileges`, `ProtectSystem=strict`, a private
-  `/tmp`); a user's service may write its data directory and the directory
-  of its socket, the system's those and `/etc/icelatte`.
+  `/tmp`); it writes its data directory and the directory of its socket,
+  and nothing else — the configuration is read to it, never written by it.
 - `--system` is root's, to install and to take back: any other user is
   refused by its uid. Root never runs the Host: the service user is created
   when the system lacks it, the three directories are made that user's, and

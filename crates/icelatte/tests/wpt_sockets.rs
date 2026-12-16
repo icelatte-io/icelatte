@@ -898,7 +898,13 @@ fn big_buffer(name: &str) -> Fixture {
 #[test]
 fn wpt_9_1_five_hundred_concurrent_mutations_on_a_watched_subtree_are_ordered_and_lossless() {
     let fx = big_buffer("wpt-9-1");
-    let tune = Tune::default();
+    // The watcher reads nothing while the writer works: the default
+    // keepalive would reclaim it on a machine slower than the writes — the
+    // test is about the order and the losslessness, not the keepalive.
+    let tune = Tune {
+        keepalive_ms: 60_000,
+        ..Tune::default()
+    };
     let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
     let mut setup = Session::connect_uds(&fx, &tune, 1);
     let root = node_of(&setup.create("project", None));
@@ -953,8 +959,10 @@ fn wpt_9_1_five_hundred_concurrent_mutations_on_a_watched_subtree_are_ordered_an
 #[test]
 fn wpt_9_3_five_subscribers_each_receive_a_thousand_events_in_order() {
     let fx = big_buffer("wpt-9-3");
+    // As WPT-9.1: the subscribers wait while the units are written.
     let tune = Tune {
         session_cap: 16,
+        keepalive_ms: 60_000,
         ..Tune::default()
     };
     let handle = start(&fx, tune.clone(), uds_peer_engine(), false);

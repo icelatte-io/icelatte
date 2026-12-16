@@ -67,12 +67,24 @@ fn write_pki(dir: &Dir) {
     std::fs::write(dir.path("key.pem"), key.serialize_pem()).expect("the key file");
 }
 
+/// An address nobody serves: a port the operating system hands out, released
+/// again. Not a privileged port — whether an unprivileged user may bind one
+/// is the machine's to say (a container's network lets every user bind port
+/// 1), and these tests hold on any machine.
+fn nobodys_address() -> std::net::SocketAddr {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("a port")
+        .local_addr()
+        .expect("the address")
+}
+
 fn upstream_section(dir: &Dir, ca: &str, cert: &str, key: &str) -> String {
     format!(
-        "[upstream]\naddress = \"127.0.0.1:1\"\nserver_name = \"db.internal\"\nca_file = \"{ca}\"\ncert_file = \"{cert}\"\nkey_file = \"{key}\"\n",
+        "[upstream]\naddress = \"{address}\"\nserver_name = \"db.internal\"\nca_file = \"{ca}\"\ncert_file = \"{cert}\"\nkey_file = \"{key}\"\n",
         ca = dir.text(ca),
         cert = dir.text(cert),
         key = dir.text(key),
+        address = nobodys_address(),
     )
 }
 
@@ -106,12 +118,8 @@ fn started_wrong_it_says_how() {
 fn started_right_it_listens_and_stops_cleanly() {
     let dir = Dir::new("right");
     write_pki(&dir);
-    // Port 1 is nobody's: the pooler connects per client, so it starts all
-    // the same, and nothing here needs an upstream.
-    assert!(
-        std::net::TcpListener::bind("127.0.0.1:1").is_err(),
-        "port 1 is nobody's on this machine"
-    );
+    // The upstream is an address nobody serves: the pooler connects per
+    // client, so it starts all the same, and nothing here needs an upstream.
     let sock = dir.path("pool.sock");
     let file = dir.path("pooler.toml");
     std::fs::write(
