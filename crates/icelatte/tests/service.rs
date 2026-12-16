@@ -34,7 +34,7 @@ use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 const PASSWORD: &str = "the first subject's password";
 const SERVICE: &str = "icelatte.service";
@@ -878,13 +878,13 @@ fn an_installed_unit_is_answered_uninstalled_and_the_host_stays() {
 struct Tree(PathBuf);
 
 impl Tree {
+    /// The name is short: the layout's socket lives under it, and a Unix
+    /// socket's path is at most 107 bytes — a hosted runner's checkout
+    /// (`/home/runner/work/<name>/<name>/`) leaves no room to spare.
     fn under(base: &Path) -> Self {
         let pid = std::process::id();
-        for _ in 0..10_000 {
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |since| since.subsec_nanos());
-            let dir = base.join(format!("icelatte-t430-{pid}-{nanos}"));
+        for seq in 0..10_000 {
+            let dir = base.join(format!("icelatte-t430-{pid}{seq}"));
             match fs::create_dir(&dir) {
                 Ok(()) => return Self(dir),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -905,6 +905,53 @@ impl Drop for Tree {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
+}
+
+/// Why a service of this user's manager is not answering: the manager's own
+/// account, then its status with the journal's last lines — on the first
+/// line a summary that fits a CI annotation, the whole text after it.
+fn the_manager_said() -> String {
+    let run = |argv: &[&str]| {
+        Command::new(argv[0])
+            .args(&argv[1..])
+            .output()
+            .map(|out| {
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                )
+            })
+            .unwrap_or_default()
+    };
+    let shown = run(&[
+        "systemctl",
+        "--user",
+        "show",
+        SERVICE,
+        "--property=ActiveState,SubState,Result,ExecMainStatus,NRestarts,StatusText",
+    ]);
+    let status = run(&[
+        "systemctl",
+        "--user",
+        "status",
+        SERVICE,
+        "--no-pager",
+        "--lines=25",
+    ]);
+    let last = status
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    format!(
+        "the manager: {} | its status, last line: {}\n{}",
+        shown.lines().map(str::trim).collect::<Vec<_>>().join(", "),
+        last,
+        status
+    )
 }
 
 /// What `systemctl --user` answers this process — which sits in the user's
@@ -1078,6 +1125,15 @@ fn a_users_service_runs_under_the_users_own_manager() {
     }
     let tree = Tree::under(&base);
     let bases = Bases::in_dir(tree.path());
+    // The socket's path must fit what a Unix socket names.
+    let socket_bytes = bases.socket().display().to_string().len();
+    if socket_bytes > 100 {
+        eprintln!(
+            "SKIP: a_users_service_runs_under_the_users_own_manager: the socket's path would be {socket_bytes} bytes under {} — a Unix socket's is at most 107",
+            tree.path().display()
+        );
+        return;
+    }
     let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -1128,13 +1184,21 @@ fn a_users_service_runs_under_the_users_own_manager() {
         .to_string();
 
     // 1. Installed: the Host made, the unit written, enabled and started,
-    //    the listener answering — and the connection string printed.
+    //    the listener answering — and the connection string printed. When it
+    //    is not, the manager's own words say why.
     let (code, out, err) = service(
         &lent.env,
         &["install", "--user", "--tcp", &tcp, "--password-stdin"],
         PASSWORD,
     );
-    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(
+        code,
+        0,
+        "install ended with {code}: {}\n{out}{}\n{}",
+        err.lines().next().unwrap_or("").trim(),
+        err,
+        the_manager_said()
+    );
     assert!(
         out.starts_with(&format!(
             "installed: {SERVICE} — a service of this user (`systemctl --user`)\n"

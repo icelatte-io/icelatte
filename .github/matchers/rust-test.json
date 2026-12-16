@@ -1,6 +1,6 @@
-[
-  {
-    "problemMatcher": {
+{
+  "problemMatchers": [
+    {
       "owner": "rust-test-failed",
       "severity": "error",
       "patterns": [
@@ -9,10 +9,8 @@
           "message": 1
         }
       ]
-    }
-  },
-  {
-    "problemMatcher": {
+    },
+    {
       "owner": "rust-test-panicked",
       "severity": "error",
       "patterns": [
@@ -21,8 +19,12 @@
           "file": 1,
           "line": 2,
           "column": 3
+        },
+        {
+          "regexp": "^(.*)$",
+          "message": 1
         }
       ]
     }
-  }
-]
+  ]
+}

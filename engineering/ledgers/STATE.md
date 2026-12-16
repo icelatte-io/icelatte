@@ -140,17 +140,23 @@
    identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
    `iana@icelatte.io`); the form has no phone field; 1–2 month Expert
    Review. Until the port is assigned, no port is defaulted.
-3. **CI's failure is found and fixed — the next run confirms it.** Runs
-   #196, #197 and #198 (`T-430`) failed in one test of `T-430` itself,
-   `service::tests::status_says_what_answers_on_each_listener`: it asserted
-   silence on a port it had released, and a parallel test's listener had
-   that port (`ED-119`). The owner pasted the log; without an authenticated
-   `gh` this environment cannot read one. The fix holds the port for the
-   test's whole run (`ReservedTcp`). Found and fixed on the way (`ED-116`,
-   `ED-117`); seen once locally and open (`ED-118`, the pooler). Run #193
-   (`T-427`) failed before any of this and its test is not known. A lesson
-   kept: a step's duration says nothing about where in the suite it failed —
-   `cargo test` compiles the test binaries inside that step.
+3. **CI: three defects of `T-430`'s own tests found, fixed; the next run
+   confirms.** (a) `ED-119`: a unit test asserted silence on a released port
+   (runs #196–#198). (b) `ED-120`: `sibling_binary` guessed the binaries'
+   directory from the test executable's path. (c) `ED-121`: the real test's
+   socket path sat on the Unix-socket limit. (b) and (c) are in
+   `crates/icelatte/tests/service.rs`; they were hidden behind (a) until CI
+   ran every binary (`--no-fail-fast`). The owner pasted both logs; the logs
+   need an authenticated client. **Failures are readable from here now:**
+   CI names each failing test and each panic's first line as annotations
+   (`.github/matchers/rust-test.json`), and `GET /check-runs/<job id>/annotations`
+   is public. The real flow runs on GitHub's runners (their user manager
+   answers); when the service does not come up, the failure carries the
+   manager's status and the Host's last journal lines. Found and fixed on
+   the way (`ED-116`, `ED-117`); seen once locally and open (`ED-118`).
+   Run #193 (`T-427`) failed before any of this and its test is not known.
+   A lesson kept: a step's duration says nothing about where in the suite
+   it failed — `cargo test` compiles the test binaries inside that step.
 4. **This machine hosts no production instance** (the owner, 2026-12-15):
    every IcelatteDB layout on it is a test's and may be cleaned freely; the
    owner asks explicitly when a layout is wanted.
