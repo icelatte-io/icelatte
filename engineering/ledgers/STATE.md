@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-16 (afternoon) · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-16 (evening) · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -127,78 +127,34 @@
 
 ## Immediate Next Actions
 
-1. **The public-site documentation session — waiting for the site's
-   architect to finish their current step (Step 4), then a relay through the
-   owner.** Done 2026-12-16: the brief read, every claim verified, reported;
-   the release pages of twenty projects read for the archive's name; the
-   first letter written (`.local-research/site-architect/01-first-letter.md`,
-   ignored by git: the ten points answered, seven questions). **The owner's
-   decisions:** `v0.1.0-alpha.2` is cut after the third audit approves and
-   before the first SDK, with release binaries ready for it; change notices
-   (`DEC-22` of the site) are specified now; `IANA` stays deferred. **The
-   proposals of the letter, not yet agreed:** the archive
-   `icelatte-<tag>-<target triple>.tar.gz` + `.sha256`; six fence tags
-   (`sh`, `text`, `toml`, `json`, `icelatte-schema`, `icelatte-script`) and
-   five gate rules; `since: next` resolved by the builder, `features`
-   derived into the packed manifest; the site researches the comparison
-   page's ground and this side verifies and writes it; the content of a
-   diagram is specified here, its visual form and production are the site's.
-   **Proposed schedule (no row exists yet; nothing is implemented before the
-   rows do):** `T-430.1` sync and gate fixes, `T-430.2` the bundle's
-   contract incl. change notices, `T-430.3` the pages, `T-430.4` the release
-   binaries — all before the audit; then the tag, then `M4.3`.
+1. **Ready for the third audit session** (the owner opens it). Done
+   2026-12-16, in order: `T-430.1` (the reference sync and the link gate;
+   22 of 22 mutants), `T-430.2` (the bundle's contract with the site, the
+   convention of change notices, the amendment of `docs-delivery.md`; 29
+   killed, one equivalent documented), `T-430.3` (the pages: six fence tags,
+   22 blocks split, nine features tracked, `concepts/architecture.md`, the
+   gate of assets; 16 of 16), `T-430.4` (the release's assets by
+   `tools/release/assets.sh`, rehearsed twice on the runner: run #210 caught
+   the checksums naming `dist/<file>`, fixed; run #212 green, its artifacts
+   downloaded and tested — `sha256sum -c` OK, the bundle verified, installed,
+   statically linked, a Host served from them). Workspace: 1066+ tests
+   green, CI green on `9933784`. **Waiting on the site, by agreement:**
+   `concepts/when-to-use.md` (its comparison ground, `03-comparison-ground.md`)
+   and the three diagrams (`02b-diagram-specifications.md`), committed under
+   `docs/assets/` when they arrive. **Then, on the auditor's approval:** cut
+   `v0.1.0-alpha.2` (`icelatte release --cut [--push]`; the tag's job
+   attaches the bundle, the binaries and `install.sh` as a draft; the owner
+   publishes it), then `M4.3` (`T-431`, the first SDK).
 2. **IANA User Port application — remind the owner in every report** (the
-   owner's direction: track it; it is submitted once the public sites are
-   ready). `icelatte` / `24042/tcp` per `DEC-59`; the filled copy is
-   gitignored in `.local-research/iana/application-2026-12-14.md`; one
-   identity throughout (`Emergenta` + `iana@emergenta.dev`, or `IcelatteDB` +
-   `iana@icelatte.io`); the form has no phone field; 1–2 month Expert
-   Review. Until the port is assigned, no port is defaulted.
-3. **CI is green and warning-free (run #205, 2026-12-16).** Runs #203–#205
-   pass; #205 is the first read from here: `gh` is authenticated now
-   (`gh run view <databaseId> --json jobs`, then `--job <id> --log` — the
-   run's id, not its number) and its log holds no cargo warning. Four
-   defects were found with the owner's pasted logs before that. (a) `ED-119`: a unit test asserted silence on a released
-   port (runs #196–#198). (b) `ED-120`: `sibling_binary` guessed the
-   binaries' directory from the test executable's path. (c) `ED-121`: the
-   real test's socket path sat on the Unix-socket limit. (d) `ED-122`, a
-   defect of the product: the user unit carried `CapabilityBoundingSet=`,
-   which a user manager cannot apply — systemd 255 refuses the start with
-   `218/CAPABILITIES` (a hosted runner; systemd 259 here tolerates it); the
-   six lines are the system's unit's alone now — the two capability sets
-   and the four options that imply the same drop (`PrivateDevices=`,
-   `ProtectKernelModules=`, `ProtectKernelLogs=`, `ProtectClock=`; the
-   manual, `systemd.exec(5)`, names them). The matcher experiment is
-   withdrawn (two runs lost to its file format); `--no-fail-fast` stays.
-   **What the five hours cost and taught:** seven runs failed because I
-   worked without the logs — this environment has no authenticated `gh` —
-   and chose reproduction over asking; each paste from the owner settled in
-   a minute what an hour of reproduction had not. Ask for the log (or a
-   login) after the first failed reproduction, not the fifth. (b)–(d) are in
-   `crates/icelatte/tests/service.rs` and `crates/icelatte/src/service.rs`;
-   (b)–(d) were hidden behind (a) until CI ran every binary
-   (`--no-fail-fast`). The logs need an authenticated client, which this
-   environment does not have. **Failures are readable from here now:** CI
-   names each failing test and each panic's first line as annotations
-   (`.github/matchers/rust-test-{failed,panicked}.json` — one matcher a
-   file, each `{"problemMatcher": {"owner", "severity", "pattern": […]}}`),
-   and `GET /check-runs/<job id>/annotations` is public. The real flow runs
-   on GitHub's runners (their user manager answers); when the service does
-   not come up, the failure carries the manager's status and the Host's last
-   journal lines. Also closed: the workspace's `license` was inherited by no
-   package (a warning on the runner's newer cargo) — all 13 inherit it now.
-   Found and fixed on the way (`ED-116`, `ED-117`); seen once locally and
-   open (`ED-118`). Run #193 (`T-427`) failed before any of this and its
-   test is not known. A lesson kept: a step's duration says nothing about
-   where in the suite it failed — `cargo test` compiles the test binaries
-   inside that step.
-
-4. **This machine hosts no production instance** (the owner, 2026-12-15):
-   every IcelatteDB layout on it is a test's and may be cleaned freely; the
-   owner asks explicitly when a layout is wanted.
-5. **Supervisor review:** the owner asks the auditor for a third pre-release
-   session once the documentation work is done; the kit folder for the third
-   stage is prepared then. `T-420`..`T-430` are pushed and wait for it.
+   owner's direction: track it; submitted once the public sites are ready).
+   `icelatte` / `24042/tcp` per `DEC-59`; the filled copy is gitignored in
+   `.local-research/iana/application-2026-12-14.md`; until the port is
+   assigned, no port is defaulted.
+3. **This machine hosts no production instance** (the owner, 2026-12-15):
+   every IcelatteDB layout on it is a test's and may be cleaned freely.
+4. **What the owner owes the site, later:** a webhook on the repository once
+   the site's receiver is deployed, and the publishing of each release after
+   its draft is reviewed.
 
 ## Session Notes (2026-12-13 → 2026-12-14)
 
@@ -268,6 +224,14 @@
   raised (Docker's soft 1024 breaks the 500-connection tests, and its
   network lets every uid bind port 1) — then `cargo test --workspace
   --no-fail-fast`. The scripts are `/tmp/opencode/t430-ci-repro*.sh`.
+- **The documentation the site needs (`T-430.1`–`T-430.4`, DEC-64):** the
+  correspondence is `.local-research/site-architect/` (ignored by git): the
+  brief `07-…`, the letters `01`, `02`, `02a` (closing) and `02b` (the three
+  diagram specifications). Lessons: a blanket `replace` over a test's block
+  renamed a page's path with the feature's id and a rewrite of one block
+  swallowed the cases that followed it — after each edit of `docs.py`'s
+  selftest, count its checks (64 now); `sha256sum` writes the path it is
+  given, so a digest beside a file is written from inside its directory.
 - **A unit is verified only by the manager that starts it (`ED-122`):**
   `systemd-analyze verify` passes a unit systemd 255 refuses at exec. What
   the real-manager test cannot say from a green machine it says from the
