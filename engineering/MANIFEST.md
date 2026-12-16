@@ -400,6 +400,15 @@ compliance time-travel (epoch reads + audit).
   port defaulted before the IANA assignment (`DEC-59`). `DEC-63` (`engineering/INSTALLATION.md`
   §5.4, SQ-90, owner's decision): the system unit carries no `ConfigurationDirectory=` — the
   running Host never writes `/etc/icelatte`.
+  `DEC-64` (2026-12-16, `T-430.1`–`T-430.4`; agreed with the architect of `icelatte.io` and
+  approved by the owner — the documentation the site needs): the release archive
+  `icelatte-<tag>-<target triple>.tar.gz` with its `.sha256`; six fence tags (`sh`, `text`,
+  `toml`, `json`, `icelatte-schema`, `icelatte-script`) and five rules of the gate; change notices
+  as the site schemes them, `since` resolved by the builder and `features` derived into the packed
+  manifest; the keyword lists generated from the tool's own tables; `llms.txt` and `llms-full.txt`
+  in every bundle; the site's addresses as it serves them; classes of system and no competitor in
+  the documentation; the diagrams made by the site from a text source and specified here;
+  `v0.1.0-alpha.2` is cut after the third audit approves and before the first SDK.
 
 ## 11. Glossary
 

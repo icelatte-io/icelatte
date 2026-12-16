@@ -66,6 +66,9 @@
   base); `<platform>` is `x86_64-linux`, `aarch64-linux`, `x86_64-macos` or
   `aarch64-macos`. `T-504.3` publishes that shape. Until a release carries it, the
   bootstrap's sources are a checkout and an archive named by hand.
+- **Decided 2026-12-16 (DEC-64):** the alpha's binary archive is `T-430.4`, before the tag
+  `v0.1.0-alpha.2`: `icelatte-<tag>-<target triple>.tar.gz` and its `.sha256`, three binaries.
+  The published image and the rest of the packaging stay with `T-504.3`.
 
 ### BL-08 — Standalone Interactive Shell Product (`icelatte-shell` / `lq`) and Full TUI (v1.x)
 - **Date:** 2026-12-13 | **Origin:** Audit-2 `S11` P2, Proposal B
@@ -120,6 +123,20 @@
   v1.x so `icelatte://host/db` defaults to the IANA-assigned port.
 
 ---
+
+### BL-14 — The verifier holds a tutorial's output to what the engine answered
+- **Date:** 2026-12-16 | **Origin:** the site's reply (`02-reply-from-the-site.md`, §6.5); DEC-64
+- **Summary:** `examples/run.sh` holds its own expectations as regular expressions and reads no
+  page. The site asks that each tutorial page's blocks of output be held to what the engine
+  answered — whitespace and an elision apart — as an embedded file is held to its bytes, so that
+  a page is a verified transcript and the replay shows what the engine said. Not for the alpha.
+
+### BL-15 — Quotas inside the Host
+- **Date:** 2026-12-16 | **Origin:** the site's `REC-09.2`; DEC-64
+- **Summary:** Caps a Host could be given for a public sandbox or a managed tier — databases per
+  Host, nodes per database, bytes of journal per database. New tunables and their enforcement are
+  a feature of the kernel: a specification change and a task of its own. Until then a sandbox
+  stands on the limits of its machine and on the quotas of its gateway, which sees every command.
 
 ## 2. Active Open Specification Questions (`SQ-NN`)
 
