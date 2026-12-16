@@ -62,7 +62,7 @@ it changes when the tag is cut and never afterwards.
 | Channel | What it holds | Changes |
 |---|---|---|
 | `v<X.Y.Z>…` | The documentation of the release with that tag | Never — a tag is immutable |
-| `latest` | The newest version; until a stable release exists, the newest prerelease | When a version is published |
+| `latest` | The newest *published* version; until a stable release exists, the newest published prerelease. A draft release is no release, and a tag without a published release is a version without documentation — neither is ever `latest` while one published version exists. Until any release is published, the site serves the documentation of `next` as `latest`, under its banner | When a version is published |
 | `next` | `docs/` at the `main` branch — unreleased, and to be shown as such | On every push to `main` that touches `docs/` |
 
 Before `1.0.0` there are no documentation backports: a fix to a released
@@ -84,6 +84,9 @@ icelatte-docs-v<version>.tar.gz.sha256        "<sha256>  icelatte-docs-v<version
 icelatte-docs-v<version>.tar.gz
 ├── docs/…                      the documentation tree, as in the repository
 ├── CHANGELOG.md                every file the manifest's `include` names, at the bundle's root
+├── examples/…                  every file a page embeds (`<!-- include: PATH -->`), at its path
+├── llms.txt                    the map an agent reads: every page, by the address of this bundle's channel
+├── llms-full.txt               every page in reading order, each under its title
 ├── docs-bundle.json            what the bundle is
 └── SHA256SUMS                  one line per other file: "<sha256>  <path>"
 ```
@@ -98,16 +101,30 @@ icelatte-docs-v<version>.tar.gz
 | `channel` | `release` for a tag's bundle; `next` when the bundle is built from a branch |
 | `tag` | The tag, or the version's tag for a branch build |
 | `commit` | The commit the bundle was built from; empty when unknown |
+| `stage` | `alpha`, `beta`, `rc` or `stable`, from the version's prerelease |
+| `released_at` | The day of the release, `YYYY-MM-DD`, an input of the builder (`--date`); `null` when none was given — never read from the clock, or two builds of one tree would differ |
 | `manifest`, `index` | Where the manifest and the index page are inside the bundle |
+| `repo_url` | `https://github.com/icelatte-io/icelatte` |
 | `files` | How many files `SHA256SUMS` lists |
+
+**Every member is declared.** The manifest as packed names every member of
+the bundle in `files` (section 5): a site serves what `files` names and
+nothing else, so that no link can lead to a file nothing vouched for.
 
 **Reproducible.** Entries are sorted by name, owned by uid and gid 0, with
 mtime 0, in a gzip stream without a time or a name: two builds of one tree are
 one file. A site may therefore key a cached bundle by its digest alone.
 
 **The builder** is `python3 tools/docs/docs.py bundle --out FILE [--tag T]
-[--commit SHA] [--channel release|next]`. CI runs the gate (`docs.py check`)
-before it builds; a bundle is what passed the gate.
+[--commit SHA] [--channel release|next] [--date YYYY-MM-DD]`. CI runs the gate
+(`docs.py check`) before it builds; a bundle is what passed the gate.
+
+**`llms.txt`** leads by absolute addresses of the documentation site, and they
+belong to the bundle's channel alone: a release bundle writes
+`/docs/v<version>/<slug>`, the `next` channel writes `/docs/next/<slug>`. A
+bundle is immutable and its map must stay true for as long as it is read. The
+site's own `/llms.txt`, at its root, is the catalogue of the site. In
+`llms-full.txt` a page stands under its title, with the address of its source.
 
 ## 5. The manifest
 
@@ -135,8 +152,53 @@ before it builds; a bundle is what passed the gate.
 | `include` | Files outside `docs/` that travel in the bundle, at its root |
 | `redirects` | Reserved: `{ "from": "<slug>", "to": "<slug>" }` pairs when a page moves; empty until a page moves |
 
+As packed, the manifest carries three keys more than the repository's, derived
+by the builder and never written by hand; a site that knows `schema` `1` may
+ignore them, and loses only what they carry:
+
+| Key | Meaning |
+|---|---|
+| `files` | Every member of the bundle, sorted — the declaration of what it holds |
+| `features` | Every tracked feature (section 5.2), by id: `pages` (where it is documented), `markers` (`page`, and the `heading`'s id each marker precedes), `notices` (`page`, `since`) |
+| `grammar` | The keywords of the two languages of the tool — `icelatte-schema.verb`, `icelatte-schema.kind`, `icelatte-script.command`, `icelatte-script.txn`, each sorted — as `docs/grammar.json` holds them: generated from the tool's own tables by a test of the tool, never typed |
+
 `version` is what a page's documentation is; nothing in a page says "since
-which version" in this schema.
+which version" in this schema, but a notice does (section 5.2).
+
+### 5.2 Change notices
+
+A reader of an older version is told, in the page, where a feature they read
+about has changed in a newer version. The HTML of a version's page never
+changes; the site joins the notice on in the browser. The convention is
+upstream's, and is in the gate:
+
+1. A **tracked feature** has an id in kebab-case. A page may name features in
+   its front matter (`features: <id> <id> …`) and may put a **marker**, an
+   HTML comment `<!-- feature: <id> -->`, on the line before a heading: the
+   notice is shown there. An id is permanent: a released page cannot be marked
+   again, and an id renamed is a feature forgotten.
+2. A **notice** is a page of the documentation with `kind: notice`, `feature:
+   <id>` and `since:` in its front matter — `since` the version the change
+   landed in, or `next` — in the section `notices`, which stands last in the
+   navigation. Its body says what changed and why, and links to the section of
+   the new documentation; the gate verifies the link and its anchor. A notice
+   is never removed while a version that carries its marker is served.
+3. **`since: next` is resolved by the builder**: a release bundle writes the
+   version of the release, the `next` channel keeps `next`. A notice is
+   written once, and no release step can forget to rewrite it.
+4. The site shows, on a page of version V, the newest notice whose `since` is
+   greater than V, and reads it from the newest bundle; a notice whose `since`
+   is `next` and no release says that it is not released.
+5. A **heading's id** is the slug GitHub makes of its text: lower case, every
+   mark dropped but `-` and `_`, a space a hyphen, a second heading of one text
+   numbered `-1`. One function computes it for a marker and for the
+   verification of an anchor.
+6. **The gate refuses**: a notice without `feature` or `since`; a `since` that
+   is neither a version nor `next`; an id in another form than kebab-case, or
+   twice on a page; a marker that does not precede a heading; a notice whose
+   link or anchor does not resolve; a notice outside the section `notices`; a
+   section `notices` that does not stand last; and a feature that a notice
+   names and the same tree documents nowhere else.
 
 ## 6. How the site fetches
 
@@ -152,7 +214,7 @@ icelatte-io/icelatte (GitHub)                       the documentation site
 │                                  │                  │ 3  fetch:    asset, else the archive    │
 │ webhook `release` / `push` ──────┼────────────────► │ 4  verify:   manifest, pages, checksums │
 │                                  │                  │ 5  store:    by version and content key │
-└──────────────────────────────────┘                  │ 6  render:   /docs/<version>/<slug>/    │
+└──────────────────────────────────┘                  │ 6  render:   /docs/<channel>/<slug>         │
                                                        └────────────────────┬───────────────────┘
                                                                             │ publish
                                                        ┌────────────────────▼───────────────────┐
@@ -167,10 +229,17 @@ icelatte-io/icelatte (GitHub)                       the documentation site
 | `GET /repos/icelatte-io/icelatte/releases?per_page=100` | The published and draft releases, each with its assets |
 | `GET /repos/icelatte-io/icelatte/tags?per_page=100` | Every tag; a tag matching `^v\d+\.\d+\.\d+` is a version |
 
+Both lists are **paged**, and every page is followed: a `Link` header names the
+next page (`rel="next"`), and the list is whole only when no next page is
+named. This repository gains a tag with each task; the oldest versions fall
+off the first page, and "every tag" is meant. The `ETag` of a list is its
+first page's.
+
 A version is *published* when its release is not a draft; its documentation
 bundle is the asset `icelatte-docs-<tag>.tar.gz`. Order versions by SemVer
-(a prerelease sorts below the release it qualifies); `latest` is the newest
-version without a prerelease when one exists, else the newest version.
+(a prerelease sorts below the release it qualifies); `latest` is, among the
+published versions, the newest without a prerelease when one exists, else the
+newest published — and among all the tags only when none is published.
 Non-release tags — the task checkpoints `t<NNN>-…` — are not versions.
 
 ### 6.2 Key — has anything changed
@@ -202,9 +271,14 @@ Three transports, in the order the reference sync tries them:
 | **Git** — a sparse, partial clone (`git clone --filter=blob:none --sparse --branch <tag>`, then `git sparse-checkout set docs`) | A site that builds in an environment with git | No API at all; the same tree as the archive |
 
 Download rules: verify the asset against its `.sha256` before extracting;
-extract only members that stay inside the destination; extract the archive's
+refuse an archive whole of which any member leaves its destination (`..`, an
+absolute path, a backslash) — by that member's name, before anything is
+written, never by skipping the member; from the repository's archive take
 `docs/` and the files the manifest includes, nothing else; fetch into an empty
 staging directory and swap it in — a half-written directory is never served.
+With a token, an asset is downloaded from the API
+(`/repos/<owner>/<repo>/releases/assets/<id>` with
+`Accept: application/octet-stream`), by its address and not by its path.
 
 ### 6.4 Verify — what was fetched is whole
 
@@ -254,34 +328,107 @@ minutes, read `next`'s key with `If-None-Match` (one call; `304` most of the
 time), and once an hour list the releases (one call). Compare with what is
 stored and fetch what differs.
 
-## 8. Caching
+## 8. Addresses and caching
 
-| Path | `Cache-Control` | Invalidated by |
+The site serves the documentation at these addresses, and no others; the
+`Cache-Control` of each is the contract's. (The site's decisions `DEC-20` and
+`DEC-23`, agreed here.)
+
+| Address | What it is | `Cache-Control` |
 |---|---|---|
-| `/docs/v<version>/<slug>/` and its assets | `public, max-age=31536000, immutable` | Nothing — a version never changes |
-| `/docs/latest/<slug>/` | `public, s-maxage=300, stale-while-revalidate=86400` | The `release` webhook: purge when `latest` moves |
-| `/docs/next/<slug>/` | `public, s-maxage=60, stale-while-revalidate=300` | The `push` webhook: purge when `next`'s key changed |
-| `/docs/versions.json` (the site's own list) | `public, s-maxage=60` | As `latest` |
+| `/docs` | The index page of `latest` | `public, s-maxage=300, stale-while-revalidate=86400` |
+| `/docs/<slug>` | A page of `latest` — the rolling address: a bookmark of it follows the current documentation | as `/docs` |
+| `/docs/next`, `/docs/next/<slug>` | The unreleased channel | `public, s-maxage=60, stale-while-revalidate=300` |
+| `/docs/v<version>`, `/docs/v<version>/<slug>` | A published release only — the address of a citation | `public, max-age=31536000, immutable` |
+| `/docs/CHANGELOG`, and the same under `/docs/next` and `/docs/v<version>` | A Markdown file the bundle includes, served as a page | as its channel |
+| `/docs/<channel>/examples/<path>`, `/docs/<channel>/assets/<file>` | A file of the bundle that is not a page, from the day the bundle carries one | as its channel |
+| `/docs/versions.json` (the site's own list) | — | `public, s-maxage=60` |
 
-`/docs/latest/…` may redirect to `/docs/v<version>/…` instead — then the
-redirect carries the short cache and the page the long one. **Failure
-isolation:** when GitHub is unreachable, rate-limited or answers something
-that fails verification, the site keeps what it has; nothing is fetched on a
-request; a failed sync is logged and retried at the next schedule.
+Four rules the addresses keep:
 
-## 9. Rendering
+1. **`latest` has no word of its own.** `/docs/latest` is a permanent redirect
+   to `/docs`; `/docs/latest/<slug>` is no address. The page of a version is
+   for a citation; the rolling address follows the documentation.
+2. **No trailing slash.** The slashed form is a permanent redirect.
+3. **An included Markdown file is a page**, at its name without the extension.
+   A link written `/CHANGELOG.md` is rewritten by the site to that page.
+4. **Until a release is published, `latest` is the documentation of `next`**,
+   under its banner. A tag whose release is a draft, or that has no release,
+   is refused with `404` and never served, so that no address of a version
+   ever changes what it holds.
 
-- GitHub-flavored Markdown; fenced code blocks with a language; no MDX and no
-  components inside the pages, so any renderer works.
-- The navigation is the manifest's `sections` in order; a page's `title` and
-  `description` are its own.
-- A page with `generated: true` is generated from the code; the site may mark
-  it so, and must not expect it to be edited.
-- Relative links between pages resolve inside a version. A `/…` link resolves
-  to the bundle's root. An `http(s)` link is external.
-- `next` is shown with an "unreleased" banner; a deprecated version — once
-  any exist — with a banner naming `latest`.
-- Search indexes one version by default (`latest`) and offers the others.
+A page of the documentation varies by path alone, never by a cookie, and is
+the first HTML the proxies may cache. **Failure isolation:** when GitHub is
+unreachable, rate-limited or answers something that fails verification, the
+site keeps what it has; nothing is fetched on a request; a failed sync is
+logged and retried at the next schedule.
+
+## 9. The pages
+
+**Markdown.** GitHub-flavored Markdown; no MDX and no components inside the
+pages, so any renderer works. The navigation is the manifest's `sections` in
+order; a page's `title` and `description` are its own (a description is kept
+within about 160 characters — the gate warns past them, for a search result
+shows it under the title). A page with `generated: true` is generated from the
+code; the site may mark it so, and must not expect it to be edited. `next` is
+shown with an "unreleased" banner.
+
+**Links.** A relative link resolves inside a version; a link that starts with
+`/` addresses the root of the bundle — an included file — from any page; an
+`http(s)` link is external. The gate refuses a link that resolves to nothing,
+and one whose `#anchor` is no heading of the page it addresses (the id of
+section 5.2, rule 5).
+
+**Fences.** Six tags, and no others:
+
+| Tag | What it holds | The copy button |
+|---|---|---|
+| `sh` | Commands only | on |
+| `icelatte-schema` | A schema file | on |
+| `icelatte-script` | A script file | on |
+| `toml`, `json` | A configuration, a record | on |
+| `text` | Output, and any preformatted text that is not one of the above | off |
+
+Five rules, held by the gate:
+
+- **R1.** Every fence carries one of the six tags.
+- **R2.** An `sh` block holds commands only: no `$` prompt, no program output.
+  Comments (`#`) and line continuations are allowed. The gate refuses a line
+  whose first word is not a command it knows.
+- **R3.** Output is a `text` block directly below the block of the command
+  that produced it. A renderer may join the two into one terminal — a prompt
+  drawn by the site before each command and never copied, the answer in a
+  secondary ink, and one copy button, which takes the commands and nothing
+  else.
+- **R4.** `icelatte-schema` and `icelatte-script` are for text embedded with
+  `<!-- include: PATH -->` only: an embedded block is held to its file byte for
+  byte, so a coloured block is always text that runs.
+- **R5.** Re-embedding a block (`docs.py embed`) keeps its tag.
+
+The classes of token that are no keyword — a `#` comment where a word would
+start, a `"…"` string, a `--word` flag, the key of a `key=value` — are for a
+renderer to know. The keywords are not guessed: the manifest as packed carries
+the tool's own lists (section 5, `grammar`).
+
+**A tutorial page is a scenario.** Its id is the slug of the page and its
+version the bundle's; its seed is the files the page embeds, in the order it
+embeds them before the first command; its steps are the blocks of `sh`, in
+order, and the expected output of a step is the block of `text` under it. A
+tutorial whose steps start a Host or a Compose project is no scenario; one that
+runs against a single database is.
+
+**What varies in an output.** On a fresh database, the same seed and the same
+commands give the same answers, except for: the time stamps and durations a
+log line or a timing begins with; LSNs, epochs and the numbers of a
+generation; the identifiers of a session; paths, ports and the name of a
+machine; the version of the product; and the data of a certificate. A site
+masks these before it compares, and nothing else.
+
+**Assets.** `docs/assets/` holds diagrams, and nothing else: an SVG of at most
+100 KB, well-formed, with no `<script>` and no address outside the file, made
+from a text source that stands beside it; a colour is written
+`var(--token, fallback)` with a literal fallback, so that the file shows on
+GitHub and takes the theme of the page on the site.
 
 ## 10. The reference implementation
 
@@ -299,19 +446,25 @@ python3 tools/docs/sync.py --selftest                   # every path, against a 
 ```
 
 The selftest builds a real bundle with the release builder, serves a fake
-GitHub from a local HTTP server, and checks: the version order and `latest`;
-the content key and its `304`; a fetch from the release asset with its
-checksum; the archive fallback for a tag without an asset and for `next`; and
-four refusals — an archive that leaves its directory, a bundle that does not
-match its checksum, a manifest that does not parse, a page the manifest names
-and the bundle lacks.
+GitHub from a local HTTP server, and checks: the version order over two pages
+of tags, and `latest` — never a draft; the content key and its `304`; a fetch
+from the release asset with its checksum, without a token and with one; the
+archive fallback for a tag without an asset and for `next`; and the refusals —
+an archive that leaves its directory, refused by that member and by name, a
+draft release that is no source, a bundle that does not match its checksum, a
+manifest that does not parse, a page the manifest names and the bundle lacks.
+`docs.py selftest` holds the gate to every refusal on changed copies of the
+tree, the convention of notices among them, and to what it lets through.
 
 ## 11. What was verified, and what waits for the first tag
 
-Verified in this repository: the gate; the bundle and its reproducibility (a
-test builds it twice and compares bytes, lists its members, checks its
-checksums with `sha256sum`); the reference sync end to end against a local
-server; the live `versions` and `key` calls against GitHub.
+Verified in this repository: the gate and its selftests; the bundle and its
+reproducibility (a test builds it twice and compares bytes, lists its members,
+checks its checksums with `sha256sum`, and reads back what it declares: every
+member, the stage, the addresses of its channel, every page under its title,
+the embedded files byte for byte, the tool's keywords); the reference sync end
+to end against a local server; the live `versions` and `key` calls against
+GitHub.
 
 Not yet exercised, because no tag was cut after this contract: the CI job
 that attaches a bundle to a release, and a site's webhook receiver. The first

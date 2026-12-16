@@ -1,6 +1,6 @@
 ---
 title: A first database
-description: The first ten minutes with a database — a schema, writes and actions, reads and time travel, transactions, the shell with a live watch, machine-readable output and more than one database.
+description: The first ten minutes with a database — a schema, writes and actions, reads and time travel, transactions, the shell with a live watch.
 slug: getting-started/first-database
 category: getting-started
 ---
@@ -72,15 +72,20 @@ icelatte-cli blockers 1         # what holds the node back
 icelatte-cli cursor --attr title     # every cell of one attribute
 ```
 
+```sh
+icelatte-cli history 1
+```
+
 ```text
-$ icelatte-cli history 1
 lsn  kind        detail                           author
 23   node_added  created as a root
 24   attr_set    `title` = Str("Second project")
 28   attr_set    `amount` = I64(10)
 32   action      `start` open → running (Human)   admin
+```
 
-$ icelatte-cli blockers 1
+```sh
+icelatte-cli blockers 1
 ```
 
 `blockers` prints what holds a node back — a requirement that does not hold, a guard that waits for its source; for a node nothing holds back it prints nothing.
@@ -100,8 +105,11 @@ icelatte-cli --format json snapshot --graph pm --at-epoch 30
 
 The **oldest readable epoch is the last checkpoint's**. A checkpoint is taken explicitly (`icelatte-cli checkpoint`) or when the journal has grown past `storage.checkpoint_journal_bytes` since the last one; an epoch before it is refused, and the message names the oldest readable epoch:
 
+```sh
+icelatte-cli snapshot --graph pm --at-epoch 30
+```
+
 ```text
-$ icelatte-cli snapshot --graph pm --at-epoch 30
 icelatte-cli: NOT_FOUND: oldest readable epoch is 13080 (the retained snapshot) — epoch 30 predates the retained snapshot
 ```
 
@@ -134,8 +142,11 @@ A line that fails stops the script, names the file and the line, and rolls back 
 
 A session on the database of the quickstart (its output, with prompts omitted):
 
+```sh
+icelatte-cli shell
+```
+
 ```text
-$ icelatte-cli shell
 watch sub --kinds state
 watch_id       1
 current_epoch  46

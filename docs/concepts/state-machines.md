@@ -1,8 +1,9 @@
 ---
 title: State machines and actions
-description: State models, states and terminals; transitions with requirements, actors, timing and effects; what an action records; and why a node's state is never written directly.
+description: State models, states and terminals; transitions with requirements, actors, timing and effects; why a node's state is never written directly.
 slug: concepts/state-machines
 category: concepts
+features: state-machines derived-state
 ---
 
 # State machines and actions
@@ -10,6 +11,8 @@ category: concepts
 A node's state is the one thing about it that is never written directly. It moves by an **action** — a command that fires a **transition** of the node type's state model — or by the engine on the node's behalf: a deadline that elapses, a guard whose condition holds. Everything that reads a state — a parent's standing, an index, what a watcher is told — is derived from those motions and recomputed the same way on every replay.
 
 There is no command that sets a state. That is the design: a state is always the consequence of recorded inputs.
+
+<!-- feature: state-machines -->
 
 ## State models
 

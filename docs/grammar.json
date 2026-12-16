@@ -1,0 +1,59 @@
+{
+  "icelatte-schema": {
+    "kind": [
+      "attr",
+      "enum",
+      "graph",
+      "index",
+      "key-type",
+      "model",
+      "node-type",
+      "record",
+      "role",
+      "rule",
+      "set",
+      "state",
+      "transition"
+    ],
+    "verb": [
+      "add",
+      "alter",
+      "create",
+      "deprecate",
+      "drop",
+      "remove"
+    ]
+  },
+  "icelatte-script": {
+    "command": [
+      "action",
+      "advance-time",
+      "append-cells",
+      "append-rows",
+      "blockers",
+      "checkpoint",
+      "create-node",
+      "cursor",
+      "database",
+      "delete-node",
+      "grant",
+      "history",
+      "link",
+      "read-node",
+      "reindex",
+      "revoke",
+      "schema",
+      "set-attr",
+      "snapshot",
+      "status",
+      "txn",
+      "unlink",
+      "watch"
+    ],
+    "txn": [
+      "begin",
+      "commit",
+      "rollback"
+    ]
+  }
+}

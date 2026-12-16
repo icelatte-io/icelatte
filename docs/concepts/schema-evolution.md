@@ -3,6 +3,7 @@ title: Schema evolution
 description: The schema as data inside the database; the dry run; what deprecation does; and the rule that a schema change never deletes data.
 slug: concepts/schema-evolution
 category: concepts
+features: schema-evolution
 ---
 
 # Schema evolution
@@ -26,6 +27,8 @@ op  accepted  error                                                             
 ```
 
 Because the dry run runs the same checks as the commit, a plan that accepts everything is a commit that applies everything.
+
+<!-- feature: schema-evolution -->
 
 ## What may change
 

@@ -1,6 +1,6 @@
 ---
 title: A workflow with guards and deadlines
-description: A project whose state is derived from its tasks — a guard on every task, an aggregation rule on the project — and a task that goes overdue by itself when nobody starts it.
+description: A project whose state is derived from its tasks — a guard on every task, a rule on the project — and a task that goes overdue by itself.
 slug: tutorials/workflow-pipeline
 category: tutorials
 ---
@@ -82,8 +82,11 @@ icelatte-cli script examples/workflow/tasks.txt
 
 The guards are the lines that matter. `link 1 0 --kind guard --guard done,settle` says: *when node 1 — the first task — is in `done`, fire `settle` on node 0 — the project.* The same goes for the second task. Both guards are evaluated as soon as they are asserted, and this is what they find:
 
+```sh
+icelatte-cli blockers 0
+```
+
 ```text
-$ icelatte-cli blockers 0
 kind           transition  detail
 unmet_rule     settle      requirement `all_tasks_done` unmet for transition `settle`
 pending_guard  settle      guard pending for `settle`: source 1 must reach `done`
@@ -96,8 +99,11 @@ Nothing is wrong: the project is simply not done. One line for the rule that doe
 
 The first task runs and completes. Now one guard has fired — its source is `done` — but the rule still does not hold:
 
+```sh
+icelatte-cli blockers 0
+```
+
 ```text
-$ icelatte-cli blockers 0
 kind           transition  detail
 unmet_rule     settle      requirement `all_tasks_done` unmet for transition `settle`
 pending_guard  settle      guard pending for `settle`: source 2 must reach `done`
@@ -105,8 +111,11 @@ pending_guard  settle      guard pending for `settle`: source 2 must reach `done
 
 The second task completes. Both guards have fired, the last child has reached `done`, `all_tasks_done` turns true — and `settle` fires, by the engine's authority:
 
+```sh
+icelatte-cli read-node 0
+```
+
 ```text
-$ icelatte-cli read-node 0
 node    0
 graph   pm
 type    project
@@ -120,16 +129,22 @@ title  "Release 1.0"
 
 No command told the project to close. Its state is a consequence of what was recorded for its tasks, and a replay of the journal closes it again at the same point. `history 0` records the derived guard firing alongside the project's journaled events:
 
+```sh
+icelatte-cli history 0
+```
+
 ```text
-$ icelatte-cli history 0
 …
 …   guard_fired  guard fired `settle` active → closed  guard
 ```
 
 A person who tries to close it by hand is refused — `settle` is not theirs to fire:
 
+```sh
+icelatte-cli action 0 settle
+```
+
 ```text
-$ icelatte-cli action 0 settle
 icelatte-cli: FORBIDDEN: engine-only transition: fired by a guard edge or a deadline timer, never by a direct action — transition `settle` is not invokable by actor Human
 ```
 
@@ -167,8 +182,11 @@ icelatte-cli --connect "icelatte://admin@127.0.0.1:7432/deadline?tls=verify_full
     schema apply examples/workflow/deadline-schema.txt
 ```
 
+```sh
+icelatte-cli script examples/workflow/deadline-create.txt
+```
+
 ```text
-$ icelatte-cli script examples/workflow/deadline-create.txt
 node  0
 node    0
 graph   pm
@@ -185,8 +203,11 @@ read-node 0
 history 0
 ```
 
+```sh
+icelatte-cli script examples/workflow/deadline-read.txt
+```
+
 ```text
-$ icelatte-cli script examples/workflow/deadline-read.txt
 node    0
 graph   pm
 type    task

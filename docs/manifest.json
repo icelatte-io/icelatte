@@ -17,6 +17,7 @@
       "id": "concepts",
       "title": "Concepts",
       "pages": [
+        "concepts/architecture",
         "concepts/data-model",
         "concepts/state-machines",
         "concepts/dependencies-and-guards",

@@ -3,11 +3,12 @@ title: Quickstart
 description: Build IcelatteDB, start a Host, connect the command-line client and run a first schema with data, an action and a read.
 slug: getting-started/quickstart
 category: getting-started
+features: installation
 ---
 
 # Quickstart
 
-This page goes from a source checkout to a running database in four steps: build, initialize and start, connect, then apply a schema and work with data. It needs Linux on x86-64 and a Rust toolchain — `rustup` with the stable channel; the repository names the channel it builds with. Docker is an alternative for the server, described at the end.
+This page goes from a source checkout to a running database in four steps: build, initialize and start, connect, then apply a schema and work with data. It needs Linux on x86-64 and a Rust toolchain — `rustup` with the stable channel; the repository names the channel it builds with. Docker is an alternative for the server, described at the end. A release needs no toolchain: one command installs the binaries, as the [Installation](installation.md) page begins, and the steps are the same from `2.`.
 
 ## 1. Build
 

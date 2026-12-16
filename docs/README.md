@@ -1,6 +1,6 @@
 ---
 title: Documentation
-description: The product documentation of IcelatteDB — getting started, the concepts behind the model, the guides for daily work, the tutorials and the reference of every command, key and code.
+description: The product documentation of IcelatteDB: getting started, the concepts behind the model, guides, tutorials and the reference of every command and key.
 slug: index
 category: index
 ---
@@ -17,6 +17,7 @@ IcelatteDB is a multi-graph, schema-typed, stateful graph database with scalar a
 
 ## Concepts
 
+- [Architecture](concepts/architecture.md) — one Host, a kernel and a journal per database, the listeners behind one policy, derived state, the clients.
 - [The data model](concepts/data-model.md) — Hosts, databases, graphs, the composition forest and the dependency DAG; node types, attributes and the key axis.
 - [State machines and actions](concepts/state-machines.md) — state models, transitions, requirements, actors, effects — and why state is never written directly.
 - [Dependencies, guards and time](concepts/dependencies-and-guards.md) — the eight edge kinds, guards with lags and predicates, deadlines, and the engine's own clock.

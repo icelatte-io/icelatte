@@ -1,8 +1,9 @@
 ---
 title: Vector telemetry
-description: Samples stored as vectors on their nodes — rows and single cells, a dense and a temporal key axis, key-aligned cursors over several vectors, and the cursor kernels that fold a node's cells into one value.
+description: Samples stored as vectors — rows and single cells, a dense and a temporal key axis, key-aligned cursors, the cursor kernels.
 slug: tutorials/vector-telemetry
 category: tutorials
+features: vector-series
 ---
 
 # Vector telemetry
@@ -80,8 +81,11 @@ The second line appends three rows to the host's `samples`. Rows are separated b
 
 `read-node` shows each vector's length, its key range and a preview of its first and last cells:
 
+```sh
+icelatte-cli read-node 0
+```
+
 ```text
-$ icelatte-cli read-node 0
 node    0
 graph   ops
 type    host
@@ -104,8 +108,11 @@ mem_mib  3      0        2       0:40 1:44 2:41       0:40 1:44 2:41
 
 A column cursor lists every cell of one attribute — the node, the key, the log sequence number of the cell and its value:
 
+```sh
+icelatte-cli cursor --attr cpu
+```
+
 ```text
-$ icelatte-cli cursor --attr cpu
 node  k  lsn  value
 0     0  92   0.12
 0     1  92   0.3
@@ -118,8 +125,11 @@ node  k  lsn  value
 
 A key-aligned cursor reads the vectors of one key type together and returns one row per key, with each present cell as `value@lsn` and an absent one empty:
 
+```sh
+icelatte-cli cursor --key-type ordinal --attrs cpu,mem_mib,errors
+```
+
 ```text
-$ icelatte-cli cursor --key-type ordinal --attrs cpu,mem_mib,errors
 node  k  cpu       mem_mib  errors
 0     0  0.12@92   40@92
 0     1  0.3@92    44@92
@@ -132,21 +142,39 @@ Every cursor is one ascending sequence of `(node, key)` over every graph, so vec
 
 A kernel turns each node's cells into the rows a report needs, instead of listing them:
 
+```sh
+icelatte-cli cursor --attr cpu --kernel latest        # the cell with the greatest key
+```
+
 ```text
-$ icelatte-cli cursor --attr cpu --kernel latest        # the cell with the greatest key
 node  k  lsn  value
 0     2  92   0.05
+```
 
-$ icelatte-cli cursor --attr cpu --kernel top:2:greatest     # the two greatest cells
+```sh
+icelatte-cli cursor --attr cpu --kernel top:2:greatest     # the two greatest cells
+```
+
+```text
 node  k  lsn  value
 0     1  92   0.3
 0     2  92   0.05
+```
 
-$ icelatte-cli cursor --attr cpu --kernel agg:avg       # one value per node
+```sh
+icelatte-cli cursor --attr cpu --kernel agg:avg       # one value per node
+```
+
+```text
 node  k  lsn  value
 0     2  92   0.15666666666666665
+```
 
-$ icelatte-cli cursor --attr errors --kernel agg:sum
+```sh
+icelatte-cli cursor --attr errors --kernel agg:sum
+```
+
+```text
 node  k  lsn  value
 0     2  92   1
 ```
@@ -161,8 +189,11 @@ The kernels are `latest`, `top:<k>:<greatest|least>` and `agg:<sum|avg|min|max|c
 icelatte-cli append-cells 0 cpu 0.9 0.7
 ```
 
+```sh
+icelatte-cli cursor --attr cpu
+```
+
 ```text
-$ icelatte-cli cursor --attr cpu
 node  k  lsn  value
 0     0  92   0.12
 0     1  92   0.3
@@ -173,8 +204,11 @@ node  k  lsn  value
 
 A key-aligned cursor filters per column with `--where <attr>=<min>..<max>`, read before the other columns:
 
+```sh
+icelatte-cli cursor --key-type ordinal --attrs cpu,mem_mib --where cpu=0.1..0.5
+```
+
 ```text
-$ icelatte-cli cursor --key-type ordinal --attrs cpu,mem_mib --where cpu=0.1..0.5
 node  k  cpu       mem_mib
 0     0  0.12@92   40@92
 0     1  0.3@92    44@92
@@ -184,12 +218,20 @@ node  k  cpu       mem_mib
 
 A `Probe` has a sparse temporal key type: each cell's key is a timestamp in microseconds, given explicitly, and it must be above the vector's last key — an append below it is refused `NOT_APPENDABLE`:
 
+```sh
+icelatte-cli append-cells 1 latency_ms 1000000=42 1500000=55 2000000=38
+```
+
 ```text
-$ icelatte-cli append-cells 1 latency_ms 1000000=42 1500000=55 2000000=38
 node  1
 set   true
+```
 
-$ icelatte-cli cursor --attr latency_ms
+```sh
+icelatte-cli cursor --attr latency_ms
+```
+
+```text
 node  k        lsn  value
 1     1000000  108  42
 1     1500000  108  55

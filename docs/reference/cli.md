@@ -23,7 +23,7 @@ socket and the pid file. In the system layout they are `/var/lib/icelatte`,
 `/etc/icelatte` and `/run/icelatte`; in a user's, the XDG directories; in the
 portable layout the configuration sits beside the data.
 
-```
+```text
 /etc/icelatte/                  configuration — the administrator's
 ├── config.toml                  names its data: [host] data_dir = "/var/lib/icelatte"
 ├── policies.toml                the policy table
@@ -51,7 +51,7 @@ directory — the portable layout before its registry — is no foreign content.
 
 ## Invocation
 
-```
+```text
 icelatte-cli [GLOBAL] <command> [flags] [args]        one command, one process
 icelatte-cli [GLOBAL] script <file> | script -        many commands, one session
 icelatte-cli [GLOBAL] shell                           interactive session
@@ -95,7 +95,7 @@ defaulted inside a file, and a missing or misspelled key is refused by name,
 with the section it belongs to — a top-level table that is missing is said to
 be so. To write one, print a profile as a file and change what is needed:
 
-```
+```text
 icelatte config show dev > host.toml      # a profile as a file: dev | laptop | server | analytics
 icelatte config validate host.toml        # the strict check, before use
 icelatte-cli --config host.toml --db <key> status
@@ -115,7 +115,7 @@ to stdout.
 
 ## The client mode's door: `--connect`
 
-```
+```text
 icelatte-cli --connect "icelatte://alice@/demo" …            # the layout's socket
 icelatte-cli --connect "icelatte:///demo?host=/run/icelatte/icelatte.sock" …
 icelatte-cli --connect "icelatte://db.example.com:5432/demo?tls=verify_full&tls_ca=/etc/ca.pem" …
@@ -289,7 +289,7 @@ is schema, never a call on a command line: it is declared once in a
 schema file — `rule create amount_gte_5 attr_cmp(amount,gte,5)` — applied
 with `schema apply`, and the link names its key:
 
-```
+```text
 icelatte-cli … link 1 2 --kind guard --guard failed,auto_settle,predicate=amount_gte_5,lag=5000
 ```
 
@@ -329,7 +329,7 @@ that opened with `skip=<n>`, explicit keys) is listed by its count alone —
 `k`, `lsn` and `value` are null, and the text says `none at k = 0`. In text
 the marker is in the value column:
 
-```
+```text
 scalar  1     title  0  10   "T"
 vector  1     log    0  13   10 (the first cell of a vector of 4, k 0…3)
 vector  2     log         (a vector of 1 cell, k 2…2 — none at k = 0)
@@ -587,13 +587,21 @@ i64, a decimal or a timestamp only once the attribute is known:
 Aligned text for humans; `--format json` for machines. Both carry the same
 fields; JSON keys are sorted. Data goes to stdout, diagnostics to stderr.
 
+```sh
+icelatte-cli --dir /data/icelatte database list
 ```
-$ icelatte-cli --dir /data/icelatte database list
+
+```text
 key  database_id  path  present
 ops  2            ops   true
 pm   1            pm    true
+```
 
-$ icelatte-cli --dir /data/icelatte --format json database list
+```sh
+icelatte-cli --dir /data/icelatte --format json database list
+```
+
+```text
 {"database_id":2,"key":"ops","path":"ops","present":true}
 {"database_id":1,"key":"pm","path":"pm","present":true}
 ```
@@ -654,7 +662,7 @@ through, never written twice.
 
 ## Starting a Host: `icelatte init`
 
-```
+```text
 icelatte init [--system | --user | --dir <dir>] [--profile <name>] [--database <key>] [--subject <name>] [--tcp <ip:port>] [--password-stdin]
 ```
 
@@ -674,7 +682,7 @@ service user, which runs `init` (as `initdb` is run as `postgres`); when a
 directory cannot be made, or is another user's, `init` says so with the
 commands:
 
-```
+```text
 sudo useradd --system --home-dir /var/lib/icelatte --shell /usr/sbin/nologin icelatte
 sudo mkdir -p /etc/icelatte /var/lib/icelatte /run/icelatte
 sudo chown icelatte:icelatte /etc/icelatte /var/lib/icelatte /run/icelatte
@@ -701,15 +709,20 @@ line of stdin with `--password-stdin`, or typed twice on the tty (`password:`,
 `again:`); it is never an argument and never empty. The output lists what was
 written and says how to start and how to connect — the run of this build:
 
+```sh
+sudo -u icelatte icelatte init --password-stdin < password-file
 ```
-$ sudo -u icelatte icelatte init --password-stdin < password-file
+
+```text
 config        /etc/icelatte/config.toml
 profile       dev   as config.toml, every key in the file
 data          /var/lib/icelatte
 database      demo   id 1
 subject       admin   the role `owner`: every scope, on `demo`
 socket        /run/icelatte/icelatte.sock
+```
 
+```text
 to start:   icelatte serve
 to connect: database `demo` as `admin`, by scram_sha_256 with its password, on the socket above
 a second subject: icelatte-cli user create <name>
@@ -718,7 +731,7 @@ starter schemas:  icelatte-cli --db demo schema bundle list
 
 For a portable Host the last four lines name `--dir <dir>`:
 
-```
+```text
 to start:   icelatte serve --dir /work/scratch
 to connect: database `demo` as `admin`, by scram_sha_256 with its password, on the socket above
 a second subject: icelatte-cli --dir /work/scratch user create <name>
@@ -747,7 +760,7 @@ starter schemas:  icelatte-cli --dir /work/scratch --db demo schema bundle list
 
 ## The Host process: `icelatte serve`
 
-```
+```text
 icelatte serve [--dir <dir>] [--profile <name> | --config <file.toml>] [--database <key>]…
 ```
 
@@ -815,7 +828,7 @@ refuses a database a served Host holds (above). **It does not run as root.**
 
 ## The Host as a service: `icelatte service`
 
-```
+```text
 icelatte service — the Host as a systemd service, one per layout
 
   icelatte service install (--user | --system) [--tcp <addr>] [--database <key>]

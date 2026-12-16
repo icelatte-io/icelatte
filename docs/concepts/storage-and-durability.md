@@ -1,6 +1,6 @@
 ---
 title: Storage and durability
-description: The journal as the only authority, checkpoints and the columnar parts they write, what happens at a restart, time travel and its bound, replay identity, and what a backup is.
+description: The journal as the only authority, checkpoints and the columnar parts they write, a restart, time travel and its bound, replay identity, a backup.
 slug: concepts/storage-and-durability
 category: concepts
 ---

@@ -3,6 +3,7 @@ title: Dependencies, guards and time
 description: The eight kinds of dependency edge, what each says about source and target; guards with their lags and predicates; and the database's own clock.
 slug: concepts/dependencies-and-guards
 category: concepts
+features: derived-state
 ---
 
 # Dependencies, guards and time
@@ -33,12 +34,17 @@ A source has *succeeded* when it has reached a success terminal of its state mod
 
 **What a deficit does.** `blockers <target>` names what holds the node back — `dependency_deficit` for the four requirement kinds, `inhibited` for a veto — with a count such as `1/3 sources satisfied`. In this version a deficit is reported and does not by itself refuse an action: a person who fires a transition by hand is answered; the engine's own firings — guards — are gated by the rules of the transition they fire.
 
+```sh
+icelatte-cli blockers 3
+```
+
 ```text
-$ icelatte-cli blockers 3
 kind                transition  detail
 dependency_deficit  publish     KOFN dependency deficit for `publish`: 1/3 sources satisfied
 dependency_deficit  reject      KOFN dependency deficit for `reject`: 1/3 sources satisfied
 ```
+
+<!-- feature: derived-state -->
 
 ## Guards
 

@@ -1,6 +1,6 @@
 ---
 title: The command line and the shell
-description: The two modes of icelatte-cli — a network client and an embedded tool — and the three ways it runs a command: one per process, as a script, and in an interactive shell with live watches, transactions and paged cursors.
+description: The two modes of icelatte-cli — a network client and an embedded tool — and its three ways to run a command: one, a script, a shell.
 slug: guides/cli-and-shell
 category: guides
 ---

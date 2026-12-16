@@ -81,6 +81,7 @@ engineering/          the contract, the design documents, the research, the ledg
 | The documentation gate | `python3 tools/docs/docs.py check` |
 | Embed the example files into the pages | `python3 tools/docs/docs.py embed` |
 | Regenerate the reference pages | `ICELATTE_BLESS_REFERENCE=1 cargo test -p icelatte --test config_reference` and `… -p icelatte-tx --test reference_pages` |
+| Regenerate the grammar's keywords | `ICELATTE_BLESS_REFERENCE=1 cargo test -p icelatte-cli --bin icelatte-cli committed_lists` |
 | Run the examples against a Host | `examples/run.sh` |
 | The bootstrap from a checkout | `sh install.sh --prefix <dir> --dry-run`, then without `--dry-run` (a release build) |
 | The documentation bundle | `python3 tools/docs/docs.py bundle --out icelatte-docs-<version>.tar.gz` |
@@ -90,3 +91,4 @@ engineering/          the contract, the design documents, the research, the ledg
 | The Docker acceptance | `tools/test-evidence/verify-docker.sh` |
 | Mutation testing | `tools/mutation/README.md` |
 | The release check | `cargo run --release -p icelatte -- release --verify-tag <v…>` |
+| The release's assets, rehearsed | `tools/release/assets.sh dist` (builds the bundle and the binaries of the tree; `gh workflow run ci.yml -f tag=main` keeps them as artifacts) |

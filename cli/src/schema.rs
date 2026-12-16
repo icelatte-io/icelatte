@@ -236,6 +236,39 @@ const DECLARATIONS: [(&str, &str); 13] = [
     ("role", "create"),
 ];
 
+/// Every operation of a schema file — `entity verb` — that `parse_op` reads.
+/// Kept whole by a test that asks the parser for each pair: an operation is
+/// added to the table and to the parser together, and the keywords a site
+/// colours the language by are read off the table (`command::keywords`).
+#[cfg(test)]
+pub(crate) const SCHEMA_OPERATIONS: [(&str, &str); 25] = [
+    ("graph", "create"),
+    ("graph", "drop"),
+    ("enum", "create"),
+    ("enum", "add"),
+    ("enum", "deprecate"),
+    ("enum", "remove"),
+    ("record", "create"),
+    ("key-type", "create"),
+    ("attr", "create"),
+    ("attr", "deprecate"),
+    ("attr", "remove"),
+    ("set", "create"),
+    ("model", "create"),
+    ("state", "add"),
+    ("state", "deprecate"),
+    ("state", "remove"),
+    ("transition", "add"),
+    ("node-type", "create"),
+    ("node-type", "alter"),
+    ("node-type", "deprecate"),
+    ("index", "create"),
+    ("index", "drop"),
+    ("rule", "create"),
+    ("rule", "remove"),
+    ("role", "create"),
+];
+
 /// Read a spec (TASKS.md T-429; DEC-62): the schema file's grammar, each line
 /// a declaration of what the catalog should hold, with the fields it names.
 /// An operation in a spec is refused by name, at its line.
@@ -1788,5 +1821,36 @@ fn scope_name(scope: &Scope) -> &'static str {
         Scope::WriteAttribute => "write-attribute",
         Scope::InvokeAction => "invoke-action",
         Scope::Administer => "administer",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table of operations is the parser's whole vocabulary: every pair
+    /// of it reaches its own arm, a pair outside it is refused as no
+    /// operation, and every declaration a spec may hold is an operation.
+    #[test]
+    fn every_schema_operation_in_the_table_is_read_by_the_parser() {
+        let catalog = Catalog::fresh();
+        for (entity, verb) in SCHEMA_OPERATIONS {
+            let refused = parse_op(&catalog, entity, verb, &[])
+                .expect_err("no words are given: some argument is missing")
+                .to_string();
+            assert!(
+                !refused.contains("is not a schema op"),
+                "`{entity} {verb}` has no arm of its own: {refused}"
+            );
+        }
+        assert!(
+            parse_op(&catalog, "graph", "invent", &[])
+                .expect_err("no operation")
+                .to_string()
+                .contains("is not a schema op")
+        );
+        for declaration in DECLARATIONS {
+            assert!(SCHEMA_OPERATIONS.contains(&declaration), "{declaration:?}");
+        }
     }
 }

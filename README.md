@@ -89,6 +89,8 @@ the release binaries and starts the stack.
 Or as a service: `sh install.sh --service --user` installs the binaries of
 the checkout and runs a Host under systemd, no root needed
 ([Installation](docs/getting-started/installation.md)).
+From a release, no toolchain: the one command of the
+[Installation](docs/getting-started/installation.md) page.
 
 ## Documentation
 

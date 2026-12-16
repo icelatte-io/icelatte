@@ -360,7 +360,7 @@ pub fn markdown() -> Result<String, ConfigError> {
     let head = "\
 ---
 title: Configuration keys
-description: Every key of the host configuration file — its values, its range, how a change is applied, whether this version reads it, the four shipped profiles' values, and what it does.
+description: Every key of the host configuration — its values, its range, how a change is applied, the four shipped profiles' values.
 slug: reference/config-keys
 category: reference
 generated: true

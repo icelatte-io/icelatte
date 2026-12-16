@@ -70,6 +70,12 @@ def main() -> int:
     env = dict(os.environ, CARGO_TARGET_DIR=TARGET)
 
     if not check_only:
+        # An oracle of Python files is run on the unmutated copy first: an
+        # oracle that fails there would kill every mutant and prove nothing.
+        for rel, command in {(rel, tuple(command)) for _, rel, _, _, command in mutants if rel.endswith(".py")}:
+            baseline = subprocess.run(list(command), cwd=COPY, env=env, capture_output=True, text=True, start_new_session=True)
+            if baseline.returncode != 0:
+                sys.exit(f"the oracle fails on the unmutated copy: {' '.join(command)}\n{baseline.stderr[-2000:]}")
         PID.write_text(f"{os.getpid()}\n")
         STATUS.write_text("running\n")
         LOG.write_text("")
@@ -90,6 +96,38 @@ def main() -> int:
         else:
             path.write_text(original.replace(old, new, 1))
             began = time.time()
+            if rel.endswith(".py"):
+                # A Python mutant is read by Python before anything runs: a
+                # syntax error is no kill (ED-65), and the exit status of the
+                # oracle — run once on the unmutated copy — is the verdict.
+                read = subprocess.run([sys.executable, "-m", "py_compile", str(path)], cwd=COPY, env=env, capture_output=True, text=True)
+                took = time.time() - began
+                if read.returncode != 0:
+                    path.write_text(original)
+                    verdict, detail = "BROKEN", "does not compile"
+                else:
+                    process = subprocess.Popen(command, cwd=COPY, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+                    try:
+                        _, stderr = process.communicate(timeout=300)
+                        verdict = "SURVIVED" if process.returncode == 0 else "KILLED"
+                        detail = "every check passed" if process.returncode == 0 else stderr.strip().splitlines()[-1][:120] if stderr.strip() else f"exit {process.returncode}"
+                    except subprocess.TimeoutExpired:
+                        kill_group(process)
+                        verdict, detail = "TIMEOUT", "the oracle hung under the mutant"
+                    finally:
+                        if process.poll() is None:
+                            kill_group(process)
+                        path.write_text(original)
+                took = time.time() - began
+                elapsed = time.time() - started
+                remaining = elapsed / index * (total - index)
+                line = f"[{index}/{total}] {ident} {verdict} - {clock(took)}, {clock(elapsed)} elapsed, ~{clock(remaining)} remaining ({detail})"
+                print(line, flush=True)
+                LOG.open("a").write(line + "\n")
+                with STATUS.open("a") as status:
+                    status.write(line + "\n")
+                tally[verdict].append(ident)
+                continue
             # The test runs in a session of its own: a run that hangs is
             # killed WHOLE — a test's own children (a `icelatte serve` it
             # started) die with it. On 2026-12-08 three servers outlived the

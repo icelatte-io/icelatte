@@ -3,6 +3,7 @@ title: Audit logging
 description: Where a Host writes its log, the security channel and its events, and how the security events of a log become one export that can be verified.
 slug: guides/audit-logging
 category: guides
+features: audit-logging
 ---
 
 # Audit logging
@@ -45,6 +46,8 @@ log_rotation = "daily"
 
 An event carries a timestamp, a level, its name and its fields. Nothing secret is ever written: no password, no verifier, no session secret.
 
+<!-- feature: audit-logging -->
+
 ## Export and verify
 
 `audit export` reads one or more JSON log files and writes the security channel's events as one JSON Lines file:
@@ -54,8 +57,11 @@ icelatte-cli audit export --log server.log.2026-12-12 --log server.log.2026-12-1
 icelatte-cli audit verify audit.jsonl
 ```
 
+```sh
+icelatte-cli audit export --log server.log.2026-12-13 --to audit.jsonl
+```
+
 ```text
-$ icelatte-cli audit export --log server.log.2026-12-13 --to audit.jsonl
 records  15
 digest   sha256:44937d855f1ee881d6cde3e1b3fc2409c419cc9b1306b90b5db9b0eba86b5e0e
 first    2026-12-13T13:47:48.082117296Z
@@ -64,8 +70,13 @@ logs     1
 lines    22
 skipped  7
 path     /home/alex/audit.jsonl
+```
 
-$ icelatte-cli audit verify audit.jsonl
+```sh
+icelatte-cli audit verify audit.jsonl
+```
+
+```text
 records   15
 digest    sha256:44937d855f1ee881d6cde3e1b3fc2409c419cc9b1306b90b5db9b0eba86b5e0e
 first     2026-12-13T13:47:48.082117296Z

@@ -1,8 +1,9 @@
 ---
 title: The pooler
-description: icelatte-pooler, the first-party sidecar that absorbs connection churn — what it does to the wire, its configuration file, the Host's policy for it, and what a client can count on.
+description: icelatte-pooler, the first-party sidecar that absorbs connection churn — its wire, its configuration, the Host's policy for it.
 slug: guides/pooler
 category: guides
+features: pooler
 ---
 
 # The pooler — `icelatte-pooler`
@@ -25,6 +26,8 @@ Every frame is forwarded as it is, with four edits the protocol asks of a proxy 
 | `RESUME`, `CANCEL` | client → upstream | After a replaced upstream the Host holds a newer token and secret than the client does; both frames are rewritten to the Host's |
 
 The upstream leg speaks the protocol as a client does: `HELLO` in plaintext, `PARAMS`, then `STARTTLS` — the Host's TCP listener carries no implicit TLS. A replaced upstream repeats that, then resumes by the Host's token and authenticates with `pooler_token`.
+
+<!-- feature: pooler -->
 
 ## The configuration file
 

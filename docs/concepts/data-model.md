@@ -1,15 +1,16 @@
 ---
 title: The data model
-description: Hosts, databases and graphs; nodes in a composition forest and dependency edges in a DAG; node types, attribute sets, scalar and vector attributes, and the one key axis a node has.
+description: Hosts, databases and graphs; nodes in a composition forest and dependency edges in a DAG; node types, attribute sets, scalar and vector attributes.
 slug: concepts/data-model
 category: concepts
+features: derived-state vector-series
 ---
 
 # The data model
 
 ## The hierarchy
 
-```
+```text
 Host → database → graph → node
 ```
 
@@ -45,6 +46,8 @@ node-type create task "Task" --model task_flow --key-type ordinal --parent proje
 ```
 
 Every key in a schema — a graph, a type, an attribute, a state, a transition — matches `^[a-z][a-z0-9_]{0,63}$`: a lowercase letter, then lowercase letters, digits and underscores, up to 64 characters.
+
+<!-- feature: vector-series -->
 
 ## Attributes: scalar and vector
 

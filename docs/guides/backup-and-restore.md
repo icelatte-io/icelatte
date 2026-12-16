@@ -1,6 +1,6 @@
 ---
 title: Backup and restore
-description: A consistent backup with database export, a verified restore with database import, the replay-identity check of verify, and the rebuild from a snapshot that recovers a database whose journal is damaged.
+description: A consistent backup with database export, a verified restore with import, the replay-identity check of verify, the rebuild from a snapshot.
 slug: guides/backup-and-restore
 category: guides
 ---

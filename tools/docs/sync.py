@@ -109,6 +109,25 @@ class Client:
                 return None, etag, 304
             return json.load(response), response.headers.get("ETag", ""), 200
 
+    def get_pages(self, path, etag=None):
+        """`(items, etag, status)` of a list that may span pages. Every page is
+        followed (`Link: rel="next"`): a repository of a hundred tags and more
+        has its oldest versions past the first page, and "every tag" is meant.
+        The ETag is the first page's — the one that says whether the list
+        changed. `status` is 304 with `items` empty when it did not."""
+        items, first_etag, url, pages = [], "", f"{self.api}{path}", 0
+        while url and pages < 100:
+            with self._open(url, etag=etag if pages == 0 else None) as response:
+                status = response.status if hasattr(response, "status") else response.code
+                if status == 304:
+                    return None, etag, 304
+                items.extend(json.load(response))
+                if pages == 0:
+                    first_etag = response.headers.get("ETag", "")
+                url = _next_page(response.headers.get("Link", ""))
+            pages += 1
+        return items, first_etag, 200
+
     def download(self, url, etag=None):
         with self._open(url, headers={"Accept": "application/octet-stream"}, etag=etag) as response:
             status = response.status if hasattr(response, "status") else response.code
@@ -121,6 +140,12 @@ class Client:
 
     def archive_url(self, ref):
         return f"{self.codeload}/{self.owner}/{self.name}/tar.gz/{ref}"
+
+
+def _next_page(link):
+    """The address `rel="next"` names in a `Link` header, or nothing."""
+    match = re.search(r'<([^>]+)>\s*;\s*rel="next"', link or "")
+    return match.group(1) if match else ""
 
 
 # ---- versions ------------------------------------------------------------------
@@ -143,8 +168,8 @@ def version_key(tag):
 
 def versions(client):
     """Every `v…` tag with a release's state and assets, newest first."""
-    releases, _, _ = client.get_json(client.repo_path("/releases?per_page=100"))
-    tags, _, _ = client.get_json(client.repo_path("/tags?per_page=100"))
+    releases, _, _ = client.get_pages(client.repo_path("/releases?per_page=100"))
+    tags, _, _ = client.get_pages(client.repo_path("/tags?per_page=100"))
     if releases is None or tags is None:
         raise SyncError("GitHub answered nothing")
     by_tag = {r["tag_name"]: r for r in releases}
@@ -172,8 +197,12 @@ def latest_tag(client):
     found = versions(client)
     if not found:
         raise SyncError("no `v…` tag is published")
-    stable = [v for v in found if not v["prerelease"]]
-    return (stable or found)[0]["tag"]
+    # A draft is no release: its documentation is not published. Among the
+    # published versions first, and among all the tags only when none is.
+    published = [v for v in found if v["published"]]
+    candidates = published or found
+    stable = [v for v in candidates if not v["prerelease"]]
+    return (stable or candidates)[0]["tag"]
 
 
 # ---- the content key ------------------------------------------------------------
@@ -277,7 +306,7 @@ def _from_release(client, tag, dest):
 
 def _asset_bytes(client, asset):
     if client.token:
-        data = client.download(client.repo_path(f"/releases/assets/{asset['id']}"))
+        data = client.download(f"{client.api}{client.repo_path(f'/releases/assets/{asset['id']}')}")
     else:
         data = client.download(asset["browser_download_url"])
     if data is None:
@@ -287,6 +316,12 @@ def _asset_bytes(client, asset):
 
 def _from_archive(archive, dest):
     members = _members(archive)
+    # Before anything is read or written: a member that leaves its directory
+    # is refused by name, wherever under the prefix it claims to stand — not
+    # skipped, for a skipped member is a guess about what it was doing here.
+    for name in members:
+        if not _safe(name):
+            raise SyncError(f"the archive holds `{name}`, which leaves its directory")
     prefixes = {name.split("/", 1)[0] for name in members if "/" in name}
     if len(prefixes) != 1:
         raise SyncError("the archive is not one repository's")
@@ -378,13 +413,16 @@ def selftest():
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
     archive_bytes = archive.getvalue()
-    # An archive that tries to leave its directory.
+    # An archive with a whole documentation and one member that leaves its
+    # directory, outside `docs/`: refused by that member, and by nothing else
+    # first (a two-byte manifest used to be refused before it was reached).
     evil = io.BytesIO()
     with tarfile.open(fileobj=evil, mode="w:gz") as tar:
         for name in ("docs/README.md", "docs/manifest.json", "../escape.md"):
+            data = (root / name).read_bytes() if not name.startswith("..") else b"x\n"
             info = tarfile.TarInfo(f"x/{name}")
-            info.size = 2
-            tar.addfile(info, io.BytesIO(b"x\n"))
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
     evil_bytes = evil.getvalue()
     tree_sha = "1" * 40
     state = {"sha": tree_sha}
@@ -408,6 +446,9 @@ def selftest():
             if path == "/api/repos/o/r/releases":
                 files = f"http://{self.headers.get('Host')}/files/"
                 releases = [
+                    # Newer than every published release, and a draft.
+                    {"tag_name": "v0.2.0", "prerelease": False, "draft": True, "assets": [
+                        {"id": 9, "name": "icelatte-docs-v0.2.0.tar.gz", "browser_download_url": files + "bundle.tar.gz"}]},
                     {"tag_name": "v0.1.0-alpha.2", "prerelease": True, "draft": False, "assets": [
                         {"id": 7, "name": "icelatte-docs-v0.1.0-alpha.2.tar.gz", "browser_download_url": files + "bundle.tar.gz"},
                         {"id": 8, "name": "icelatte-docs-v0.1.0-alpha.2.tar.gz.sha256", "browser_download_url": files + "bundle.tar.gz.sha256"}]},
@@ -415,13 +456,25 @@ def selftest():
                 ]
                 self._send(200, json.dumps(releases).encode())
             elif path == "/api/repos/o/r/tags":
-                self._send(200, json.dumps([{"name": "v0.1.0-alpha.1", "commit": {"sha": "a" * 40}}, {"name": "v0.1.0-alpha.2", "commit": {"sha": "b" * 40}}, {"name": "t529-dec56", "commit": {"sha": "e" * 40}}]).encode())
+                # The tags span two pages, the newest first, as GitHub lists them.
+                first = [{"name": "v0.2.0", "commit": {"sha": "d" * 40}}, {"name": "v0.1.0-alpha.2", "commit": {"sha": "b" * 40}}, {"name": "t529-dec56", "commit": {"sha": "e" * 40}}]
+                second = [{"name": "v0.1.0-alpha.1", "commit": {"sha": "a" * 40}}, {"name": "v0.1.0-alpha.0", "commit": {"sha": "c" * 40}}]
+                page = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("page", ["1"])[0]
+                if page == "2":
+                    self._send(200, json.dumps(second).encode())
+                elif none == '"tags-1"':
+                    # A list answers a conditional request like any other resource.
+                    self._send(304, b"", headers={"ETag": '"tags-1"'})
+                else:
+                    self._send(200, json.dumps(first).encode(), headers={"ETag": '"tags-1"', "Link": f'<http://{self.headers.get("Host")}/api/repos/o/r/tags?per_page=100&page=2>; rel="next"'})
             elif path.endswith(":docs"):
                 if none == f'"{tree_sha}"':
                     self._send(304, b"", headers={"ETag": f'"{tree_sha}"'})
                 else:
                     sha = "not-a-tree-id" if path.endswith("bad:docs") else tree_sha
                     self._send(200, json.dumps({"sha": sha, "tree": []}).encode(), headers={"ETag": f'"{sha}"'})
+            elif path == "/api/repos/o/r/releases/assets/9":
+                self._send(200, bundle.read_bytes(), "application/octet-stream")
             elif path in ("/api/repos/o/r/releases/assets/7", "/files/bundle.tar.gz"):
                 self._send(200, bundle.read_bytes(), "application/octet-stream")
             elif path in ("/api/repos/o/r/releases/assets/8", "/files/bundle.tar.gz.sha256"):
@@ -441,10 +494,15 @@ def selftest():
     client = Client(api=f"{base}/api", codeload=f"{base}/codeload", repo="o/r", token="")
     try:
         found = versions(client)
-        ok([v["tag"] for v in found] == ["v0.1.0-alpha.2", "v0.1.0-alpha.1"], "versions are the v… tags, newest first, without the task tags")
+        ok([v["tag"] for v in found] == ["v0.2.0", "v0.1.0-alpha.2", "v0.1.0-alpha.1", "v0.1.0-alpha.0"], "versions are the v… tags of every page, newest first, without the task tags")
+        tags_path = client.repo_path("/tags?per_page=100")
+        items, etag, status = client.get_pages(tags_path)
+        ok(len(items) == 5 and etag == '"tags-1"' and status == 200, "a list of two pages is whole, and its ETag is its first page's")
+        ok(client.get_pages(tags_path, etag=etag) == (None, etag, 304), "an unchanged list answers 304 to its ETag, before any page is read")
         refuses(lambda: versions(Client(api=f"{base}/nothing", codeload=f"{base}/codeload", repo="o/r", token="")), "an API that answers nothing")
-        ok(all(v["prerelease"] for v in found) and found[0]["published"], "a prerelease is named, and a published release is published")
-        ok(latest_tag(client) == "v0.1.0-alpha.2", "latest is the newest version")
+        ok([v["published"] for v in found] == [False, True, True, False], "published is a release that is no draft; a draft or a bare tag is not")
+        ok(not found[0]["prerelease"] and all(v["prerelease"] for v in found[1:]), "a prerelease is named")
+        ok(latest_tag(client) == "v0.1.0-alpha.2", "latest is the newest published version — never a draft")
 
         state_file = work / "state.json"
         ok(docs_key(client, "main", state_file) == (tree_sha, True), "a first key is the tree id")
@@ -455,6 +513,11 @@ def selftest():
         dest = work / "release"
         how = fetch(client, "latest", dest)
         ok("release asset" in how and ".sha256" in how, f"latest is taken from its release asset ({how})")
+        with_token = Client(api=f"{base}/api", codeload=f"{base}/codeload", repo="o/r", token="s3cret")
+        how = fetch(with_token, "latest", work / "authenticated")
+        ok("release asset" in how and ".sha256" in how, f"with a token the asset is downloaded through the API ({how})")
+        verify(work / "authenticated")
+        refuses(lambda: fetch(client, "v0.2.0", work / "draft"), "a draft release: its asset is not taken, and its archive is not looked for")
         report = verify(dest)
         ok((dest / "docs" / "manifest.json").is_file() and (dest / "CHANGELOG.md").is_file(), "the bundle holds docs/ and the included changelog")
         ok(not (dest / "src").exists(), "nothing of the source is in the bundle")
@@ -470,7 +533,16 @@ def selftest():
         ok("main" in how, f"next is the branch's archive ({how})")
         verify(dest)
 
-        refuses(lambda: fetch(client, "v9.9.9", work / "evil"), "an archive that leaves its directory")
+        def message(callable_):
+            try:
+                callable_()
+            except SyncError as e:
+                return str(e)
+            return ""
+        hostile = Client(api=f"{base}/api", codeload=f"{base}/evil", repo="o/r", token="")
+        said = message(lambda: fetch(hostile, "v9.9.9", work / "evil"))
+        ok("leaves its directory" in said and "escape.md" in said, f"an archive that leaves its directory is refused by that member, by name ({said})")
+        ok(not (work / "evil").exists() or not any((work / "evil").iterdir()), "and nothing of it is written")
 
         (work / "bundle.tar.gz.sha256").write_text("0" * 64 + "  bundle.tar.gz\n")
         corrupt = work / "corrupt"

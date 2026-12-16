@@ -41,15 +41,28 @@ icelatte-cli --config host.toml --db demo status
 
 `config validate` answers in one line for a file it can read, and names the key for one it cannot:
 
-```text
-$ icelatte config validate host.toml
-config OK: host.toml
+```sh
+icelatte config validate host.toml
+```
 
-$ icelatte config validate host.toml
+```text
+config OK: host.toml
+```
+
+```sh
+icelatte config validate host.toml
+```
+
+```text
 config INVALID: host.toml
 parameter `network.keepalive_interval_ms` = 5 ms outside safety clamp [100, 3600000] ms
+```
 
-$ icelatte config validate host.toml
+```sh
+icelatte config validate host.toml
+```
+
+```text
 config INVALID: host.toml
 unknown field `keepalive_missis`, expected one of `max_frame_bytes`, `credit_frames`, … (in section `[network]`)
 ```

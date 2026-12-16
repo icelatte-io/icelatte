@@ -1,8 +1,9 @@
 ---
 title: Security and grants
-description: How a connection is authenticated — the policy table and its methods — and what an authenticated subject may do: roles, the five scopes and grants over the containment tree.
+description: How a connection is authenticated — the policy table and its methods — and what a subject may do: roles, the five scopes and grants over the tree.
 slug: concepts/security-and-grants
 category: concepts
+features: security-and-grants
 ---
 
 # Security and grants
@@ -24,6 +25,8 @@ icelatte-cli --dir ./my-host --db demo user drop alice
 The password is never an argument. Each subject's verifier is stored in the secrets file (`auth.verifier_path`), mode 0600, in the form PostgreSQL and libpq exchange; every change is one event of the security audit log, naming the subject and never a verifier. A missing secrets file named by `auth.verifier_path` is refused by both `icelatte serve` and `icelatte-cli user` — only `icelatte init` or `user create --secrets <file>` initializes a new secrets file. A subject that holds a grant cannot be dropped (`HAS_DEPENDENTS`) — revoke first; and because the check opens the database, it cannot run while a Host serves it.
 
 A running Host reloads `secrets.toml` and `identity.toml` dynamically when either file changes on disk (and on an admin `ReloadPolicyTable` call): a subject created, updated, or dropped takes effect for subsequent connections without a restart. A malformed, unreadable, or missing replacement leaves the previous verifiers and identity map in force and records a warning on the security audit channel.
+
+<!-- feature: security-and-grants -->
 
 ## The policy table
 

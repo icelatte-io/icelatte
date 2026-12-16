@@ -3,11 +3,12 @@ title: Installation
 description: What IcelatteDB needs, how it is installed, run as a service or in Docker, the three layouts a Host lives in, and where every file goes.
 slug: getting-started/installation
 category: getting-started
+features: installation service
 ---
 
 # Installation
 
-IcelatteDB ships as two binaries and a Docker image. One script installs the binaries onto the `PATH`, and one command runs a Host as a service of a user or of the system. There is no system package in this version: the binaries are built from the source, and a Host is initialized by one command that writes every file it needs.
+IcelatteDB ships as three binaries — a server, a command-line tool and a pooler — and a Docker image. One script installs the binaries onto the `PATH`, and one command runs a Host as a service of a user or of the system. There is no system package in this version: the binaries are built from the source, and a Host is initialized by one command that writes every file it needs.
 
 ## Requirements
 
@@ -23,23 +24,22 @@ A Host does not run as root. In the system layout an administrator creates its d
 
 ## Install
 
-```sh
-git clone https://github.com/icelatte-io/icelatte.git
-cd icelatte
-sh install.sh
-```
-
-`install.sh` builds the release binaries of the checkout and installs them into `~/.local/bin` (`/usr/local/bin` when run as root). `--prefix <dir>` — or `PREFIX=<dir>` — names another place, an absolute path. When that place is not on the `PATH`, the script says so and gives the line that adds it. It ends by asking each binary its version: what is installed is what runs. `--dry-run` prints every step and does nothing.
-
-An archive of the two binaries installs the same way, from a file or from a URL:
+A release carries the three binaries — `icelatte`, `icelatte-cli` and `icelatte-pooler` — built static for Linux on x86-64, and a script that puts them on the `PATH`. One command, with the version in both places:
 
 ```sh
-sh install.sh --archive icelatte-<version>-<platform>.tar.gz
-sh install.sh --archive https://example.org/icelatte-0.1.0-x86_64-linux.tar.gz
-sh install.sh --version 0.1.0
+curl -fsSL https://github.com/icelatte-io/icelatte/releases/download/v0.1.0-alpha.2/install.sh | sh -s -- --version 0.1.0-alpha.2
 ```
 
-`--version` names the archive a release publishes under that name, on the project's releases page (`ICELATTE_RELEASES` points the script at another place). An archive holds the two binaries, `icelatte` and `icelatte-cli`; its checksum sits beside it, in `<archive>.sha256` — the line `sha256sum` writes — and an archive without a checksum, or that is not what its checksum names, is refused.
+The script downloads that release's archive, checks it against the checksum beside it, installs into `~/.local/bin` (`/usr/local/bin` when run as root) and ends by asking each binary its version: what is installed is what runs. When that directory is not on the `PATH`, the script says so and gives the line that adds it. `--prefix <dir>` — or `PREFIX=<dir>` — names another place, an absolute path; `--dry-run` prints every step and does nothing. From a checkout the same script builds the release binaries instead (`cargo build --release`) and installs them; the [releases page](https://github.com/icelatte-io/icelatte/releases) lists every version.
+
+An archive can be installed by hand too, from a file or from a URL — the script refuses one without its checksum, one that is not what the checksum names, and one that holds a file outside its tree:
+
+```sh
+sh install.sh --archive icelatte-v<version>-x86_64-unknown-linux-musl.tar.gz
+sh install.sh --archive https://example.org/icelatte-v0.1.0-alpha.2-x86_64-unknown-linux-musl.tar.gz
+```
+
+The archive's name carries the target triple: the libc and the ABI it was built for. Linux is built on musl, static, so that one archive runs on every distribution.
 
 `--service` installs the Host as a service once the binaries are in place — [Run as a service](#run-as-a-service) describes what it runs.
 
@@ -116,6 +116,8 @@ sudo -u icelatte icelatte init
 printf '%s\n' "$ICELATTE_PASSWORD" | icelatte init --dir ./my-host --profile dev --password-stdin
 icelatte serve --dir ./my-host
 ```
+
+<!-- feature: service -->
 
 ## Run as a service
 
