@@ -988,7 +988,24 @@ fn a_release_s_copy_installs_its_release_with_nothing_named() {
     // An archive named on a release's copy is the source — the copy's version
     // is a default, not a second source; `--version` beside `--archive` still
     // names two.
-    let by_hand = release(&scratch.path().join("by-hand"), "p", true, false);
+    // Told apart by its content: the stand-ins of this archive say so.
+    let hand = scratch.path().join("by-hand");
+    fs::create_dir_all(hand.join("icelatte-by-hand/bin")).expect("a directory");
+    for binary in ["icelatte", "icelatte-cli"] {
+        fs::write(
+            hand.join(format!("icelatte-by-hand/bin/{binary}")),
+            format!("#!/bin/sh\necho \"{binary} by-hand\"\n"),
+        )
+        .expect("a stand-in");
+        fs::set_permissions(
+            hand.join(format!("icelatte-by-hand/bin/{binary}")),
+            fs::Permissions::from_mode(0o755),
+        )
+        .expect("it runs");
+    }
+    tar(&hand, &["-czf", "by-hand.tar.gz", "icelatte-by-hand"]);
+    let by_hand = hand.join("by-hand.tar.gz");
+    write_checksum(&by_hand);
     fs::remove_dir_all(&prefix).expect("uninstalled by hand");
     let (code, out, err) = run(
         &env,
@@ -1000,7 +1017,13 @@ fn a_release_s_copy_installs_its_release_with_nothing_named() {
         ],
     );
     assert_eq!(code, 0, "{out}{err}");
-    assert!(prefix.join("bin/icelatte-cli").is_file(), "{out}");
+    // What was installed is what the named archive holds — not the copy's
+    // own release, which is at hand here too.
+    assert_eq!(
+        fs::read_to_string(prefix.join("bin/icelatte-cli")).expect("installed"),
+        "#!/bin/sh\necho \"icelatte-cli by-hand\"\n",
+        "{out}"
+    );
     let (code, out, err) = run(
         &env,
         &[

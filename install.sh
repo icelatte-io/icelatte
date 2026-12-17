@@ -186,7 +186,7 @@ done
 # A release's address that names nothing — a release withdrawn, a network
 # that does not reach it — is refused saying which it came from.
 [ -z "$VERSION" ] || HINT=" — this release has: $(platforms)"
-[ -n "$VERSION" ] && ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"
+[ -n "$ARCHIVE" ] || [ -z "$VERSION" ] || ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"
 [ "$SERVICE" -eq 1 ] || [ -z "$MODE" ] || refuse "--$MODE says which service: it needs --service"
 [ "$SERVICE" -eq 0 ] || [ -n "$MODE" ] || refuse "--service needs --user or --system"
 [ "$SERVICE" -eq 1 ] || [ -z "$TCP" ] || refuse "--tcp is the service's: it needs --service"

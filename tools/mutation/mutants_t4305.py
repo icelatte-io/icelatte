@@ -31,7 +31,8 @@ MUTANTS = [
     ('I40', IN, 'VERSION="${ICELATTE_VERSION:-}"', 'VERSION="x"', LS),
     ('I41', IN, '            VERSION="$2"\n            NAMED=1\n', '            VERSION="$2"\n            NAMED=0\n', LS),
     ('I42', IN, '[ -n "$ARCHIVE" ] && [ "$NAMED" -eq 1 ] && refuse', '[ -n "$ARCHIVE" ] && [ "$NAMED" -eq 2 ] && refuse', LS),
-    ('I43', IN, '[ -n "$VERSION" ] && ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"', '[ -n "$VERSION" ] && ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION}-$(target).tar.gz"', LS),
+    ('I43', IN, '[ -n "$ARCHIVE" ] || [ -z "$VERSION" ] || ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"', '[ -n "$ARCHIVE" ] || [ -z "$VERSION" ] || ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION}-$(target).tar.gz"', LS),
+    ('I56', IN, '[ -n "$ARCHIVE" ] || [ -z "$VERSION" ] || ARCHIVE=', '[ -z "$VERSION" ] || ARCHIVE=', LS),
     # --- install.sh: the platforms a release has.
     ('I44', IN, 'PLATFORMS="x86_64-unknown-linux-musl aarch64-unknown-linux-musl"', 'PLATFORMS="x86_64-unknown-linux-musl"', LS),
     ('I45', IN, '        x86_64-unknown-linux-*) echo "Linux on x86-64" ;;', '        x86_64-unknown-linux-*) echo "Linux" ;;', LS),

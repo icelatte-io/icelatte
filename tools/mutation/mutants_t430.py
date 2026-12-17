@@ -150,7 +150,7 @@ MUTANTS = [
     ('I14', IN, '    set -- service install "--$MODE"', '    set -- service install "--user"', LS),
     ('I15', IN, '    [ -z "$TCP" ] || set -- "$@" --tcp "$TCP"', '    [ -z "$TCP" ] || set -- "$@"', LS),
     ('I16', IN, '    exec "$PREFIX/bin/icelatte" "$@"', '    exec "$PREFIX/bin/icelatte"', LS),
-    ('I17', IN, '[ -n "$VERSION" ] && ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"', '[ -n "$VERSION" ] && ARCHIVE="$RELEASES/${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"', LS),
+    ('I17', IN, '[ -n "$ARCHIVE" ] || [ -z "$VERSION" ] || ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"', '[ -n "$ARCHIVE" ] || [ -z "$VERSION" ] || ARCHIVE="$RELEASES/${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"', LS),
     ('I18', IN, '        x86_64 | amd64) machine=x86_64 ;;', '        x86_64 | amd64) machine=amd64 ;;', LS),
     ('I19', IN, '    if [ -f "$dir/Cargo.toml" ] && [ -d "$dir/crates/icelatte" ]; then', '    if [ -f "$dir/Cargo.toml" ]; then', LS),
     # --- install.sh: the dry run.
