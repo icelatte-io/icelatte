@@ -157,10 +157,9 @@
     are the site's to make and to send (`DEC-64`; their content specifications are
     `02b-diagram-specifications.md`), committed under `docs/assets/` when they arrive;
     and `03-comparison-ground.md`, which grounds `concepts/when-to-use.md` — that page
-    waits for it and nothing else does. **Then, on the auditor's approval:** cut
-    `v0.1.0-alpha.2` (`icelatte release --cut [--push]`; the tag's job
-    attaches the bundle, the binaries and `install.sh` as a draft; the owner
-    publishes it), then `M4.3` (`T-431`, the first SDK).
+   waits for it and nothing else does. The cut of `v0.1.0-alpha.2` is item
+   2's (`DEC-65`: before the audit, not after it); `M4.3` (`T-431`, the
+   first SDK) waits for the owner.
 2. **The cut of `v0.1.0-alpha.2`, before the third audit (`DEC-65`):**
    `icelatte release --cut --push` on a clean tree (VERSIONING §6: steps 1–3
    by the command; step 4 — these ledgers — done); the tag's run attaches the
@@ -185,43 +184,13 @@
 5. **What the owner owes the site, later:** a webhook on the repository once
    the site's receiver is deployed, and the publishing of each release after
    its draft is reviewed.
-6. **The mailbox of the service accounts** (the Docker ID's; the owner's
-   choice, 2026-12-17): `icelatte.io` is delegated to REG.RU's nameservers
-   and carries no MX, no SPF and no DMARC — mail to the domain is not
-   delivered. `icelatte.io` is not the owner's (Apple's nameservers). The free
-   routes read from the providers' pages: Cloudflare Email Service (forwarding;
-   needs the zone on Cloudflare), Zoho Mail's free plan (one domain, five
-   users, webmail only), Improvmx (forwarding). Role addresses — `docker@`,
-   `admin@`, `security@` — not a person's. The owner's direction: Zoho first,
-   and in parallel the price of Google. Read 2026-12-17: Google Workspace's
-   pricing page shows no price for its three paid plans from this network
-   (only *Enterprise — contact sales*); a rendered capture of 2026-11-18
-   (US) shows Starter at $7 per user per month on the annual commitment
-   (Standard $14, Plus $22; a 14-day trial at no cost). Zoho's free sign-up:
-   `mail.zoho.com/signup?type=org&plan=free`; it asks for a mobile number
-   that receives a text, and "the free plan may not be available in certain
-   regions". One provider holds the domain's MX records at a time. **Done
-   2026-12-17:** the owner bought REG.RU's mail hosting and made
-   `docker@icelatte.io`; public DNS read the same day: MX `mxs1.reg.ru`
-   (5), `mxs2.reg.ru` (10); SPF, DKIM (`dkim._domainkey`) and DMARC
-   (`p=none`) present; the site's A records unchanged. Google Workspace
-   cannot be bought from this network: its sign-up answers 404 (the owner
-   saw it); Zoho's page showed the owner sign-in only. **The Docker ID
-   `icelatte` exists** (2026-12-17 11:58 UTC; no repository yet). The
-   repository's Actions allow-list was widened by this session the same
-   day, read back as: GitHub's own actions;
-   `dtolnay/rust-toolchain@*`, `Swatinem/rust-cache@*`,
-   `docker/setup-buildx-action@*`, `docker/login-action@*`,
-   `docker/metadata-action@*`, `docker/build-push-action@*` (the two
-   Docker patterns will be pinned to commits in the workflow of `T-430.6`).
-   The public repository `icelattedb/icelatte` exists (2026-12-17, public,
-   with its description); two-factor authentication on the Docker ID is
-   on; the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`
-   exist (12:13 UTC, values never read here). The token never expires (the
-   owner's choice, 2026-12-17): nothing to renew; it is revoked in Docker
-   Hub the day it is suspected or no longer used, and replaced in the one
-   secret. The
-   registry prerequisites of `SQ-91` are closed; nothing is pushed yet.
+6. **The mailbox of the service accounts** (the owner's choice, 2026-12-17):
+   REG.RU's mail hosting carries `icelatte.io` — MX `mxs1.reg.ru` (5),
+   `mxs2.reg.ru` (10), SPF, DKIM (`dkim._domainkey`) and DMARC (`p=none`);
+   `docker@icelatte.io` is the Docker ID's address. Google Workspace cannot
+   be bought from this network (its sign-up answers 404); Zoho's page showed
+   the owner sign-in only. One provider holds a domain's MX records at a
+   time.
 
 ## Session Notes (2026-12-13 → 2026-12-17)
 
