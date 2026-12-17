@@ -160,6 +160,11 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
         "one leg's failure is no reason to leave another unchecked"
     );
     assert_eq!(legs["runs-on"].as_str(), Some("${{ matrix.runner }}"));
+    assert_eq!(
+        legs["permissions"]["packages"].as_str(),
+        Some("write"),
+        "a leg pushes its image by digest"
+    );
     let legs_list = legs["strategy"]["matrix"]["include"]
         .as_vec()
         .expect("the legs of the matrix:");

@@ -92,6 +92,9 @@ jobs:
             runner: ubuntu-24.04-arm
             platform: arm64
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v5
         with:
