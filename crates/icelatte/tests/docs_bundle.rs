@@ -239,7 +239,7 @@ fn the_bundle_declares_what_the_site_reads() {
 
     let (members, held) = build(
         "release.tar.gz",
-        &["--tag", "v0.1.0-alpha.2", "--date", "2026-12-20"],
+        &["--tag", "v0.1.0-alpha.3", "--date", "2026-12-20"],
     );
     let manifest = json(&read(&held, "docs/manifest.json"));
     let mut declared: Vec<String> = manifest["files"]
@@ -263,8 +263,8 @@ fn the_bundle_declares_what_the_site_reads() {
     );
     let llms = read(&held, "llms.txt");
     assert!(
-        llms.contains("(/docs/v0.1.0-alpha.2/getting-started/quickstart)")
-            && llms.contains("(/docs/v0.1.0-alpha.2/CHANGELOG)")
+        llms.contains("(/docs/v0.1.0-alpha.3/getting-started/quickstart)")
+            && llms.contains("(/docs/v0.1.0-alpha.3/CHANGELOG)")
             && !llms.contains("/docs/next/"),
         "a release's map leads by the addresses of its version: {llms}"
     );

@@ -8,6 +8,8 @@ and, where a contract decision is involved, its DEC.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.2] — 2026-12-17
+
 ### Added
 
 - **The documentation the site needs (T-430.1–T-430.4, DEC-64).** A

@@ -292,10 +292,16 @@ fn every_crate_of_this_repository_inherits_the_one_version() {
         version.starts_with("0.1.0-"),
         "the pre-1.0.0 line: {version}"
     );
-    // And the real repository passes its own check today.
+    // And the real repository passes its own check today — or carries nothing
+    // to release: the state right after a bump, where the only refusal is
+    // that there is nothing to cut.
     let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).expect("the changelog");
     let unreleased = parse_unreleased(&changelog).expect("it is in shape");
-    assert!(!unreleased.is_empty(), "main carries work to release");
+    if unreleased.is_empty()
+        && let Err(err) = release::run(&root, Options::default())
+    {
+        assert!(err.to_string().contains("nothing to cut"), "{err}");
+    }
 }
 
 /// A git repository with a changelog, a Cargo.toml on the line and commits —
