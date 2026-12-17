@@ -137,8 +137,12 @@
   hand here against `icelattedb/icelatte:edge`. CI #225 green in every job.
   Open: `ED-125` (the kit's Docker stage needs static binaries), `ED-126`
   (two actions not pinned), `ED-127` (run #221's one failure, log missing).
+- **Cut — `v0.1.0-alpha.2` (2026-12-17, `2688c1b`):** the first release with
+  binaries for two platforms, a bootstrap that needs no version, and an image
+  on both registries; a draft until the owner publishes it. `main` carries
+  `0.1.0-alpha.3`.
 - **Aligned execution sequence (AGENTS rule 16):**
-   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.4 complete, in review; T-430.5, T-430.6 scheduled by `DEC-65`) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.6 complete, in review) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
@@ -160,20 +164,19 @@
    waits for it and nothing else does. The cut of `v0.1.0-alpha.2` is item
    2's (`DEC-65`: before the audit, not after it); `M4.3` (`T-431`, the
    first SDK) waits for the owner.
-2. **The cut of `v0.1.0-alpha.2`, before the third audit (`DEC-65`):**
-   `icelatte release --cut --push` on a clean tree (VERSIONING §6: steps 1–3
-   by the command; step 4 — these ledgers — done); the tag's run attaches the
-   archives of both platforms, the bundle, the bootstrap that carries the
-   version and `SHA256SUMS` to a draft, and publishes the images by version
-   and as `latest`. Then the owner's: publish the draft **without the
-   pre-release flag** (so `releases/latest` is it) and make the GHCR package
-   public (`ghcr.io/icelatte-io/icelatte` — private after its first push;
-   Docker Hub is public). Then step 7: `main` carries `0.1.0-alpha.3` and a
-   new *Unreleased*. The third audit's kit waits on `ED-125`. The registry
-   prerequisites that were the owner's (done): the Docker ID `icelatte` —
-   a login of its own with a mailbox the company keeps; the public repository
-   `icelattedb/icelatte`; the secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`
-   (the token never expires); the Actions allow-list widened by this session.
+2. **`v0.1.0-alpha.2` is cut (2026-12-17, tag `2688c1b`, run #226 green in
+   every job); `main` carries `0.1.0-alpha.3` (`9e95c54`).** A draft release
+   holds the eight assets: the archives of both platforms (12.3 and 13.0 MB),
+   the bundle, the bootstrap that carries the version, `SHA256SUMS`. On both
+   registries: `0.1.0-alpha.2`, `v0.1.0-alpha.2`, `latest` at one digest,
+   and `-dev`; Docker Hub public, GHCR private still. **The owner's three
+   steps:** publish the draft **without the pre-release flag** (the landing
+   command `releases/latest/download/install.sh` is 404 until then); make the
+   GHCR package `icelatte-io/icelatte` public; open the third audit — its
+   kit waits on `ED-125`. The bump moved the version literal in Cargo.lock,
+   the documentation manifest, the issue templates, the quickstart's shown
+   output and the two tools' selftests; `release_check` accepts an empty
+   *Unreleased* right after a bump.
 3. **IANA User Port application — remind the owner in every report** (the
    owner's direction: track it; submitted once the public sites are ready).
    `icelatte` / `24042/tcp` per `DEC-59`; the filled copy is gitignored in
