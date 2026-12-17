@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-16 (evening) · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-17 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -122,8 +122,16 @@
   the IANA assignment
   (`DEC-59`; the application is the owner's). Open: `SQ-90`
   (`ConfigurationDirectory=` in the system unit).
+- **Decided — `DEC-65`, IcelatteDB without a toolchain (2026-12-17, `SQ-91`):** the
+  owner approved every recommendation of
+  `engineering/research/distribution-survey.md` §7.3. Scheduled at the end of `M4.2`:
+  `T-430.5` (the binaries, the bootstrap that needs no version, the pages that lead
+  with the two commands, ARM64 Linux) and `T-430.6` (the published image: GHCR the
+  source of truth, Docker Hub the mirror). `v0.1.0-alpha.2` is cut before the third
+  audit (amending `DEC-64`). Registry prerequisites are closed: Docker ID `icelatte`,
+  the public repository `icelattedb/icelatte`, two secrets, the allow-list.
 - **Aligned execution sequence (AGENTS rule 16):**
-  `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430 complete, in review) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.4 complete, in review; T-430.5, T-430.6 scheduled by `DEC-65`) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
@@ -136,27 +144,92 @@
    gate of assets; 16 of 16), `T-430.4` (the release's assets by
    `tools/release/assets.sh`, rehearsed twice on the runner: run #210 caught
    the checksums naming `dist/<file>`, fixed; run #212 green, its artifacts
-   downloaded and tested — `sha256sum -c` OK, the bundle verified, installed,
-   statically linked, a Host served from them). Workspace: 1066+ tests
-   green, CI green on `9933784`. **Waiting on the site, by agreement:**
-   `concepts/when-to-use.md` (its comparison ground, `03-comparison-ground.md`)
-   and the three diagrams (`02b-diagram-specifications.md`), committed under
-   `docs/assets/` when they arrive. **Then, on the auditor's approval:** cut
-   `v0.1.0-alpha.2` (`icelatte release --cut [--push]`; the tag's job
-   attaches the bundle, the binaries and `install.sh` as a draft; the owner
-   publishes it), then `M4.3` (`T-431`, the first SDK).
-2. **IANA User Port application — remind the owner in every report** (the
+    downloaded and tested — `sha256sum -c` OK, the bundle verified, installed,
+    statically linked, a Host served from them). Workspace: 1066+ tests
+    green, CI green on `9933784`. **Waiting on the site, by agreement:** the diagrams
+    are the site's to make and to send (`DEC-64`; their content specifications are
+    `02b-diagram-specifications.md`), committed under `docs/assets/` when they arrive;
+    and `03-comparison-ground.md`, which grounds `concepts/when-to-use.md` — that page
+    waits for it and nothing else does. **Then, on the auditor's approval:** cut
+    `v0.1.0-alpha.2` (`icelatte release --cut [--push]`; the tag's job
+    attaches the bundle, the binaries and `install.sh` as a draft; the owner
+    publishes it), then `M4.3` (`T-431`, the first SDK).
+2. **`T-430.5`, then `T-430.6` — `DEC-65`, the next work:** execute in that order
+   (rule 10's re-read first: `ARCHITECTURE.md` §10, `VERSIONING.md` §4–§6, the
+   survey's §6–§7); each finishes with its tests, its mutant count, a changelog line
+   and a commit; then the owner cuts `v0.1.0-alpha.2` before the third audit, and
+   makes the GHCR package public after its first push. What the prerequisites
+   were (done): the Docker
+   ID `icelatte` — a login of its own with a mailbox the company keeps, never
+   the personal account's namespace; a Docker ID takes letters and numbers
+   only, so `icelatte-io` is not one, and an organization's namespace on
+   Docker Hub is a Team subscription ($15 per user per month, two users at
+   least). GHCR needs nothing registered: `ghcr.io/icelatte-io/icelatte`; the
+   GitHub organization `icelatte` (displayed `IcelatteDB`) is a third
+   party's — the owner confirmed it on 2026-12-17: not theirs, no members
+   shown — and nothing is to be done about it (GitHub: names are first come,
+   first served and are not reserved). Then: the Actions allow-list (it is
+   `selected`: GitHub's own actions and `dtolnay/rust-toolchain@*`,
+   `Swatinem/rust-cache@*`; the image job's `docker/*` actions must be
+   admitted and pinned to a commit) and that Docker ID's access token as a
+   secret for the mirror. GHCR's first push makes a private package; the
+   owner makes it public once, and cannot undo that.
+3. **IANA User Port application — remind the owner in every report** (the
    owner's direction: track it; submitted once the public sites are ready).
    `icelatte` / `24042/tcp` per `DEC-59`; the filled copy is gitignored in
    `.local-research/iana/application-2026-12-14.md`; until the port is
    assigned, no port is defaulted.
-3. **This machine hosts no production instance** (the owner, 2026-12-15):
+4. **This machine hosts no production instance** (the owner, 2026-12-15):
    every IcelatteDB layout on it is a test's and may be cleaned freely.
-4. **What the owner owes the site, later:** a webhook on the repository once
+5. **What the owner owes the site, later:** a webhook on the repository once
    the site's receiver is deployed, and the publishing of each release after
    its draft is reviewed.
+6. **The mailbox of the service accounts** (the Docker ID's; the owner's
+   choice, 2026-12-17): `icelatte.io` is delegated to REG.RU's nameservers
+   and carries no MX, no SPF and no DMARC — mail to the domain is not
+   delivered. `icelatte.io` is not the owner's (Apple's nameservers). The free
+   routes read from the providers' pages: Cloudflare Email Service (forwarding;
+   needs the zone on Cloudflare), Zoho Mail's free plan (one domain, five
+   users, webmail only), Improvmx (forwarding). Role addresses — `docker@`,
+   `admin@`, `security@` — not a person's. The owner's direction: Zoho first,
+   and in parallel the price of Google. Read 2026-12-17: Google Workspace's
+   pricing page shows no price for its three paid plans from this network
+   (only *Enterprise — contact sales*); a rendered capture of 2026-11-18
+   (US) shows Starter at $7 per user per month on the annual commitment
+   (Standard $14, Plus $22; a 14-day trial at no cost). Zoho's free sign-up:
+   `mail.zoho.com/signup?type=org&plan=free`; it asks for a mobile number
+   that receives a text, and "the free plan may not be available in certain
+   regions". One provider holds the domain's MX records at a time. **Done
+   2026-12-17:** the owner bought REG.RU's mail hosting and made
+   `docker@icelatte.io`; public DNS read the same day: MX `mxs1.reg.ru`
+   (5), `mxs2.reg.ru` (10); SPF, DKIM (`dkim._domainkey`) and DMARC
+   (`p=none`) present; the site's A records unchanged. Google Workspace
+   cannot be bought from this network: its sign-up answers 404 (the owner
+   saw it); Zoho's page showed the owner sign-in only. **The Docker ID
+   `icelatte` exists** (2026-12-17 11:58 UTC; no repository yet). The
+   repository's Actions allow-list was widened by this session the same
+   day, read back as: GitHub's own actions;
+   `dtolnay/rust-toolchain@*`, `Swatinem/rust-cache@*`,
+   `docker/setup-buildx-action@*`, `docker/login-action@*`,
+   `docker/metadata-action@*`, `docker/build-push-action@*` (the two
+   Docker patterns will be pinned to commits in the workflow of `T-430.6`).
+   The public repository `icelattedb/icelatte` exists (2026-12-17, public,
+   with its description); two-factor authentication on the Docker ID is
+   on; the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`
+   exist (12:13 UTC, values never read here). The token never expires (the
+   owner's choice, 2026-12-17): nothing to renew; it is revoked in Docker
+   Hub the day it is suspected or no longer used, and replaced in the one
+   secret. The
+   registry prerequisites of `SQ-91` are closed; nothing is pushed yet.
 
-## Session Notes (2026-12-13 → 2026-12-14)
+## Session Notes (2026-12-13 → 2026-12-17)
+
+- **2026-12-17, a power break, and the resume:** nothing tracked was lost — tree
+  clean, `main` == `origin/main` at `0537a3c`, CI #213 green, no Host or unit left
+  running. `/tmp/opencode` was wiped: the mutation copy, the CI repro scripts and
+  the scratch reports of `T-426`/`T-427` are gone and are rebuilt by their own
+  tools (`mutsync.sh` first). `.reports/` and the mailbox are intact. The local
+  `target/` was not re-verified after the cut.
 
 - **Working agreement with the owner:** commit each finished task with its task id,
    push to `origin/main` (admin bypass of the PR ruleset is intended for this flow),
@@ -261,6 +334,13 @@
   developer's terminal and find another package's binary.
 - **Long runs** go detached (`setsid nohup … &`) with the log under `/tmp/opencode/`
   and are polled in slices (AGENTS rule 15).
+- **The owner's direction of 2026-12-17 (`SQ-91`):** end users obtain the product
+  through shipped binaries and a published image; building from the source stays for
+  developers and experts; an Alpine image is wanted; GitHub is the store and the
+  pipelines are to build for several platforms, AMD64 Linux first; nothing is to be
+  paid for that a public repository gives free. The research was read from the
+  platforms' own documentation on the day; a finding is cited by its page, never
+  recalled. `.local-research/` is never cited from a tracked file (AGENTS rule 18).
 - **Auditor material** (read-only, never tracked): `~/dev/isolated/icelatte-reports/
   004-2026-12-12-second-audit-kit/` (`AUDIT-REPORT.md`, `PROPOSAL-install-and-shell-
   2026-12-13.md`, `RECOVERY-EVIDENCE-2026-12-13.md`) and `~/dev/isolated/SESSION-NOTE-

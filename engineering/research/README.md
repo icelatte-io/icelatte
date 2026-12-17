@@ -10,6 +10,7 @@ for its topic. Decisions cite a report; a report does not cite a conversation.
 | [`identity-auth-survey.md`](identity-auth-survey.md) | Identity and authentication in enterprise databases, and the decision vector | `engineering/MANIFEST.md` §6, §9 (Q10), `engineering/specs/SPEC-02-wire-protocol.md §4` |
 | [`sharding-survey.md`](sharding-survey.md) | Sharding taxonomy, hierarchical sharding prior art, and the consequences of the journal-first, bottom-up architecture | `engineering/SHARDING.md` (M6) |
 | [`readme-and-docs-survey.md`](readme-and-docs-survey.md) | How open-source projects present themselves in `README.md`, where they keep customer and developer documentation, and what it means for the repository and the documentation site | `engineering/MANIFEST.md` §10 (repository presentation, 2026-12-13), `engineering/docs-delivery.md`, `TASKS.md` T-420 |
+| [`distribution-survey.md`](distribution-survey.md) | How prebuilt binaries and container images are stored, built per platform, tracked and published — GitHub Releases, GHCR, Docker Hub — and how comparable databases and Rust projects distribute themselves | The owner's decisions on obtaining IcelatteDB without a toolchain (`SQ-91`, decided as `DEC-65`), `TASKS.md` T-430.5–T-430.6 and T-504.3, `BACKLOG.md` BL-07, BL-11 |
 
 ## How a report is produced
 

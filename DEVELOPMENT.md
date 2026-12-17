@@ -34,7 +34,7 @@ A client of IcelatteDB is written against three of these documents: the wire pro
 
 ## Research
 
-[`engineering/research/README.md`](engineering/research/README.md) indexes the formal research reports — each the single source of truth for its topic and cited by the decisions it informed: column stores, schema evolution, identity and authentication, sharding, the repository presentation and documentation delivery.
+[`engineering/research/README.md`](engineering/research/README.md) indexes the formal research reports — each the single source of truth for its topic and cited by the decisions it informed: column stores, schema evolution, identity and authentication, sharding, the repository presentation and documentation delivery, the distribution of prebuilt binaries and container images.
 
 ## The process
 

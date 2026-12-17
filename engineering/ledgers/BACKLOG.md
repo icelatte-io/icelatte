@@ -73,8 +73,13 @@
   `x86_64-unknown-linux-musl` — one archive for every distribution. (The
   closing letter to the site named `-gnu`; musl was chosen after the glibc
   baseline of a CI image was weighed, and the site reads the real name from
-  the page of installation.) The published image, packages for other systems
+  the   page of installation.) The published image, packages for other systems
   and macOS stay with `T-504.3`.
+- **Narrowed 2026-12-17 (`DEC-65`, `SQ-91`):** the published image — GHCR as the
+  source of truth, Docker Hub a mirror by digest, Alpine the base — is `T-430.6`.
+  `T-504.3` keeps the system packages (`.deb`, `.rpm`, `apk`), a Homebrew formula,
+  the platforms of macOS and Windows when decided, signatures and attestations, and
+  the IANA port's verification.
 
 ### BL-08 — Standalone Interactive Shell Product (`icelatte-shell` / `lq`) and Full TUI (v1.x)
 - **Date:** 2026-12-13 | **Origin:** Audit-2 `S11` P2, Proposal B
@@ -104,13 +109,14 @@
   the command boundary; compiled scripts and internal structures always carry real
   `NodeId`s.
 
-### BL-11 — Native OS Packaging, Crates Publishing, Alpine Images, and Socket Activation (v1.x)
-- **Date:** 2026-12-13 | **Origin:** Audit-2 Proposal A (Part 8C)
+### BL-11 — Native OS Packaging, Crates Publishing, and Socket Activation (v1.x)
+- **Date:** 2026-12-13 | **Origin:** Audit-2 Proposal A (Part 8C) | **Revised:** 2026-12-17 (`DEC-65`)
 - **Summary:** V1 ships systemd host-service management (`T-430`), a Docker-style
-  `install.sh` bootstrap (`T-430`), and GitHub Release binary tarballs + container image
-  (`T-504.3`). Native `.deb` and `.rpm` release packages, Homebrew and `cargo binstall`
-  support, public `crates.io` crate publishing, `icelatte-alpine-vXX` container images,
-  and systemd UDS socket activation are deferred to v1.x.
+  `install.sh` bootstrap (`T-430`), and — since `DEC-65` moved them ahead of V1 —
+  GitHub Release binary archives with their bootstrap (`T-430.4`, `T-430.5`) and the
+  published Alpine-based container image (`T-430.6`). Native `.deb` and `.rpm` release
+  packages, an `apk` package, Homebrew and `cargo binstall` support, public `crates.io`
+  crate publishing, and systemd UDS socket activation are deferred to v1.x.
 
 ### BL-13 — Post-V1 Schema project: other spec formats and a prune
 - **Date:** 2026-12-15 | **Origin:** `SQ-88` / `DEC-62` (`T-429`), owner's direction
@@ -148,6 +154,7 @@
 
 | ID | Target | Summary | Status |
 |---|---|---|---|
+| **SQ-91** | owner (`T-430.5`–`T-430.6`, proposed; `T-504.3`) | **How a user without a toolchain obtains IcelatteDB.** The owner's direction (2026-12-17): prebuilt binaries per version, placed on the host by a script that downloads them; a prebuilt image, started the way PostgreSQL's is; the build from the source kept for developers. The mechanisms exist — the archive and the bootstrap of `T-430.4`, the image of `T-518` — and nothing is published: no release, no image, one platform, no default version, and the README's first path builds from the source. Ten decisions are put with their recommendations in `engineering/research/distribution-survey.md` §7.3: storage, the meaning of *latest* while every release is an alpha, the landing command (`DEC-64` amended on the pages of `main`), the channels, the registry, the image variants, the order of platforms, the first cut, the schedule, the libc of the stable build | **DECIDED** — `DEC-65` (`engineering/MANIFEST.md` §10), approved by the owner 2026-12-17, every recommendation of the survey §7.3: scheduled as `T-430.5` (the binaries, the bootstrap, the pages) and `T-430.6` (the published image) at the end of `M4.2` |
 | **SQ-88** | `M4.2` (`T-429`) | **Declarative schema reconciliation rules (S13 Stage 1).** Pin canonical definition equality (attribute/set/enum ordering), declarative spec file syntax, and non-destructive omission policy for catalog objects absent from a spec before implementing `T-429` | **DECIDED** — `DEC-62` (`SPEC-01 §19`), approved by the owner 2026-12-15: semantic equality on the declared fields; the schema file's grammar read as desired state; omission removes nothing. The follow-ups — other spec formats (YAML, TOML, an extended DSL) and a prune that deprecates the unnamed — are `BL-13`, post-V1 |
 | **SQ-90** | owner (`T-504.3`) | **Does the system's service need write access to `/etc/icelatte`?** The unit sketch of `engineering/INSTALLATION.md` §5.4 carries `ConfigurationDirectory=icelatte`, which grants the running service write access to the configuration directory. Nothing the Host does at run time writes there: `init` writes it — as the service user, through `runuser` — before the service starts, and the service only reads it. The unit of `T-430` follows the sketch, and the customer documentation says that the system's service writes `/etc/icelatte`. Dropping the line is a one-line hardening of the unit and a decision on §5.4. | **DECIDED** — `DEC-63` (`engineering/INSTALLATION.md` §5.4): dropped |
 | **SQ-89** | `M5` (`T-500.1`) | **Adaptive tiered history index for 1M+ nodes (S15 Stage 2+).** Formal research (`engineering/research/history-index-survey.md`) evaluating frequency/recency-adaptive bounded memory caches (W-TinyLFU, ARC, generational hot/warm/cold promotion) paired with immutable per-segment on-disk inverted indices and Bloom/zone maps under strict consistency, lazy startup, P7 self-healing, and `audit_retain` (`T-503`); defines phased Stage 1 (M5 if needed) vs v1.x stages. **Input landed by `T-425` (DEC-58):** the derived-motion ledger (`EngineState::derived_motions`) grows with the derived motions of every applied unit and nothing retires it; `Kernel::history_stats()` (hits, misses, records skipped, prefix replays) measures the seam. Bounding the ledger per node at scale, and retiring it with `audit_retain`, are this research's work | **SCHEDULED** — `M5` research task `T-500.1` |

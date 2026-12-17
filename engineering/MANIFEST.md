@@ -407,8 +407,25 @@ compliance time-travel (epoch reads + audit).
   as the site schemes them, `since` resolved by the builder and `features` derived into the packed
   manifest; the keyword lists generated from the tool's own tables; `llms.txt` and `llms-full.txt`
   in every bundle; the site's addresses as it serves them; classes of system and no competitor in
-  the documentation; the diagrams made by the site from a text source and specified here;
+  the   documentation; the diagrams made by the site from a text source and specified here;
   `v0.1.0-alpha.2` is cut after the third audit approves and before the first SDK.
+  `DEC-65` (2026-12-17, `T-430.5`–`T-430.6`; `SQ-91`; the owner approved every
+  recommendation of `engineering/research/distribution-survey.md` §7.3 — IcelatteDB
+  obtained without a toolchain): the binaries live on GitHub Releases, with one
+  `SHA256SUMS` per release beside the per-asset digest; while no stable release exists
+  an alpha is published without the pre-release flag, so *latest* is the newest cut, and
+  pre-releases are flagged from `1.0.0` on; the landing command names no version — the
+  release's own `install.sh` carries it and `--version <v>` pins — which amends
+  `DEC-64`'s convention that the command names its version, on the pages of `main`
+  only; a release per tag and an `edge` image per push to `main`; GHCR
+  (`ghcr.io/icelatte-io/icelatte`) is the source of truth of the image and Docker
+  Hub (`icelattedb/icelatte`, from the Docker ID `icelatte`) its mirror by digest;
+  Alpine is the image's base, with a `-dev` variant and no Debian one; the platforms
+  in order are AMD64 Linux, ARM64 Linux, then macOS and Windows when their decisions
+  are taken; `v0.1.0-alpha.2` is cut before the third audit and `v0.1.0-alpha.3`
+  after its fixes — which amends `DEC-64`'s date of the cut; the libc of the stable
+  build stays open until a musl build is measured against a glibc one. `BL-07` and
+  `BL-11` are narrowed accordingly.
 
 ## 11. Glossary
 
