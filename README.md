@@ -97,10 +97,17 @@ title   "Second project"
 `state` moved from `open` to `running` because the tour fired the action
 `start` — and nothing else could have moved it. The full walkthrough, with
 every command explained, is the [Quickstart](docs/getting-started/quickstart.md).
+**In Docker**, with nothing built: one command starts the image of the
+newest release, and the tool runs inside the container:
+
+```sh
+docker run -d --name icelatte -e ICELATTE_INIT_PASSWORD=change-me -v icelatte-data:/var/lib/icelatte -v icelatte-config:/etc/icelatte icelattedb/icelatte
+docker exec -e ICELATTE_PASSWORD=change-me -e ICELATTE_URL="icelatte://admin@/demo?host=/run/icelatte/icelatte.sock" icelatte icelatte-cli status
+```
+
 Or as a service: the install command with `--service --user` installs the
-binaries and runs a Host under systemd, no root needed. In Docker,
-`docker/up.sh up -d --wait` builds the image from the release binaries of a
-checkout and starts the stack. Both are on the
+binaries and runs a Host under systemd, no root needed. A Compose file, a
+connection over TCP and the service are on the
 [Installation](docs/getting-started/installation.md) page.
 
 ## Documentation

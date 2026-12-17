@@ -65,27 +65,54 @@ For development, in a checkout and with a Rust toolchain: the same script, run t
 
 ## Docker
 
-`docker/` holds the image definition and the Compose stack. The image is a minimal Debian that carries the two binaries, a non-root service user and the three directories of the system layout; its entrypoint initializes an empty volume and then runs the server as the first process. `docker/up.sh` builds it from the release binaries of a checkout and runs `docker compose`:
+The image carries the two binaries on Alpine, a non-root service user and the three directories of the system layout. Its entrypoint initializes an empty volume with the password from the environment and then runs the server as the first process. One command starts the newest release — nothing is built and no checkout is needed:
 
 ```sh
-cargo build --release -p icelatte -p icelatte-cli
-export ICELATTE_INIT_PASSWORD=change-me
-docker/up.sh up -d --wait
+docker run -d --name icelatte \
+  -e ICELATTE_INIT_PASSWORD=change-me \
+  -v icelatte-data:/var/lib/icelatte \
+  -v icelatte-config:/etc/icelatte \
+  icelattedb/icelatte
+docker exec -e ICELATTE_PASSWORD=change-me -e ICELATTE_URL="icelatte://admin@/demo?host=/run/icelatte/icelatte.sock" icelatte icelatte-cli status
 ```
 
-There is no default password: an empty volume without `ICELATTE_INIT_PASSWORD` (or `ICELATTE_INIT_PASSWORD_FILE`) refuses to start. The password variable is removed from the server's environment once the Host is initialized.
+There is no default password: an empty volume without `ICELATTE_INIT_PASSWORD` (or `ICELATTE_INIT_PASSWORD_FILE`) refuses to start. The password variable is removed from the server's environment once the Host is initialized. The data stays in the named volumes `icelatte-data` and `icelatte-config` across `docker stop`, `docker rm` and the next `docker run`.
+
+The image is `icelattedb/icelatte` — that is, `icelattedb/icelatte:latest` — and the same image is on GitHub as `ghcr.io/icelatte-io/icelatte`, under the same tags. A given release is named by its version, as in `icelattedb/icelatte:0.1.0-alpha.2`. A debugging variant with `curl` carries the suffix `-dev`.
+
+### Over TCP
+
+A tool outside the container connects over TCP with STARTTLS. The port is published on `127.0.0.1`:
+
+```sh
+docker run -d --name icelatte \
+  -e ICELATTE_INIT_PASSWORD=change-me \
+  -e ICELATTE_TCP_PORT=7432 \
+  -p 127.0.0.1:7432:7432 \
+  -v icelatte-data:/var/lib/icelatte \
+  -v icelatte-config:/etc/icelatte \
+  icelattedb/icelatte
+```
+
+The client that matches the server runs in a second container of the same image; the Compose file `docker/compose.yaml` in the repository holds the two services, the volumes and the port:
+
+```sh
+export ICELATTE_INIT_PASSWORD=change-me
+docker compose -f docker/compose.yaml up -d --wait
+docker compose -f docker/compose.yaml run --rm client status
+docker compose -f docker/compose.yaml run --rm client shell
+docker compose -f docker/compose.yaml down
+```
 
 | What | How |
 |---|---|
 | The first database, the first subject | `ICELATTE_DATABASE` (`demo`), `ICELATTE_SUBJECT` (`admin`) |
 | The profile | `ICELATTE_PROFILE` (`dev`) |
 | The TCP port, published on `127.0.0.1` | `ICELATTE_TCP_PORT` (`7432`) |
-| Connect from a separate container | `docker/up.sh run --rm client status` |
-| An interactive session | `docker/up.sh run --rm client shell` |
-| Stop, keeping the data | `docker/up.sh down` |
-| Stop and delete the data | `docker/up.sh down -v` |
+| The image | `ICELATTE_IMAGE` (`icelattedb/icelatte`), `ICELATTE_VERSION` (`latest`) |
+| Stop and delete the data | `docker compose -f docker/compose.yaml down -v` |
 
-The client container has no access to the server's data, configuration or socket; it connects over TCP with STARTTLS. The guide's schema and tour are mounted at `/work`.
+The client container has no access to the server's data, configuration or socket; it connects over TCP with STARTTLS. `docker compose down` keeps the volumes, so the data is there at the next `up`.
 
 ## The three layouts
 

@@ -80,15 +80,17 @@ jobs:
   # same, by `workflow_dispatch`, on a ref that is named — the result is kept
   # as artifacts and no release is touched (`release-rehearsal`).
   release-binaries:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: x86_64-unknown-linux-musl
             runner: ubuntu-24.04
+            platform: amd64
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
+            platform: arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
@@ -111,6 +113,65 @@ jobs:
         with:
           name: release-binaries-${{ matrix.target }}
           path: dist
+          retention-days: 14
+      # The image of this platform, from the archive's own binaries (DEC-65):
+      # built here, checked by running it, and pushed by digest — the job
+      # `release-image` makes the one image of every platform. A rehearsal
+      # builds and checks, and pushes nothing. The actions of Docker are
+      # pinned to commits (GitHub: pin third-party actions to a full-length
+      # commit SHA).
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: the image's context is the archive
+        run: |
+          mkdir -p context/docker
+          tar -xzf dist/icelatte-*.tar.gz -C context --strip-components=2 --wildcards '*/bin/*'
+          cp docker/entrypoint.sh context/docker/entrypoint.sh
+          cp docker/Dockerfile context/Dockerfile
+      - name: the image and its dev variant are built
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v7
+        with:
+          context: context
+          platforms: linux/${{ matrix.platform }}
+          tags: icelatte:check
+          load: true
+          push: false
+      - name: the image is checked where it was built
+        run: tools/release/check-image.sh icelatte:check dist/icelatte-*.tar.gz
+      - name: the login to GHCR
+        if: github.event_name != 'workflow_dispatch'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: the image travels by digest
+        if: github.event_name != 'workflow_dispatch'
+        id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v7
+        with:
+          context: context
+          platforms: linux/${{ matrix.platform }}
+          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+      - name: the dev image travels by digest
+        if: github.event_name != 'workflow_dispatch'
+        id: push-dev
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v7
+        with:
+          context: context
+          platforms: linux/${{ matrix.platform }}
+          target: dev
+          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+      - name: the digests are kept for the joining job
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          mkdir -p digests
+          printf '%s\n' '${{ steps.push.outputs.digest }}' > 'digests/${{ matrix.platform }}-image'
+          printf '%s\n' '${{ steps.push-dev.outputs.digest }}' > 'digests/${{ matrix.platform }}-dev'
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          name: release-image-${{ matrix.platform }}
+          path: digests/
           retention-days: 14
 
   release-tag:
@@ -155,6 +216,48 @@ jobs:
           else
             gh release create "${GITHUB_REF_NAME}" dist/* --draft --verify-tag --title "IcelatteDB ${GITHUB_REF_NAME#v}" --repo "${GITHUB_REPOSITORY}"
           fi
+  # What the legs pushed by digest becomes one image of every platform, on
+  # GHCR and on Docker Hub, under the tags of the run (`DEC-65`); the
+  # published name is then held to what a user is shown: the image runs, and
+  # the Compose file comes up from it.
+  release-image:
+    if: github.event_name == 'push'
+    needs: release-binaries
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-image-*
+          path: digests
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-binaries-x86_64-unknown-linux-musl
+          path: dist
+      - name: one image on both registries
+        run: tools/release/push-image.sh digests
+      - name: the published image, as a user meets it
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          tag=edge
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then tag="$version"; fi
+          tools/release/check-image.sh "icelattedb/icelatte:$tag" "dist/icelatte-v$version-x86_64-unknown-linux-musl.tar.gz"
+          tools/release/check-compose.sh "icelattedb/icelatte:$tag"
   # The jobs of the tag, rehearsed (`DEC-64`): the same legs and the same
   # joining on the ref that is named, and the run keeps the result as
   # artifacts. The first `v…` tag is the first run of the real job — this

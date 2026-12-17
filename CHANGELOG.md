@@ -657,6 +657,18 @@ and, where a contract decision is involved, its DEC.
   found. One rule for relative paths: relative to the directory of the
   configuration file. `serve` writes a pid file beside the socket.
 
+### Added
+
+- **A published image (T-430.6, DEC-65).** `icelattedb/icelatte` on Docker Hub and
+  `ghcr.io/icelatte-io/icelatte` carry the same image under the same tags: a
+  release by its version and as `latest`, every push to the main branch as
+  `edge`, and a debugging variant with the suffix `-dev`. The image is Alpine
+  with the release's binaries — byte for byte those of the release's archive —
+  a non-root service user and an entrypoint that initializes an empty volume;
+  one `docker run` starts it and `docker exec` runs the tool inside. A Compose
+  file that pulls the image (`docker/compose.yaml`) replaces nothing: the stack
+  of a checkout still builds locally.
+
 ### Changed
 
 - **IcelatteDB without a toolchain (T-430.5, DEC-65).** A release is installed by

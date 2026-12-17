@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # IcelatteDB server and client image, {{VERSION}}.
 #
 # Layout inside the container:
@@ -7,12 +8,20 @@
 #   /var/lib/icelatte       persistent data (databases, registry, secrets.toml, tls/)
 #   /run/icelatte           runtime files (icelatte.sock, icelatte.pid)
 #
-# Build from the package root:
+# The binaries are the release's — static, built for the image's platform —
+# and are copied in by the build's context: nothing is compiled here. The
+# default stage is the image a release publishes; the stage `dev` adds the
+# tools of a debugging session.
+#
+# Build from a directory that holds the two binaries beside docker/:
 #   docker build -f docker/Dockerfile -t icelatte:{{VERSION}} .
-FROM debian:trixie-slim
+ARG ALPINE=3.25
 
-RUN useradd --system --home-dir /var/lib/icelatte --shell /usr/sbin/nologin icelatte \
-    && mkdir -p /etc/icelatte /var/lib/icelatte /run/icelatte /work \
+FROM alpine:${ALPINE} AS runtime
+
+RUN mkdir -p /etc/icelatte /var/lib/icelatte /run/icelatte /work \
+    && addgroup -S icelatte \
+    && adduser -S -D -H -h /var/lib/icelatte -s /sbin/nologin -G icelatte icelatte \
     && chown icelatte:icelatte /etc/icelatte /var/lib/icelatte /run/icelatte \
     && chmod 0755 /etc/icelatte /run/icelatte \
     && chmod 0700 /var/lib/icelatte
@@ -31,3 +40,12 @@ HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --retries=15 \
 
 ENTRYPOINT ["/usr/local/bin/icelatte-entrypoint"]
 CMD ["serve"]
+
+# The debugging image: the release's, and a shell's tools (`--target dev`).
+FROM runtime AS dev
+USER root
+RUN apk add --no-cache curl ca-certificates
+USER icelatte
+
+# The default stage, last: the image a release publishes.
+FROM runtime

@@ -58,6 +58,13 @@ else
     cp "$QUICKSTART/schema.txt" "$QUICKSTART/tour.txt" "$KIT_DIR/examples/"
 fi
 
+# The image is Alpine: the binaries the kit carries must be static, or they
+# will not run in it — said here, with the way out.
+ROOT_FOR_CHECK="$(cd "$(dirname "$0")/../.." && pwd)"
+if [ -f "$ROOT_FOR_CHECK/docker/static-or-refuse.sh" ]; then
+    "$ROOT_FOR_CHECK/docker/static-or-refuse.sh" "$KIT_DIR/icelatte" "$KIT_DIR/icelatte-cli"
+fi
+
 BUILT_TAG="icelatte:${VERSION}"
 COMPOSE="docker compose -p $PROJECT -f $KIT_DIR/docker/docker-compose.yml"
 TEST_PW="docker-audit-s3cret-$$"

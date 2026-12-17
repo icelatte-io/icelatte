@@ -149,8 +149,10 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
     let legs = &workflow["jobs"]["release-binaries"];
     assert_eq!(
         legs["if"].as_str(),
-        Some("startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'"),
-        "the legs run for a tag and for a rehearsal"
+        Some(
+            "startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'"
+        ),
+        "the legs run for a tag, for a rehearsal and for every push to main"
     );
     assert_eq!(
         legs["strategy"]["fail-fast"].as_bool(),
@@ -161,12 +163,16 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
     let legs_list = legs["strategy"]["matrix"]["include"]
         .as_vec()
         .expect("the legs of the matrix:");
-    let legs_list: Vec<(String, String)> = legs_list
+    let legs_list: Vec<(String, String, String)> = legs_list
         .iter()
         .map(|leg| {
             (
                 leg["target"].as_str().expect("a target").to_string(),
                 leg["runner"].as_str().expect("a runner").to_string(),
+                leg["platform"]
+                    .as_str()
+                    .expect("an image platform")
+                    .to_string(),
             )
         })
         .collect();
@@ -175,11 +181,13 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
         [
             (
                 "x86_64-unknown-linux-musl".to_string(),
-                "ubuntu-24.04".to_string()
+                "ubuntu-24.04".to_string(),
+                "amd64".to_string()
             ),
             (
                 "aarch64-unknown-linux-musl".to_string(),
-                "ubuntu-24.04-arm".to_string()
+                "ubuntu-24.04-arm".to_string(),
+                "arm64".to_string()
             ),
         ],
         "AMD64 Linux, then ARM64 Linux"
@@ -197,14 +205,35 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
     for wanted in [
         "tools/release/assets.sh binaries dist \"${{ inputs.tag || github.ref_name }}\" \"${GITHUB_SHA}\" \"${{ matrix.target }}\"",
         "tools/release/check-archive.sh",
+        // The image of the platform: the archive's binaries, checked by
+        // running it, pushed by a digest — never in a rehearsal.
+        "tools/release/check-image.sh icelatte:check dist/icelatte-*.tar.gz",
     ] {
         assert!(script.contains(wanted), "a leg runs `{wanted}`: {script}");
     }
+    // The two images — the release's and its dev variant — travel by digest,
+    // and never in a rehearsal; their digests travel under the platform's name.
+    let pushed: Vec<&yaml_rust2::Yaml> = steps(legs)
+        .iter()
+        .filter(|s| {
+            s["with"]["outputs"].as_str()
+                == Some("type=image,push-by-digest=true,name-canonical=true,push=true")
+        })
+        .collect();
+    assert_eq!(pushed.len(), 2, "the image and its dev variant");
+    for step in &pushed {
+        assert_eq!(
+            step["if"].as_str(),
+            Some("github.event_name != 'workflow_dispatch'"),
+            "a rehearsal pushes nothing"
+        );
+    }
+    assert_eq!(pushed[1]["with"]["target"].as_str(), Some("dev"));
     let last = legs["steps"].as_vec().expect("steps:").len() - 1;
     assert_eq!(
         legs["steps"][last]["with"]["name"].as_str(),
-        Some("release-binaries-${{ matrix.target }}"),
-        "what a leg built travels under its platform's name"
+        Some("release-image-${{ matrix.platform }}"),
+        "the digests of a leg travel under its platform's name"
     );
 
     let job = &workflow["jobs"]["release-tag"];
@@ -286,8 +315,53 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
         "a workflow dispatch takes the tag to rehearse"
     );
 
+    // The joining job: one image of every platform on both registries, then
+    // the published name held to what a user is shown.
+    let image = &workflow["jobs"]["release-image"];
+    assert_eq!(image["if"].as_str(), Some("github.event_name == 'push'"));
+    assert_eq!(image["needs"].as_str(), Some("release-binaries"));
+    assert_eq!(image["permissions"]["packages"].as_str(), Some("write"));
+    let script = steps(image)
+        .iter()
+        .filter_map(|s| s["run"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for wanted in [
+        "tools/release/push-image.sh digests",
+        "tools/release/check-image.sh \"icelattedb/icelatte:$tag\"",
+        "tools/release/check-compose.sh \"icelattedb/icelatte:$tag\"",
+    ] {
+        assert!(
+            script.contains(wanted),
+            "the image job runs `{wanted}`: {script}"
+        );
+    }
+    // Every action of Docker is pinned to a full-length commit SHA, in every job.
+    let mut pinned = 0;
+    for job in workflow["jobs"].as_hash().expect("jobs:").values() {
+        for step in steps(job) {
+            if let Some(uses) = step["uses"].as_str()
+                && uses.starts_with("docker/")
+            {
+                let reference = uses.rsplit('@').next().expect("a reference");
+                assert!(
+                    reference.len() == 40 && reference.chars().all(|c| c.is_ascii_hexdigit()),
+                    "`{uses}` is pinned to a full-length commit SHA"
+                );
+                pinned += 1;
+            }
+        }
+    }
+    assert!(pinned >= 8, "the Docker actions of the workflow: {pinned}");
+
     // The scripts themselves: shell the shell accepts, and what they build.
-    for rel in ["tools/release/assets.sh", "tools/release/check-archive.sh"] {
+    for rel in [
+        "tools/release/assets.sh",
+        "tools/release/check-archive.sh",
+        "tools/release/check-image.sh",
+        "tools/release/check-compose.sh",
+        "tools/release/push-image.sh",
+    ] {
         let path = root.join(rel);
         let out = Command::new("bash")
             .arg("-n")
@@ -325,14 +399,41 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
     ] {
         assert!(text.contains(wanted), "assets.sh holds `{wanted}`");
     }
-    let text = std::fs::read_to_string(root.join("tools/release/check-archive.sh"))
-        .expect("tools/release/check-archive.sh");
-    for wanted in [
-        "readelf -d \"$BIN/$binary\" | grep -q NEEDED",
-        "\"$BIN/$binary\" --version",
-        "\"$ROOT/examples/run.sh\"",
+    for (script, wanted) in [
+        (
+            "tools/release/check-archive.sh",
+            "readelf -d \"$BIN/$binary\" | grep -q NEEDED",
+        ),
+        (
+            "tools/release/check-archive.sh",
+            "\"$ROOT/examples/run.sh\"",
+        ),
+        (
+            "tools/release/check-image.sh",
+            "docker run -d --name \"$NAME\"",
+        ),
+        ("tools/release/check-image.sh", "docker stop \"$NAME\""),
+        (
+            "tools/release/check-image.sh",
+            "cmp --silent \"$WORK/$binary\"",
+        ),
+        (
+            "tools/release/check-compose.sh",
+            "compose down >/dev/null\ncompose up -d --wait >/dev/null",
+        ),
+        (
+            "tools/release/push-image.sh",
+            "\"$crane\" copy \"$GHCR:$tag$suffix\" \"$HUB:$tag$suffix\"",
+        ),
+        (
+            "tools/release/push-image.sh",
+            "\"$crane\" digest \"$HUB:$tag$suffix\"",
+        ),
+        ("tools/release/push-image.sh", "sha256sum -c --quiet"),
     ] {
-        assert!(text.contains(wanted), "check-archive.sh holds `{wanted}`");
+        let text =
+            std::fs::read_to_string(root.join(script)).unwrap_or_else(|e| panic!("{script}: {e}"));
+        assert!(text.contains(wanted), "{script} holds `{wanted}`");
     }
 }
 
@@ -354,10 +455,42 @@ fn the_docker_kit_files_are_valid_and_follow_fhs_layout() {
         "/run/icelatte",
         "HEALTHCHECK",
         "ENTRYPOINT",
+        // The published image: Alpine, pinned; the service user of its own group;
+        // the debugging variant; the release's stage last, so it is the default.
+        "ARG ALPINE=3.25",
+        "FROM alpine:${ALPINE} AS runtime",
+        "addgroup -S icelatte",
+        "FROM runtime AS dev",
+        "FROM runtime\n",
     ] {
         assert!(
             dockerfile.contains(required),
             "Dockerfile missing `{required}`"
+        );
+    }
+    assert!(
+        dockerfile.trim_end().ends_with("FROM runtime"),
+        "the default stage is the release's image"
+    );
+
+    // The Compose file a user is given pulls an image and builds nothing.
+    let pulling =
+        std::fs::read_to_string(docker.join("compose.yaml")).expect("docker/compose.yaml");
+    let docs = yaml_rust2::YamlLoader::load_from_str(&pulling)
+        .unwrap_or_else(|e| panic!("docker/compose.yaml is not valid YAML: {e}"));
+    assert_eq!(docs.len(), 1);
+    let compose = &docs[0];
+    let image = compose["services"]["icelatte"]["image"]
+        .as_str()
+        .expect("the server service names its image");
+    assert!(
+        image.starts_with("${ICELATTE_IMAGE:-icelattedb/icelatte}:"),
+        "{image}"
+    );
+    for service in ["icelatte", "client"] {
+        assert!(
+            compose["services"][service]["build"].is_badvalue(),
+            "{service} builds nothing: the image is pulled"
         );
     }
 
@@ -381,10 +514,38 @@ fn the_docker_kit_files_are_valid_and_follow_fhs_layout() {
         "compose declares persistent data volume"
     );
 
+    // The image is Alpine: a binary that needs the libraries of a glibc system
+    // is refused with the way out, before Docker says less — told by the
+    // binaries the test names, which are dynamic everywhere (`/bin/sh`).
+    let refuse = root.join("docker/static-or-refuse.sh");
+    let out = Command::new("bash")
+        .arg(&refuse)
+        .arg("/bin/sh")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn {}: {e}", refuse.display()));
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if which_readelf() {
+        assert_eq!(out.status.code(), Some(2), "{said}");
+        assert!(
+            said.contains("/bin/sh needs the libraries of this system, and the image is Alpine")
+                && said.contains("cargo build --release --target x86_64-unknown-linux-musl")
+                && said.contains("docker compose -f docker/compose.yaml up -d --wait"),
+            "{said}"
+        );
+    }
+
     // Every shipped container/verification script parses cleanly under its shell.
     for (shell, rel) in [
         ("sh", "docker/entrypoint.sh"),
+        ("bash", "tools/release/check-image.sh"),
+        ("bash", "tools/release/check-compose.sh"),
+        ("bash", "tools/release/push-image.sh"),
         ("bash", "docker/up.sh"),
+        ("bash", "docker/static-or-refuse.sh"),
         ("bash", "examples/quickstart/quickstart.sh"),
         ("bash", "examples/run.sh"),
         ("bash", "tools/test-evidence/verify-docker.sh"),
@@ -401,4 +562,19 @@ fn the_docker_kit_files_are_valid_and_follow_fhs_layout() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
+}
+
+/// `readelf` here, or not: without it the check of a binary's needs says
+/// nothing, and the refusal is not this run's to see.
+fn which_readelf() -> bool {
+    Command::new("sh")
+        .args(["-c", "command -v readelf"])
+        .env_clear()
+        .env(
+            "PATH",
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        )
+        .output()
+        .map(|found| found.status.success())
+        .unwrap_or(false)
 }

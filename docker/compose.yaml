@@ -1,0 +1,52 @@
+# IcelatteDB server and client, from the published image.
+#
+# The image is ICELATTE_IMAGE at ICELATTE_VERSION — by default the newest
+# release on Docker Hub, docker.io/icelattedb/icelatte:latest. The same file
+# with a locally built image is the stack of docker/up.sh.
+#
+# Start the server (an empty volume is initialized on the first start):
+#   export ICELATTE_INIT_PASSWORD=change-me
+#   docker compose -f docker/compose.yaml up -d --wait
+#
+# Connect from a separate client container over TCP + STARTTLS:
+#   docker compose -f docker/compose.yaml run --rm client status
+#   docker compose -f docker/compose.yaml run --rm client shell
+#
+# Data persists across `docker compose down` / `up` in the named volumes
+# `icelatte-data` and `icelatte-config`. `docker compose down -v` deletes them.
+services:
+  icelatte:
+    image: ${ICELATTE_IMAGE:-icelattedb/icelatte}:${ICELATTE_VERSION:-latest}
+    hostname: icelatte
+    environment:
+      ICELATTE_INIT_PASSWORD: ${ICELATTE_INIT_PASSWORD:?set ICELATTE_INIT_PASSWORD before starting}
+      ICELATTE_PROFILE: ${ICELATTE_PROFILE:-dev}
+      ICELATTE_DATABASE: ${ICELATTE_DATABASE:-demo}
+      ICELATTE_SUBJECT: ${ICELATTE_SUBJECT:-admin}
+      ICELATTE_TCP_PORT: ${ICELATTE_TCP_PORT:-7432}
+    ports:
+      - "127.0.0.1:${ICELATTE_TCP_PORT:-7432}:${ICELATTE_TCP_PORT:-7432}"
+    volumes:
+      - icelatte-data:/var/lib/icelatte
+      - icelatte-config:/etc/icelatte
+      - icelatte-run:/run/icelatte
+
+  client:
+    image: ${ICELATTE_IMAGE:-icelattedb/icelatte}:${ICELATTE_VERSION:-latest}
+    profiles:
+      - client
+    entrypoint: ["/usr/bin/icelatte-cli"]
+    depends_on:
+      icelatte:
+        condition: service_healthy
+    environment:
+      ICELATTE_URL: icelatte://${ICELATTE_SUBJECT:-admin}@icelatte:${ICELATTE_TCP_PORT:-7432}/${ICELATTE_DATABASE:-demo}?tls=require
+      ICELATTE_PASSWORD: ${ICELATTE_PASSWORD:-${ICELATTE_INIT_PASSWORD:-}}
+    working_dir: /work
+    stdin_open: true
+    tty: true
+
+volumes:
+  icelatte-data:
+  icelatte-config:
+  icelatte-run:
