@@ -151,7 +151,7 @@ jobs:
         with:
           context: context
           platforms: linux/${{ matrix.platform }}
-          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=ghcr.io/icelatte-io/icelatte,push-by-digest=true,name-canonical=true,push=true
       - name: the dev image travels by digest
         if: github.event_name != 'workflow_dispatch'
         id: push-dev
@@ -160,7 +160,7 @@ jobs:
           context: context
           platforms: linux/${{ matrix.platform }}
           target: dev
-          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=ghcr.io/icelatte-io/icelatte,push-by-digest=true,name-canonical=true,push=true
       - name: the digests are kept for the joining job
         if: github.event_name != 'workflow_dispatch'
         run: |

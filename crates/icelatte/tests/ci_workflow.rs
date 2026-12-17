@@ -217,7 +217,9 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
         .iter()
         .filter(|s| {
             s["with"]["outputs"].as_str()
-                == Some("type=image,push-by-digest=true,name-canonical=true,push=true")
+                == Some(
+                    "type=image,name=ghcr.io/icelatte-io/icelatte,push-by-digest=true,name-canonical=true,push=true",
+                )
         })
         .collect();
     assert_eq!(pushed.len(), 2, "the image and its dev variant");
