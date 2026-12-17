@@ -1,11 +1,16 @@
 //! T-430 — `install.sh`: IcelatteDB onto the `PATH` from a release archive,
 //! checked against the checksum beside it, and — when asked — as a service
-//! (TASKS.md T-430).
+//! (TASKS.md T-430). T-430.5 — the copy a release carries installs that
+//! release with nothing named, names the platforms of the release when a
+//! platform has no archive, and refuses an address that names nothing
+//! (`DEC-65`).
 //!
 //! An archive is made here the way a release is packaged: one directory
 //! holding the two binaries beside `docker/` and `examples/`, and its
 //! checksum beside it. What installs it is the script under `sh`, as
-//! `curl … | sh` runs it.
+//! `curl … | sh` runs it; what writes a release's copy is
+//! `tools/release/assets.sh finish`, run here over a directory made as the
+//! legs of the workflow leave one.
 
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
@@ -301,8 +306,16 @@ fn the_dry_run_says_what_would_be_done_and_refuses_what_it_cannot_do() {
     }
     assert!(
         out.starts_with(
-            "IcelatteDB onto the PATH — from a checkout, or from a release archive — and,\nwhen asked, as a service.\n"
+            "IcelatteDB onto the PATH — from a release, from a checkout, or from a\nrelease archive — and, when asked, as a service.\n"
         ),
+        "{out}"
+    );
+    assert!(
+        out.contains("# a release's own copy: that release"),
+        "{out}"
+    );
+    assert!(
+        out.contains("# a checkout's copy, in that checkout: built here"),
         "{out}"
     );
     assert!(!prefix.exists());
@@ -797,7 +810,7 @@ fn piped_into_sh_it_needs_no_script_file() {
     let (code, out, err) = run(&["--dry-run", "--prefix", "/nonexistent/icelatte"]);
     assert_eq!((code, out.as_str()), (2, ""));
     assert!(
-        err.contains("no archive and no checkout here: name one with --archive <file | URL>, or run this script from a checkout"),
+        err.contains("no archive and no checkout here: name one with --archive <file | URL> or --version <version>, pipe the copy a release carries"),
         "{err}"
     );
     let (code, out, err) = run(&["--prefix", "relative"]);
@@ -812,7 +825,519 @@ fn piped_into_sh_it_needs_no_script_file() {
     let (code, out, err) = run(&["--dry-run", "--prefix", "/nonexistent/icelatte"]);
     assert_eq!((code, out.as_str()), (2, ""));
     assert!(
-        err.contains("no archive and no checkout here: name one with --archive <file | URL>, or run this script from a checkout"),
+        err.contains("no archive and no checkout here: name one with --archive <file | URL> or --version <version>, pipe the copy a release carries"),
         "{err}"
+    );
+}
+
+/// The way of a refusal that leaves nothing behind, in the words of the
+/// script: exit 2, nothing on the standard output.
+fn refused(code: i32, out: &str) -> bool {
+    code == 2 && out.is_empty()
+}
+
+/// `bash tools/release/assets.sh <args>` at the workspace root: the joining
+/// of what the legs built, run as the workflow runs it.
+fn assets(args: &[&str]) -> Output {
+    let mut argv: Vec<String> = vec!["bash".to_string()];
+    argv.push(root().join("tools/release/assets.sh").display().to_string());
+    argv.extend(args.iter().map(|s| (*s).to_string()));
+    evidence::output(&argv, |command| {
+        detached(command)
+            .env_clear()
+            .env("PATH", USR_BIN)
+            .current_dir(root())
+            .stdin(Stdio::null())
+            .output()
+    })
+    .unwrap_or_else(|e| panic!("assets.sh runs: {e}"))
+}
+
+/// A directory as the legs of the workflow leave it: the documentation
+/// bundle, an archive for each of `platforms`, and a checksum beside each.
+fn release_dir(dir: &Path, platforms: &[&str]) -> PathBuf {
+    fs::create_dir_all(dir).expect("the directory of a release");
+    let docs = dir.join(format!("icelatte-docs-v{VERSION}.tar.gz"));
+    fs::write(&docs, "a documentation bundle's stand-in").expect("the bundle");
+    write_checksum(&docs);
+    for platform in platforms {
+        release(dir, platform, true, false);
+        // Only files travel from a leg, as from a workflow's artifact.
+        fs::remove_dir_all(dir.join(format!("{NAME}-v{VERSION}-{platform}")))
+            .expect("the tree the archive was made of");
+    }
+    dir.to_path_buf()
+}
+
+#[test]
+fn a_release_s_copy_installs_its_release_with_nothing_named() {
+    let _alone = alone();
+    if which("curl").is_none() && which("wget").is_none() {
+        eprintln!("NOTE: neither curl nor wget here — a release's copy is not this run's to see");
+        return;
+    }
+    let scratch = Scratch::made("t4305-install-release");
+    let dist = release_dir(
+        &scratch.path().join("dist"),
+        &["aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl"],
+    );
+    let out = assets(&[
+        "finish",
+        &dist.display().to_string(),
+        &format!("v{VERSION}"),
+    ]);
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "finish: {report}");
+
+    // The bootstrap a release carries is this tree's, with two lines written
+    // in: the release's version as the one installed when none is named, and
+    // the release's platforms, x86-64 first.
+    let tree = fs::read_to_string(script()).expect("install.sh");
+    let rendered = fs::read_to_string(dist.join("install.sh")).expect("the release's copy");
+    assert_eq!(
+        rendered,
+        tree.replace(
+            "VERSION=\"${ICELATTE_VERSION:-}\"",
+            &format!("VERSION=\"${{ICELATTE_VERSION:-{VERSION}}}\"")
+        ),
+        "the platforms line reads as it did: the release has both"
+    );
+    assert_ne!(rendered, tree, "a release's copy is not the tree's");
+    // One list of everything the release carries, and nothing else.
+    let list = fs::read_to_string(dist.join("SHA256SUMS")).expect("SHA256SUMS");
+    let mut listed: Vec<&str> = list
+        .lines()
+        .filter_map(|l| l.rsplit_once("  ").map(|(_, f)| f))
+        .collect();
+    listed.sort();
+    let mut carried: Vec<String> = fs::read_dir(&dist)
+        .expect("the release")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    carried.sort();
+    let mut every = carried.clone();
+    every.retain(|f| f != "SHA256SUMS");
+    assert_eq!(listed, every.as_slice(), "{list}");
+    let check = Command::new("sha256sum")
+        .args(["-c", "--quiet", "SHA256SUMS"])
+        .current_dir(&dist)
+        .output()
+        .expect("sha256sum");
+    assert!(check.status.success(), "SHA256SUMS names what it says");
+    assert_eq!(carried.len(), 8, "{carried:?}");
+
+    // Nothing named: the release's own version, from the release's address.
+    let releases = scratch.path().join("releases");
+    release_dir(&releases.join(format!("v{VERSION}")), &[&platform()]);
+    let env = [
+        ("PATH".to_string(), USR_BIN.to_string()),
+        (
+            "ICELATTE_RELEASES".to_string(),
+            format!("file://{}", releases.display()),
+        ),
+    ];
+    let copy = dist.join("install.sh");
+    let run = |env: &[(String, String)], args: &[&str]| -> (i32, String, String) {
+        let mut argv: Vec<String> = vec!["sh".to_string(), copy.display().to_string()];
+        argv.extend(args.iter().map(|s| (*s).to_string()));
+        said(evidence::output(&argv, |command| {
+            detached(command)
+                .env_clear()
+                .envs(env.iter().cloned())
+                .current_dir(scratch.path())
+                .stdin(Stdio::null())
+                .output()
+        }))
+    };
+    let prefix = scratch.path().join("prefix");
+    let shown = prefix.display().to_string();
+    let (code, out, err) = run(&env, &["--dry-run", "--prefix", &shown]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains(&format!(
+            "  source      the archive file://{releases}/v{VERSION}/{NAME}-v{VERSION}-{platform}.tar.gz — its checksum beside it, checked first\n",
+            releases = releases.display(),
+            platform = platform()
+        )),
+        "{out}"
+    );
+    assert!(!prefix.exists(), "a dry run installs nothing");
+    let (code, out, err) = run(&env, &["--prefix", &shown]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains(&format!(
+            "install.sh: installed: {shown}/bin/icelatte, {shown}/bin/icelatte-cli, {shown}/bin/icelatte-pooler (icelatte-cli {VERSION})\n"
+        )),
+        "{out}"
+    );
+    assert_eq!(
+        fs::read_to_string(prefix.join("bin/icelatte-cli")).expect("installed"),
+        format!("#!/bin/sh\necho \"icelatte-cli {VERSION}\"\n")
+    );
+
+    // An archive named on a release's copy is the source — the copy's version
+    // is a default, not a second source; `--version` beside `--archive` still
+    // names two.
+    let by_hand = release(&scratch.path().join("by-hand"), "p", true, false);
+    fs::remove_dir_all(&prefix).expect("uninstalled by hand");
+    let (code, out, err) = run(
+        &env,
+        &[
+            "--archive",
+            &by_hand.display().to_string(),
+            "--prefix",
+            &shown,
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(prefix.join("bin/icelatte-cli").is_file(), "{out}");
+    let (code, out, err) = run(
+        &env,
+        &[
+            "--archive",
+            &by_hand.display().to_string(),
+            "--version",
+            VERSION,
+            "--prefix",
+            &shown,
+        ],
+    );
+    assert!(refused(code, &out), "{code} {out}");
+    assert!(
+        err.contains("install.sh: --archive and --version name one source: one of them"),
+        "{err}"
+    );
+
+    // `ICELATTE_VERSION` names another release: an address that names
+    // nothing is refused in so many words, with the platforms of the release
+    // the copy came from.
+    let (code, out, err) = run(
+        &[
+            ("PATH".to_string(), USR_BIN.to_string()),
+            (
+                "ICELATTE_RELEASES".to_string(),
+                format!("file://{}", releases.display()),
+            ),
+            ("ICELATTE_VERSION".to_string(), "9.9.9".to_string()),
+        ],
+        &["--prefix", &shown],
+    );
+    assert!(refused(code, &out), "{code} {out}{err}");
+    assert!(
+        err.contains(&format!(
+            "install.sh: cannot fetch file://{releases}/v9.9.9/{NAME}-v9.9.9-{platform}.tar.gz.sha256 — nothing is at that address, or the network does not reach it — this release has: Linux on x86-64, Linux on ARM64",
+            releases = releases.display(),
+            platform = platform()
+        )),
+        "{err}"
+    );
+
+    // A version named with its `v` is the same release.
+    fs::remove_dir_all(&prefix).expect("uninstalled by hand");
+    let (code, out, err) = run(
+        &env,
+        &["--version", &format!("v{VERSION}"), "--prefix", &shown],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(prefix.join("bin/icelatte-cli").is_file(), "{out}");
+}
+
+#[test]
+fn a_platform_without_an_archive_is_refused_naming_the_release_s() {
+    let _alone = alone();
+    let scratch = Scratch::made("t4305-install-platform");
+    // A `uname` of another machine, in front of the `PATH`: the script asks
+    // it, as it asks the one of a user's machine.
+    let fake = scratch.path().join("bin");
+    fs::create_dir_all(&fake).expect("a directory");
+    let say = |machine: &str, system: &str| {
+        fs::write(
+            fake.join("uname"),
+            format!("#!/bin/sh\n[ \"$1\" = -m ] && echo {machine} || echo {system}\n"),
+        )
+        .expect("a uname");
+        fs::set_permissions(fake.join("uname"), fs::Permissions::from_mode(0o755))
+            .expect("it runs");
+    };
+    let prefix = scratch.path().join("prefix");
+    let refused_saying = |script: &Path, machine: &str, system: &str, expected: &str| {
+        say(machine, system);
+        let mut argv: Vec<String> = vec!["sh".to_string(), script.display().to_string()];
+        argv.extend(
+            [
+                "--dry-run",
+                "--version",
+                VERSION,
+                "--prefix",
+                &prefix.display().to_string(),
+            ]
+            .iter()
+            .map(|s| (*s).to_string()),
+        );
+        let (code, out, err) = said(evidence::output(&argv, |command| {
+            detached(command)
+                .env_clear()
+                .env("PATH", format!("{}:{USR_BIN}", fake.display()))
+                .current_dir(scratch.path())
+                .stdin(Stdio::null())
+                .output()
+        }));
+        assert!(refused(code, &out), "{machine} {system}: {code} {out}");
+        assert!(
+            err.contains(&format!("install.sh: {expected}")),
+            "{machine} {system}: {err}"
+        );
+    };
+    // This tree's copy: every platform a release is built for.
+    refused_saying(
+        &script(),
+        "sparc64",
+        "Linux",
+        "no release archive is named for Linux on sparc64 — this release has: Linux on x86-64, Linux on ARM64",
+    );
+    refused_saying(
+        &script(),
+        "x86_64",
+        "SunOS",
+        "no release archive is named for SunOS on x86_64 — this release has: Linux on x86-64, Linux on ARM64",
+    );
+    // A release's copy: the platforms that release has — here one.
+    let dist = release_dir(&scratch.path().join("dist"), &["x86_64-unknown-linux-musl"]);
+    let out = assets(&[
+        "finish",
+        &dist.display().to_string(),
+        &format!("v{VERSION}"),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // A release's copy: the platforms that release has — here one. A platform
+    // the script knows and this release has no archive for is refused before
+    // anything is fetched, in the words of the platform.
+    refused_saying(
+        &dist.join("install.sh"),
+        "aarch64",
+        "Linux",
+        "this release has no archive for Linux on ARM64 — it has: Linux on x86-64",
+    );
+    refused_saying(
+        &dist.join("install.sh"),
+        "aarch64",
+        "Darwin",
+        "this release has no archive for macOS on Apple silicon — it has: Linux on x86-64",
+    );
+    assert!(!prefix.exists(), "nothing is installed of a refusal");
+}
+
+#[test]
+fn a_release_is_joined_only_when_every_file_is_what_its_digest_names() {
+    let _alone = alone();
+    let scratch = Scratch::made("t4305-install-joined");
+    let said = |out: &Output| {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+
+    // Nothing before its time: the bundle, then the archives.
+    let empty = scratch.path().join("empty");
+    fs::create_dir_all(&empty).expect("a directory");
+    let out = assets(&[
+        "finish",
+        &empty.display().to_string(),
+        &format!("v{VERSION}"),
+    ]);
+    assert!(
+        !out.status.success() && said(&out).contains("docs runs first"),
+        "{}",
+        said(&out)
+    );
+    let docs_only = scratch.path().join("docs-only");
+    fs::create_dir_all(&docs_only).expect("a directory");
+    let docs = docs_only.join(format!("icelatte-docs-v{VERSION}.tar.gz"));
+    fs::write(&docs, "a bundle").expect("the bundle");
+    write_checksum(&docs);
+    let out = assets(&[
+        "finish",
+        &docs_only.display().to_string(),
+        &format!("v{VERSION}"),
+    ]);
+    assert!(
+        !out.status.success() && said(&out).contains("binaries runs once per platform first"),
+        "{}",
+        said(&out)
+    );
+    assert!(
+        !docs_only.join("install.sh").exists(),
+        "nothing is written of a refusal"
+    );
+
+    // An archive altered after its digest was written: refused, and no list
+    // and no bootstrap are written over it.
+    let dist = release_dir(&scratch.path().join("dist"), &["x86_64-unknown-linux-musl"]);
+    let archive = dist.join(format!(
+        "{NAME}-v{VERSION}-x86_64-unknown-linux-musl.tar.gz"
+    ));
+    let mut bytes = fs::read(&archive).expect("the archive");
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    fs::write(&archive, bytes).expect("altered");
+    let out = assets(&[
+        "finish",
+        &dist.display().to_string(),
+        &format!("v{VERSION}"),
+    ]);
+    assert!(
+        !out.status.success(),
+        "an altered archive is refused: {}",
+        said(&out)
+    );
+    assert!(
+        !dist.join("install.sh").exists() && !dist.join("SHA256SUMS").exists(),
+        "{}",
+        said(&out)
+    );
+    // An archive without its checksum: refused.
+    fs::remove_file(archive.with_file_name(format!(
+        "{}.sha256",
+        archive.file_name().unwrap().to_string_lossy()
+    )))
+    .expect("the checksum away");
+    let out = assets(&[
+        "finish",
+        &dist.display().to_string(),
+        &format!("v{VERSION}"),
+    ]);
+    assert!(
+        !out.status.success() && said(&out).contains("no checksum beside"),
+        "{}",
+        said(&out)
+    );
+    // An unknown command.
+    let out = assets(&["nonsense"]);
+    assert!(
+        !out.status.success() && said(&out).contains("docs, binaries or finish"),
+        "{}",
+        said(&out)
+    );
+}
+
+/// A line of the bootstrap renamed by a change to the tree: caught where the
+/// copy is made, never at a user's terminal — and nothing half-made is left.
+#[test]
+fn a_renamed_line_of_the_bootstrap_is_caught_before_a_release() {
+    let _alone = alone();
+    let scratch = Scratch::made("t4305-install-renamed");
+    let tree = fs::read_to_string(script()).expect("install.sh");
+    let assets = root().join("tools/release/assets.sh");
+    for (index, (renamed, said)) in [
+        (
+            tree.replacen(
+                "\nVERSION=\"${ICELATTE_VERSION:-}\"",
+                "\nRELEASE=\"${ICELATTE_VERSION:-}\"",
+                1,
+            ),
+            "no longer carries the line a release's version is written into",
+        ),
+        (
+            tree.replacen("\nPLATFORMS=\"", "\nTARGETS=\"", 1),
+            "no longer carries the line a release's platforms are written into",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_ne!(renamed, tree, "the line was renamed");
+        let root = scratch.path().join(format!("tree-{index}"));
+        fs::create_dir_all(root.join("tools/release")).expect("a tree");
+        fs::copy(&assets, root.join("tools/release/assets.sh")).expect("assets.sh");
+        let dist = release_dir(&root.join("dist"), &["x86_64-unknown-linux-musl"]);
+        let run = |script: &str| -> Output {
+            let mut argv: Vec<String> = Vec::new();
+            argv.push("bash".to_string());
+            argv.push(root.join(script).display().to_string());
+            argv.extend(
+                [
+                    "finish",
+                    &dist.display().to_string(),
+                    &format!("v{VERSION}"),
+                ]
+                .iter()
+                .map(|s| (*s).to_string()),
+            );
+            evidence::output(&argv, |command| {
+                detached(command)
+                    .env_clear()
+                    .env("PATH", USR_BIN)
+                    .current_dir(&root)
+                    .stdin(Stdio::null())
+                    .output()
+            })
+            .unwrap_or_else(|e| panic!("assets.sh runs: {e}"))
+        };
+        // The tree with its line renamed: refused, and no copy left behind.
+        fs::write(root.join("install.sh"), &renamed).expect("the renamed tree's script");
+        let out = run("tools/release/assets.sh");
+        let report = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(!out.status.success() && report.contains(said), "{report}");
+        assert!(
+            !dist.join("install.sh").exists() && !dist.join("SHA256SUMS").exists(),
+            "{report}"
+        );
+        // The line back in its place: the same tree passes.
+        fs::write(root.join("install.sh"), &tree).expect("the tree's script");
+        let out = run("tools/release/assets.sh");
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+/// A rehearsal names a branch, not a tag: the assets take the workspace's
+/// version, and the bootstrap a release would carry names it.
+#[test]
+fn a_rehearsal_s_ref_names_the_workspace_s_version() {
+    let _alone = alone();
+    let scratch = Scratch::made("t4305-install-rehearsal");
+    let dist = release_dir(&scratch.path().join("dist"), &["x86_64-unknown-linux-musl"]);
+    let out = assets(&["finish", &dist.display().to_string(), "main"]);
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let rendered = fs::read_to_string(dist.join("install.sh")).expect("the copy");
+    assert!(
+        rendered.contains(&format!("VERSION=\"${{ICELATTE_VERSION:-{VERSION}}}\"")),
+        "{rendered}"
+    );
+    // The tree's own line is untouched by all of this.
+    assert!(
+        fs::read_to_string(script())
+            .expect("install.sh")
+            .contains("VERSION=\"${ICELATTE_VERSION:-}\"")
     );
 }

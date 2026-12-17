@@ -32,6 +32,10 @@ Not mutated, and why:
 The listener's bound (S53) can only be caught by the runner's timeout: a
 removed bound is an endless wait.
 
+`T-430.4` and `T-430.5` changed four lines of `install.sh`; `I05`, `I07`,
+`I09` and `I17` follow the script as it reads after them (2026-12-17), the
+conditions unchanged.
+
 Survivors of the first run, and what closed them: two certificate cases
 that never made the file exist, or never put it under the data directory
 (S27, S28), and a failing `run_command` never asked for (S45) — the unit
@@ -133,12 +137,12 @@ MUTANTS = [
     ('I02', IN, '    [ -f "$ARCHIVE.sha256" ] || refuse "no checksum beside $ARCHIVE ($ARCHIVE.sha256)"', '    :', LS),
     ('I03', IN, '            /* | */../* | ../* | */..) refuse "the archive has an entry outside its tree: $entry" ;;', '            /*) refuse "the archive has an entry outside its tree: $entry" ;;', LS),
     ('I04', IN, '    install -m 0755 -- "$binary"', '    install -m 0644 -- "$binary"', LS),
-    ('I05', IN, '    version="$("$binary" --version)" || refuse "$binary does not run here"', '    version="$("$binary" --version)" || true', LS),
+    ('I05', IN, '    version="$("$PREFIX/bin/$binary" --version)" || refuse "$PREFIX/bin/$binary does not run here"', '    version="$("$PREFIX/bin/$binary" --version)" || true', LS),
     ('I06', IN, '        [ "$(printf \'%s\\n\' "$found" | wc -l)" -eq 1 ] || refuse "more than one $name in the archive"', '        :', LS),
-    ('I07', IN, '    [ -n "$found" ] || refuse "no $name in the archive"', '    :', LS),
+    ('I07', IN, '            [ "$name" = icelatte-pooler ] || refuse "no $name in the archive"', '            :', LS),
     ('I08', IN, '            fetch "$ARCHIVE.sha256" "$WORK/archive.tar.gz.sha256"\n', '            :\n', LS),
     # --- install.sh: the arguments.
-    ('I09', IN, '[ -n "$ARCHIVE" ] && [ -n "$VERSION" ] && refuse "--archive and --version name one source: one of them"', '[ -n "$ARCHIVE" ] && [ -n "$VERSION" ] && true', LS),
+    ('I09', IN, '[ -n "$ARCHIVE" ] && [ "$NAMED" -eq 1 ] && refuse "--archive and --version name one source: one of them"', '[ -n "$ARCHIVE" ] && [ "$NAMED" -eq 1 ] && true', LS),
     ('I10', IN, '[ "$SERVICE" -eq 1 ] || [ -z "$MODE" ] || refuse "--$MODE says which service: it needs --service"', '[ "$SERVICE" -eq 1 ] || [ -z "$MODE" ] || true', LS),
     ('I11', IN, '[ "$SERVICE" -eq 0 ] || [ -n "$MODE" ] || refuse "--service needs --user or --system"', '[ "$SERVICE" -eq 0 ] || [ -n "$MODE" ] || true', LS),
     ('I12', IN, '[ "$SERVICE" -eq 1 ] || [ -z "$TCP" ] || refuse "--tcp is the service\'s: it needs --service"', '[ "$SERVICE" -eq 1 ] || [ -z "$TCP" ] || true', LS),
@@ -146,7 +150,7 @@ MUTANTS = [
     ('I14', IN, '    set -- service install "--$MODE"', '    set -- service install "--user"', LS),
     ('I15', IN, '    [ -z "$TCP" ] || set -- "$@" --tcp "$TCP"', '    [ -z "$TCP" ] || set -- "$@"', LS),
     ('I16', IN, '    exec "$PREFIX/bin/icelatte" "$@"', '    exec "$PREFIX/bin/icelatte"', LS),
-    ('I17', IN, '[ -n "$VERSION" ] && ARCHIVE="$RELEASES/v$VERSION/icelatte-$VERSION-$(platform).tar.gz"', '[ -n "$VERSION" ] && ARCHIVE="$RELEASES/$VERSION/icelatte-$VERSION-$(platform).tar.gz"', LS),
+    ('I17', IN, '[ -n "$VERSION" ] && ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"', '[ -n "$VERSION" ] && ARCHIVE="$RELEASES/${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"', LS),
     ('I18', IN, '        x86_64 | amd64) machine=x86_64 ;;', '        x86_64 | amd64) machine=amd64 ;;', LS),
     ('I19', IN, '    if [ -f "$dir/Cargo.toml" ] && [ -d "$dir/crates/icelatte" ]; then', '    if [ -f "$dir/Cargo.toml" ]; then', LS),
     # --- install.sh: the dry run.

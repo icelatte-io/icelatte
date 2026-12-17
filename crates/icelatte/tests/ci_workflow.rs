@@ -133,20 +133,90 @@ fn the_docs_job_gates_the_documentation_and_runs_the_examples() {
     }
 }
 
-/// A `v…` tag carries its documentation to the documentation site: the tag's
-/// gate passes, the bundle is built from exactly this commit and attached to
-/// the tag's release (T-420; DEC-64; `engineering/docs-delivery.md`): the
-/// documentation bundle with its digest, the static binaries for Linux x86-64
-/// with theirs, and the bootstrap — built by one script, which a rehearsal
-/// runs too without touching a release.
+/// A `v…` tag carries its documentation and its binaries to its release: the
+/// tag's gate passes, the bundle is built from exactly this commit, and the
+/// binaries — one archive per platform — are built and checked where each
+/// platform runs before anything is attached (T-420, T-430.4, T-430.5; DEC-64,
+/// DEC-65; `engineering/docs-delivery.md`). One script builds them in three
+/// commands, and a rehearsal runs the same three without touching a release.
 #[test]
 fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
     let workflow = workflow();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+
+    // One leg per platform, on a runner of that platform; the archive is
+    // checked there, before it travels.
+    let legs = &workflow["jobs"]["release-binaries"];
+    assert_eq!(
+        legs["if"].as_str(),
+        Some("startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'"),
+        "the legs run for a tag and for a rehearsal"
+    );
+    assert_eq!(
+        legs["strategy"]["fail-fast"].as_bool(),
+        Some(false),
+        "one leg's failure is no reason to leave another unchecked"
+    );
+    assert_eq!(legs["runs-on"].as_str(), Some("${{ matrix.runner }}"));
+    let legs_list = legs["strategy"]["matrix"]["include"]
+        .as_vec()
+        .expect("the legs of the matrix:");
+    let legs_list: Vec<(String, String)> = legs_list
+        .iter()
+        .map(|leg| {
+            (
+                leg["target"].as_str().expect("a target").to_string(),
+                leg["runner"].as_str().expect("a runner").to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        legs_list,
+        [
+            (
+                "x86_64-unknown-linux-musl".to_string(),
+                "ubuntu-24.04".to_string()
+            ),
+            (
+                "aarch64-unknown-linux-musl".to_string(),
+                "ubuntu-24.04-arm".to_string()
+            ),
+        ],
+        "AMD64 Linux, then ARM64 Linux"
+    );
+    assert_eq!(
+        legs["steps"][0]["with"]["ref"].as_str(),
+        Some("${{ inputs.tag || github.ref }}"),
+        "the tag that is named when one is, else the ref of the run"
+    );
+    let script = steps(legs)
+        .iter()
+        .filter_map(|s| s["run"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for wanted in [
+        "tools/release/assets.sh binaries dist \"${{ inputs.tag || github.ref_name }}\" \"${GITHUB_SHA}\" \"${{ matrix.target }}\"",
+        "tools/release/check-archive.sh",
+    ] {
+        assert!(script.contains(wanted), "a leg runs `{wanted}`: {script}");
+    }
+    let last = legs["steps"].as_vec().expect("steps:").len() - 1;
+    assert_eq!(
+        legs["steps"][last]["with"]["name"].as_str(),
+        Some("release-binaries-${{ matrix.target }}"),
+        "what a leg built travels under its platform's name"
+    );
+
     let job = &workflow["jobs"]["release-tag"];
     assert_eq!(
         job["permissions"]["contents"].as_str(),
         Some("write"),
         "the job attaches assets to the release"
+    );
+    assert_eq!(
+        job["needs"].as_str(),
+        Some("release-binaries"),
+        "nothing is attached before every leg checked its archive"
     );
     let script = steps(job)
         .iter()
@@ -154,7 +224,8 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
         .collect::<Vec<_>>()
         .join("\n");
     for wanted in [
-        "tools/release/assets.sh dist \"${GITHUB_REF_NAME}\" \"${GITHUB_SHA}\"",
+        "tools/release/assets.sh docs dist \"${GITHUB_REF_NAME}\" \"${GITHUB_SHA}\"",
+        "tools/release/assets.sh finish dist \"${GITHUB_REF_NAME}\"",
         "gh release upload \"${GITHUB_REF_NAME}\" dist/* --clobber",
         "gh release create \"${GITHUB_REF_NAME}\" dist/* --draft --verify-tag",
     ] {
@@ -163,23 +234,48 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
             "the tag job runs `{wanted}`: {script}"
         );
     }
+    let download = steps(job)
+        .iter()
+        .find(|s| s["uses"].as_str() == Some("actions/download-artifact@v4"))
+        .expect("the job takes what the legs built");
+    assert!(
+        download["with"]["pattern"].as_str() == Some("release-binaries-*")
+            && download["with"]["merge-multiple"].as_bool() == Some(true),
+        "every leg's files, in one directory"
+    );
 
-    // The rehearsal: the same script, on the tag that is named; the assets
-    // are kept as artifacts of the run, and no release is touched.
+    // The rehearsal: the same legs and the same joining, on the ref that is
+    // named; the result is kept as artifacts of the run, and no release is
+    // touched.
     let rehearsal = &workflow["jobs"]["release-rehearsal"];
     assert_eq!(
         rehearsal["if"].as_str(),
         Some("github.event_name == 'workflow_dispatch'")
+    );
+    assert_eq!(
+        rehearsal["needs"].as_str(),
+        Some("release-binaries"),
+        "a rehearsal joins what its legs built"
+    );
+    assert_eq!(
+        rehearsal["steps"][0]["with"]["ref"].as_str(),
+        Some("${{ inputs.tag }}"),
+        "the ref that is named"
     );
     let script = steps(rehearsal)
         .iter()
         .filter_map(|s| s["run"].as_str())
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(
-        script.contains("tools/release/assets.sh dist \"${{ inputs.tag }}\""),
-        "{script}"
-    );
+    for wanted in [
+        "tools/release/assets.sh docs dist \"${{ inputs.tag }}\"",
+        "tools/release/assets.sh finish dist \"${{ inputs.tag }}\"",
+    ] {
+        assert!(
+            script.contains(wanted),
+            "the rehearsal runs `{wanted}`: {script}"
+        );
+    }
     assert!(
         !script.contains("gh release"),
         "a rehearsal touches no release: {script}"
@@ -189,34 +285,54 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
         Some(true),
         "a workflow dispatch takes the tag to rehearse"
     );
-    // The script itself: shell the shell accepts, and what it builds.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let path = root.join("tools/release/assets.sh");
-    let text = std::fs::read_to_string(&path).expect("tools/release/assets.sh");
-    let out = Command::new("sh")
-        .arg("-n")
-        .arg(&path)
-        .output()
-        .expect("sh -n");
-    assert!(
-        out.status.success(),
-        "sh -n {}: {}",
-        path.display(),
-        String::from_utf8_lossy(&out.stderr)
-    );
+
+    // The scripts themselves: shell the shell accepts, and what they build.
+    for rel in ["tools/release/assets.sh", "tools/release/check-archive.sh"] {
+        let path = root.join(rel);
+        let out = Command::new("bash")
+            .arg("-n")
+            .arg(&path)
+            .output()
+            .unwrap_or_else(|e| panic!("bash -n {}: {e}", path.display()));
+        assert!(
+            out.status.success(),
+            "bash -n {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let text = std::fs::read_to_string(root.join("tools/release/assets.sh"))
+        .expect("tools/release/assets.sh");
     for wanted in [
         "python3 tools/docs/docs.py check",
         "--tag \"$TAG\" --commit \"$COMMIT\" --date \"$DATE\"",
         "sha256sum -c --quiet ./*.sha256",
         "(cd \"$DIST\" && sha256sum \"$NAME.tar.gz\" > \"$NAME.tar.gz.sha256\")",
-        "TARGET=x86_64-unknown-linux-musl",
+        "TARGET=\"${4:?a target triple}\"",
         "cargo build --release --target \"$TARGET\" -p icelatte -p icelatte-cli -p icelatte-pooler",
         "for binary in icelatte icelatte-cli icelatte-pooler",
         "NAME=\"icelatte-$TAG-$TARGET\"",
         "install.sh",
         "--sort=name --owner=0 --group=0 --numeric-owner",
+        // The bootstrap a release carries names its release (DEC-65).
+        "VERSION=\\\"\\${ICELATTE_VERSION:-$version}\\\"",
+        "PLATFORMS=\\\"$platforms\\\"",
+        "no longer carries the line a release's version is written into",
+        "no longer carries the line a release's platforms are written into",
+        // One list of every file, checked as a downloader does.
+        "sha256sum -c --quiet SHA256SUMS",
+        "grep -v '^SHA256SUMS$'",
     ] {
-        assert!(text.contains(wanted), "the script holds `{wanted}`");
+        assert!(text.contains(wanted), "assets.sh holds `{wanted}`");
+    }
+    let text = std::fs::read_to_string(root.join("tools/release/check-archive.sh"))
+        .expect("tools/release/check-archive.sh");
+    for wanted in [
+        "readelf -d \"$BIN/$binary\" | grep -q NEEDED",
+        "\"$BIN/$binary\" --version",
+        "\"$ROOT/examples/run.sh\"",
+    ] {
+        assert!(text.contains(wanted), "check-archive.sh holds `{wanted}`");
     }
 }
 

@@ -120,9 +120,13 @@ Compatibility promises per stage:
   on `main` and on pull requests. The full acceptance gate (T-505) joins as a
   second workflow when it exists.
 - **Releases**: a version tag gets a GitHub Release whose notes are the
-  changelog section, with the binaries (`icelatte`, `icelatte-cli`,
-  linux-x86_64) and a `SHA256SUMS` — from the first build that has the
-  listeners (T-319). Until then a release is source-only.
+  changelog section, with the binaries — one archive per platform, static,
+  each with its digest, checked where it was built — the bootstrap that
+  carries the release's version, and one `SHA256SUMS` (`DEC-64`, `DEC-65`).
+  While no stable release exists, a release is published without the
+  pre-release flag: `releases/latest` is the newest cut, which `-alpha.N` in
+  its name already qualifies. From `1.0.0` on a pre-release is flagged, and
+  `latest` is the newest stable release (`DEC-65`).
 - **crates.io**: not before 1.0.0. Betas are installed from a tag.
 
 ## 6. The release checklist
@@ -135,10 +139,12 @@ Compatibility promises per stage:
 3. `Cargo.toml` carries the version being cut; `icelatte --version` prints it.
 4. `TASKS.md` and `STATE.md` are current.
 5. Tag `v…` annotated with the changelog section; push the tag.
-6. The tag's CI run verifies the tag, builds the documentation bundle of exactly
-   this commit and attaches it, with its digest, to a draft GitHub Release
-   (`engineering/docs-delivery.md`). Publish the draft with the same notes; a
-   release that already exists receives the assets.
+6. The tag's CI run verifies the tag, builds one archive per platform and
+   checks each where it was built, bundles the documentation of exactly
+   this commit, joins them and attaches them, with their digests, to a draft
+   GitHub Release (`engineering/docs-delivery.md`). Publish the draft with the
+   same notes — without the pre-release flag while no stable release exists
+   (`DEC-65`); a release that already exists receives the assets.
 7. Bump `main` to the next version (`0.1.0-alpha.N+1`) and start a new
    *Unreleased* section.
 

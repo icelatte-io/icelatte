@@ -1,12 +1,13 @@
 #!/bin/sh
-# IcelatteDB onto the PATH — from a checkout, or from a release archive — and,
-# when asked, as a service.
+# IcelatteDB onto the PATH — from a release, from a checkout, or from a
+# release archive — and, when asked, as a service.
 #
-#   sh install.sh                                        # a checkout, into ~/.local (root: /usr/local)
+#   sh install.sh                                        # a release's own copy: that release, into ~/.local (root: /usr/local)
 #   sh install.sh --prefix /opt/icelatte                # somewhere else (or PREFIX=<dir>)
+#   sh install.sh --version <version>                    # another release's archive, by its name
 #   sh install.sh --archive icelatte-<tag>-<target triple>.tar.gz
 #   sh install.sh --archive https://…/icelatte-<tag>-<target triple>.tar.gz
-#   sh install.sh --version <version>                    # that release's archive, by its name
+#   sh install.sh                                        # a checkout's copy, in that checkout: built here
 #   sh install.sh --service --user [--tcp <addr>]        # then the Host as a service of this user
 #   sudo sh install.sh --service --system [--tcp <addr>] # … or as the system's
 #   sh install.sh --dry-run                               # what would be done, nothing done
@@ -23,11 +24,21 @@ PROGRAM="install.sh"
 DRY=0
 PREFIX="${PREFIX:-}"
 ARCHIVE=""
-VERSION=""
+# The version installed when none is named. This copy names none: the copy a
+# release carries has its own written in by `tools/release/assets.sh`, so
+# `curl … | sh` installs that release. `ICELATTE_VERSION` names another.
+VERSION="${ICELATTE_VERSION:-}"
+NAMED=0
 SERVICE=0
 MODE=""
 TCP=""
 RELEASES="${ICELATTE_RELEASES:-https://github.com/icelatte-io/icelatte/releases/download}"
+# The platforms a release has, by their target triples — said when a platform
+# has no archive. A release's copy carries those it has.
+PLATFORMS="x86_64-unknown-linux-musl aarch64-unknown-linux-musl"
+# What a refusal adds when an address names nothing: the platforms of the
+# release it came from.
+HINT=""
 
 # The heading of this file is the usage. Piped into `sh`, there is no file
 # to read it from.
@@ -64,34 +75,62 @@ sha256_of() {
     fi
 }
 
-# Fetch a URL into a file: curl, else wget.
+# Fetch a URL into a file: curl, else wget. An address that names nothing is
+# refused in so many words, with the hint set by the caller.
 fetch() {
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL -o "$2" -- "$1"
+        curl -fsSL -o "$2" -- "$1" || refuse "cannot fetch $1 — nothing is at that address, or the network does not reach it$HINT"
     elif command -v wget >/dev/null 2>&1; then
-        wget -q -O "$2" "$1"
+        wget -q -O "$2" "$1" || refuse "cannot fetch $1 — nothing is at that address, or the network does not reach it$HINT"
     else
         refuse "neither curl nor wget is here to fetch $1"
     fi
 }
 
+# A platform in words: Linux on x86-64, macOS on Apple silicon.
+words() {
+    case "$1" in
+        x86_64-unknown-linux-*) echo "Linux on x86-64" ;;
+        aarch64-unknown-linux-*) echo "Linux on ARM64" ;;
+        x86_64-apple-darwin) echo "macOS on x86-64" ;;
+        aarch64-apple-darwin) echo "macOS on Apple silicon" ;;
+        *) echo "$1" ;;
+    esac
+}
+
+# The platforms a release has, in words, x86-64 first.
+platforms() {
+    local triple list=""
+    for triple in $PLATFORMS; do
+        [ -z "$list" ] || list="$list, "
+        list="$list$(words "$triple")"
+    done
+    echo "$list"
+}
+
 # The target triple of a release archive's name: the libc and the ABI in it.
 # Linux is built static, on musl — one archive runs on every distribution;
-# macOS is Apple's.
+# macOS is Apple's. A platform no archive is named for, or one this release
+# has none for, is refused naming those it has — before anything is fetched.
 target() {
-    local machine system
+    local machine system triple
     machine="$(uname -m)"
     system="$(uname -s)"
     case "$machine" in
         x86_64 | amd64) machine=x86_64 ;;
         aarch64 | arm64) machine=aarch64 ;;
-        *) refuse "no release archive is named for $machine" ;;
+        *) refuse "no release archive is named for $system on $machine — this release has: $(platforms)" ;;
     esac
     case "$system" in
-        Linux) echo "$machine-unknown-linux-musl" ;;
-        Darwin) echo "$machine-apple-darwin" ;;
-        *) refuse "no release archive is named for $system" ;;
+        Linux) triple="$machine-unknown-linux-musl" ;;
+        Darwin) triple="$machine-apple-darwin" ;;
+        *) refuse "no release archive is named for $system on $machine — this release has: $(platforms)" ;;
     esac
+    case " $PLATFORMS " in
+        *" $triple "*) ;;
+        *) refuse "this release has no archive for $(words "$triple") — it has: $(platforms)" ;;
+    esac
+    echo "$triple"
 }
 
 while [ $# -gt 0 ]; do
@@ -113,6 +152,7 @@ while [ $# -gt 0 ]; do
         --version)
             [ $# -ge 2 ] || refuse "--version needs a version"
             VERSION="$2"
+            NAMED=1
             shift 2
             ;;
         --service)
@@ -142,7 +182,10 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-[ -n "$ARCHIVE" ] && [ -n "$VERSION" ] && refuse "--archive and --version name one source: one of them"
+[ -n "$ARCHIVE" ] && [ "$NAMED" -eq 1 ] && refuse "--archive and --version name one source: one of them"
+# A release's address that names nothing — a release withdrawn, a network
+# that does not reach it — is refused saying which it came from.
+[ -z "$VERSION" ] || HINT=" — this release has: $(platforms)"
 [ -n "$VERSION" ] && ARCHIVE="$RELEASES/v${VERSION#v}/icelatte-v${VERSION#v}-$(target).tar.gz"
 [ "$SERVICE" -eq 1 ] || [ -z "$MODE" ] || refuse "--$MODE says which service: it needs --service"
 [ "$SERVICE" -eq 0 ] || [ -n "$MODE" ] || refuse "--service needs --user or --system"
@@ -184,7 +227,7 @@ if [ "$DRY" -eq 1 ]; then
     elif [ -n "$CHECKOUT" ]; then
         SOURCE="the checkout $CHECKOUT: cargo build --release -p icelatte -p icelatte-cli"
     else
-        refuse "no archive and no checkout here: name one with --archive <file | URL>, or run this script from a checkout"
+        refuse "no archive and no checkout here: name one with --archive <file | URL> or --version <version>, pipe the copy a release carries (https://github.com/icelatte-io/icelatte/releases/latest/download/install.sh | sh), or run this script from a checkout"
     fi
     case ":$PATH:" in
         *":$PREFIX/bin:"*) ON_PATH="is on the PATH" ;;
@@ -258,7 +301,7 @@ $CHECKOUT/target/release/icelatte-cli
 "
     [ -x "$CHECKOUT/target/release/icelatte" ] && [ -x "$CHECKOUT/target/release/icelatte-cli" ] || refuse "the build left no binaries under $CHECKOUT/target/release"
 else
-    refuse "no archive and no checkout here: name one with --archive <file | URL>, or run this script from a checkout"
+    refuse "no archive and no checkout here: name one with --archive <file | URL> or --version <version>, pipe the copy a release carries (https://github.com/icelatte-io/icelatte/releases/latest/download/install.sh | sh), or run this script from a checkout"
 fi
 
 mkdir -p "$PREFIX/bin"

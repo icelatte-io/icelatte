@@ -8,40 +8,60 @@ features: installation service
 
 # Installation
 
-IcelatteDB ships as three binaries — a server, a command-line tool and a pooler — and a Docker image. One script installs the binaries onto the `PATH`, and one command runs a Host as a service of a user or of the system. There is no system package in this version: the binaries are built from the source, and a Host is initialized by one command that writes every file it needs.
+IcelatteDB ships as three binaries — a server, a command-line tool and a pooler — and a Docker image. One script installs the binaries onto the `PATH`, and one command runs a Host as a service of a user or of the system. A release carries the binaries built static, for every Linux distribution; there is no system package in this version. A Host is initialized by one command that writes every file it needs.
 
 ## Requirements
 
 | | |
 |---|---|
-| Platform | Linux on x86-64 |
+| Platform | Linux on x86-64 or ARM64 |
+| To install | `curl` or `wget`, and a POSIX shell — nothing else: no toolchain, no checkout |
 | From source | a Rust toolchain — `rustup` with the stable channel; a C compiler for the TLS library's primitives |
 | Docker | Docker with the Compose plugin |
 | As a service | systemd: a user manager for a user's service (`systemctl --user` answers), root for the system's |
-| At run time | nothing else: a Host is one process with no external services |
+| At run time | nothing else: a Host is one process with no external services, and a static binary takes nothing from the system |
 
 A Host does not run as root. In the system layout an administrator creates its directories and gives the data directory to a service user, which runs the Host.
 
 ## Install
 
-A release carries the three binaries — `icelatte`, `icelatte-cli` and `icelatte-pooler` — built static for Linux on x86-64, and a script that puts them on the `PATH`. One command, with the version in both places:
+One command, with nothing to type after it. The script is the release's own copy: it carries the release's version, downloads that release's archive for this platform, checks it against the checksum beside it, installs into `~/.local/bin` (`/usr/local/bin` when run as root) and ends by asking each binary its version: what is installed is what runs.
 
 ```sh
-curl -fsSL https://github.com/icelatte-io/icelatte/releases/download/v0.1.0-alpha.2/install.sh | sh -s -- --version 0.1.0-alpha.2
+curl -fsSL https://github.com/icelatte-io/icelatte/releases/latest/download/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-The script downloads that release's archive, checks it against the checksum beside it, installs into `~/.local/bin` (`/usr/local/bin` when run as root) and ends by asking each binary its version: what is installed is what runs. When that directory is not on the `PATH`, the script says so and gives the line that adds it. `--prefix <dir>` — or `PREFIX=<dir>` — names another place, an absolute path; `--dry-run` prints every step and does nothing. From a checkout the same script builds the release binaries instead (`cargo build --release`) and installs them; the [releases page](https://github.com/icelatte-io/icelatte/releases) lists every version.
+The second line is needed only when the script says the directory is not on the `PATH`; it gives that very line then. `latest` is the newest release; the [releases page](https://github.com/icelatte-io/icelatte/releases) lists every version. `--prefix <dir>` — or `PREFIX=<dir>` — names another place, an absolute path; `--dry-run` prints every step and does nothing.
 
-An archive can be installed by hand too, from a file or from a URL — the script refuses one without its checksum, one that is not what the checksum names, and one that holds a file outside its tree:
+### A given version
+
+The command with the version in both places downloads that release's script, which installs that release:
+
+```sh
+curl -fsSL https://github.com/icelatte-io/icelatte/releases/download/v0.1.0-alpha.2/install.sh | sh
+```
+
+### An archive by hand
+
+An archive can be installed from a file or from a URL:
 
 ```sh
 sh install.sh --archive icelatte-v<version>-x86_64-unknown-linux-musl.tar.gz
 sh install.sh --archive https://example.org/icelatte-v0.1.0-alpha.2-x86_64-unknown-linux-musl.tar.gz
 ```
 
-The archive's name carries the target triple: the libc and the ABI it was built for. Linux is built on musl, static, so that one archive runs on every distribution.
+The archive's name carries the target triple: the libc and the ABI it was built for. Linux is built on musl, static, so that one archive runs on every distribution — `x86_64-unknown-linux-musl` on x86-64, `aarch64-unknown-linux-musl` on ARM64.
 
-`--service` installs the Host as a service once the binaries are in place — [Run as a service](#run-as-a-service) describes what it runs.
+### What is refused
+
+The script refuses what it cannot trust or do, and says the way out: an archive without its checksum, one that is not what the checksum names, one that holds a file outside its tree, an address that names nothing, and a platform the release has no archive for — the last naming those it has.
+
+`--service` installs the Host as a service once the binaries are in place: the same command, with `--service --user` after `sh`. [Run as a service](#run-as-a-service) describes what it runs.
+
+### From the source
+
+For development, in a checkout and with a Rust toolchain: the same script, run there, builds the release binaries (`cargo build --release`) and installs them.
 
 ## Docker
 

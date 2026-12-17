@@ -659,6 +659,19 @@ and, where a contract decision is involved, its DEC.
 
 ### Changed
 
+- **IcelatteDB without a toolchain (T-430.5, DEC-65).** A release is installed by
+  one command with no version to type: the release's own `install.sh` carries
+  the release's version, so
+  `curl -fsSL https://github.com/icelatte-io/icelatte/releases/latest/download/install.sh | sh`
+  installs the newest release. A release carries an archive for Linux on ARM64
+  beside the one for x86-64 — each built and checked on a runner of that
+  platform before anything is attached — and one `SHA256SUMS`. The installer
+  refuses a platform the release has no archive for, naming those it has, and
+  an address that names nothing; a given version is still installed by its
+  own command. `README.md` and the Installation page lead with the commands
+  that need no toolchain; building from the source is the developer's way.
+  While no stable release exists, a release is published without the
+  pre-release flag, so `latest` is the newest release.
 - **The repository is the product's presentation (T-420).** `README.md` is a customer's
   landing page — what it is, why, a quick start with its output, the documentation, the
   status — with no milestone plan and no internal identifiers. The contract, the design

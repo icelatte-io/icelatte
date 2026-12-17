@@ -72,13 +72,51 @@ jobs:
           "$RUNNER_TEMP/icelatte/bin/icelatte-cli" --version
 
   # engineering/VERSIONING.md §9 step 4 — a tag names its own commit's
-  # version. On every `v…` tag: the binary's version and the tag agree, the
-  # release check derives that very version from the changelog and the
-  # previous tag, and the tag's documentation is bundled for the
-  # documentation site and attached to the tag's release.
+  # version. On every `v…` tag, in three jobs: one leg per platform builds its
+  # archive where that platform runs and checks it there (`release-binaries`,
+  # DEC-65 — the binaries are tested before anything is attached); the tag's
+  # job verifies the tag with the release check, bundles the documentation of
+  # exactly this commit and joins what the legs built (`release-tag`); the
+  # same, by `workflow_dispatch`, on a ref that is named — the result is kept
+  # as artifacts and no release is touched (`release-rehearsal`).
+  release-binaries:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The tag that is named when one is, else the ref of the run.
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: the release's binaries for one platform
+        run: tools/release/assets.sh binaries dist "${{ inputs.tag || github.ref_name }}" "${GITHUB_SHA}" "${{ matrix.target }}"
+      # A tag names its own commit's version, which is the workspace's: the
+      # archive is opened, its binaries are static and say that version, and
+      # the guide and the tutorials run against them.
+      - name: the archive is checked where it was built
+        run: tools/release/check-archive.sh "dist/icelatte-v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)-${{ matrix.target }}.tar.gz" "$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-binaries-${{ matrix.target }}
+          path: dist
+          retention-days: 14
+
   release-tag:
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    needs: release-binaries
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -93,10 +131,18 @@ jobs:
       - name: icelatte release --verify-tag
         run: cargo run --release -p icelatte -- release --verify-tag "${GITHUB_REF_NAME}"
       # What the release carries, from exactly this tree: the documentation
-      # bundle (reproducible, with its digest), the binaries for Linux x86-64
-      # (static, with their digest) and the bootstrap (`tools/release/assets.sh`).
-      - name: the release's assets
-        run: tools/release/assets.sh dist "${GITHUB_REF_NAME}" "${GITHUB_SHA}" "$(git log -1 --format=%cs "${GITHUB_SHA}")"
+      # bundle (reproducible, with its digest), the binaries of every platform
+      # the legs built (static, with their digests), and the bootstrap with the
+      # release's version written in — joined by `tools/release/assets.sh`.
+      - name: the release's documentation bundle
+        run: tools/release/assets.sh docs dist "${GITHUB_REF_NAME}" "${GITHUB_SHA}" "$(git log -1 --format=%cs "${GITHUB_SHA}")"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-binaries-*
+          path: dist
+          merge-multiple: true
+      - name: what the release carries, joined and checked
+        run: tools/release/assets.sh finish dist "${GITHUB_REF_NAME}"
       # A draft release carries the assets until the release notes are added
       # and it is published (engineering/VERSIONING.md §6); an existing
       # release receives them.
@@ -109,12 +155,14 @@ jobs:
           else
             gh release create "${GITHUB_REF_NAME}" dist/* --draft --verify-tag --title "IcelatteDB ${GITHUB_REF_NAME#v}" --repo "${GITHUB_REPOSITORY}"
           fi
-  # The job of the tag, rehearsed (`DEC-64`): the same script builds the assets
-  # of the tag that is named, and the run keeps them as artifacts. The first
-  # `v…` tag is the first run of the real job — this moves its risk off that day.
+  # The jobs of the tag, rehearsed (`DEC-64`): the same legs and the same
+  # joining on the ref that is named, and the run keeps the result as
+  # artifacts. The first `v…` tag is the first run of the real job — this
+  # moves its risk off that day.
   release-rehearsal:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    needs: release-binaries
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
@@ -122,10 +170,17 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: the release's assets
-        run: tools/release/assets.sh dist "${{ inputs.tag }}" "${GITHUB_SHA}" "$(git log -1 --format=%cs "${GITHUB_SHA}")"
+      - name: the release's documentation bundle
+        run: tools/release/assets.sh docs dist "${{ inputs.tag }}" "${GITHUB_SHA}" "$(git log -1 --format=%cs "${GITHUB_SHA}")"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-binaries-*
+          path: dist
+          merge-multiple: true
+      - name: what the release carries, joined and checked
+        run: tools/release/assets.sh finish dist "${{ inputs.tag }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: release-assets-${{ inputs.tag }}
+          name: release-rehearsal-${{ inputs.tag }}
           path: dist
           retention-days: 14

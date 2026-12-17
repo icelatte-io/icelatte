@@ -36,7 +36,18 @@ rebuilds the same state, byte for byte, every time.
 
 ## Quickstart
 
-Linux, x86-64, and a Rust toolchain:
+**Install.** Linux on x86-64 or ARM64, with `curl` and a shell and nothing
+else — no toolchain. One command downloads the newest release, checks it
+against its checksum and puts `icelatte`, `icelatte-cli` and
+`icelatte-pooler` on the `PATH`:
+
+```sh
+curl -fsSL https://github.com/icelatte-io/icelatte/releases/latest/download/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"   # only when the script says that directory is not on the PATH
+icelatte --version
+```
+
+**Build from source**, for development — a checkout and a Rust toolchain:
 
 ```sh
 git clone https://github.com/icelatte-io/icelatte.git
@@ -54,7 +65,9 @@ printf '%s\n' "$ICELATTE_PASSWORD" | icelatte init --dir ./my-host --profile dev
 icelatte serve --dir ./my-host          # in a second terminal
 ```
 
-Connect and apply a first schema — a graph, a state model, and a node type:
+Connect and apply a first schema — a graph, a state model, and a node type.
+The two files are in a checkout, under `examples/quickstart/`; the
+[Quickstart](docs/getting-started/quickstart.md) shows them in full:
 
 ```sh
 export ICELATTE_URL="icelatte://admin@127.0.0.1:7432/demo?tls=verify_full&tls_ca=./my-host/tls/server-cert.pem"
@@ -84,12 +97,10 @@ title   "Second project"
 `state` moved from `open` to `running` because the tour fired the action
 `start` — and nothing else could have moved it. The full walkthrough, with
 every command explained, is the [Quickstart](docs/getting-started/quickstart.md).
-Docker is one script away: `docker/up.sh up -d --wait` builds the image from
-the release binaries and starts the stack.
-Or as a service: `sh install.sh --service --user` installs the binaries of
-the checkout and runs a Host under systemd, no root needed
-([Installation](docs/getting-started/installation.md)).
-From a release, no toolchain: the one command of the
+Or as a service: the install command with `--service --user` installs the
+binaries and runs a Host under systemd, no root needed. In Docker,
+`docker/up.sh up -d --wait` builds the image from the release binaries of a
+checkout and starts the stack. Both are on the
 [Installation](docs/getting-started/installation.md) page.
 
 ## Documentation
