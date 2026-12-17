@@ -122,14 +122,14 @@
   the IANA assignment
   (`DEC-59`; the application is the owner's). Open: `SQ-90`
   (`ConfigurationDirectory=` in the system unit).
-- **Decided — `DEC-65`, IcelatteDB without a toolchain (2026-12-17, `SQ-91`):** the
-  owner approved every recommendation of
-  `engineering/research/distribution-survey.md` §7.3. Scheduled at the end of `M4.2`:
-  `T-430.5` (the binaries, the bootstrap that needs no version, the pages that lead
-  with the two commands, ARM64 Linux) and `T-430.6` (the published image: GHCR the
-  source of truth, Docker Hub the mirror). `v0.1.0-alpha.2` is cut before the third
-  audit (amending `DEC-64`). Registry prerequisites are closed: Docker ID `icelatte`,
-  the public repository `icelattedb/icelatte`, two secrets, the allow-list.
+- **In review — `T-430.5`, the binaries without a toolchain (2026-12-17,
+  `DEC-65`):** the copy a release carries installs that release with nothing
+  named; a release has an archive for x86-64 and for ARM64, each checked
+  where it was built; one `SHA256SUMS`; the README and the Installation page
+  lead with the command that needs no toolchain. 1071 workspace tests green;
+  30 of 30 mutants; rehearsed on the runner (#216 caught the target-triple
+  check, #218 and #220 green); `ED-124` found by hand on the real archive and
+  closed. **Next: `T-430.6`, the published image.**
 - **Aligned execution sequence (AGENTS rule 16):**
    `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.4 complete, in review; T-430.5, T-430.6 scheduled by `DEC-65`) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
@@ -154,12 +154,20 @@
     `v0.1.0-alpha.2` (`icelatte release --cut [--push]`; the tag's job
     attaches the bundle, the binaries and `install.sh` as a draft; the owner
     publishes it), then `M4.3` (`T-431`, the first SDK).
-2. **`T-430.5`, then `T-430.6` — `DEC-65`, the next work:** execute in that order
-   (rule 10's re-read first: `ARCHITECTURE.md` §10, `VERSIONING.md` §4–§6, the
-   survey's §6–§7); each finishes with its tests, its mutant count, a changelog line
-   and a commit; then the owner cuts `v0.1.0-alpha.2` before the third audit, and
-   makes the GHCR package public after its first push. What the prerequisites
-   were (done): the Docker
+2. **`T-430.6`, then the cut — `DEC-65`:** `T-430.5` is in review; `T-430.6`
+   (the published image: Alpine base, GHCR the source of truth, Docker Hub the
+   mirror, a Compose file that pulls, the pages) comes next (rule 10's re-read
+   first: `INSTALLATION.md` §5.5, `DEC-49`, `DEC-59`, the survey's §6.5–§6.6);
+   it finishes with its tests, its mutant count, a changelog line and a
+   commit; then the owner cuts `v0.1.0-alpha.2` before the third audit, and
+   makes the GHCR package public after its first push. The third-party
+   actions of the image job are pinned to commits: `docker/setup-buildx-action`
+   `f87e5991a6d7451dcb8d9637bfbc97413f497069` (v4),
+   `docker/login-action` `8aa5831fb8d48d8f76594c7ddde61ae58019f550` (v4),
+   `docker/metadata-action` `dc802804100637a589fabce1cb79ff13a1411302` (v6),
+   `docker/build-push-action` `10e90e3645eae34f1e60eeb005ba3a3d33f178e8` (v7);
+   crane `v0.22.1` with its `checksums.txt`; Alpine `3.25`. What the
+   prerequisites were (done): the Docker
    ID `icelatte` — a login of its own with a mailbox the company keeps, never
    the personal account's namespace; a Docker ID takes letters and numbers
    only, so `icelatte-io` is not one, and an organization's namespace on
