@@ -129,7 +129,14 @@
   lead with the command that needs no toolchain. 1071 workspace tests green;
   30 of 30 mutants; rehearsed on the runner (#216 caught the target-triple
   check, #218 and #220 green); `ED-124` found by hand on the real archive and
-  closed. **Next: `T-430.6`, the published image.**
+  closed.
+- **In review — `T-430.6`, the published image (2026-12-17, `DEC-65`):** `alpine:3.25`, the
+  release's binaries by byte; GHCR the source of truth, Docker Hub the mirror
+  by digest; `edge` and `sha-<7>` on every push to `main`, a release by its
+  version and as `latest`; `docker/compose.yaml` pulls; the two checks ran by
+  hand here against `icelattedb/icelatte:edge`. CI #225 green in every job.
+  Open: `ED-125` (the kit's Docker stage needs static binaries), `ED-126`
+  (two actions not pinned), `ED-127` (run #221's one failure, log missing).
 - **Aligned execution sequence (AGENTS rule 16):**
    `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.4 complete, in review; T-430.5, T-430.6 scheduled by `DEC-65`) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
@@ -154,34 +161,20 @@
     `v0.1.0-alpha.2` (`icelatte release --cut [--push]`; the tag's job
     attaches the bundle, the binaries and `install.sh` as a draft; the owner
     publishes it), then `M4.3` (`T-431`, the first SDK).
-2. **`T-430.6`, then the cut — `DEC-65`:** `T-430.5` is in review; `T-430.6`
-   (the published image: Alpine base, GHCR the source of truth, Docker Hub the
-   mirror, a Compose file that pulls, the pages) comes next (rule 10's re-read
-   first: `INSTALLATION.md` §5.5, `DEC-49`, `DEC-59`, the survey's §6.5–§6.6);
-   it finishes with its tests, its mutant count, a changelog line and a
-   commit; then the owner cuts `v0.1.0-alpha.2` before the third audit, and
-   makes the GHCR package public after its first push. The third-party
-   actions of the image job are pinned to commits: `docker/setup-buildx-action`
-   `f87e5991a6d7451dcb8d9637bfbc97413f497069` (v4),
-   `docker/login-action` `8aa5831fb8d48d8f76594c7ddde61ae58019f550` (v4),
-   `docker/metadata-action` `dc802804100637a589fabce1cb79ff13a1411302` (v6),
-   `docker/build-push-action` `10e90e3645eae34f1e60eeb005ba3a3d33f178e8` (v7);
-   crane `v0.22.1` with its `checksums.txt`; Alpine `3.25`. What the
-   prerequisites were (done): the Docker
-   ID `icelatte` — a login of its own with a mailbox the company keeps, never
-   the personal account's namespace; a Docker ID takes letters and numbers
-   only, so `icelatte-io` is not one, and an organization's namespace on
-   Docker Hub is a Team subscription ($15 per user per month, two users at
-   least). GHCR needs nothing registered: `ghcr.io/icelatte-io/icelatte`; the
-   GitHub organization `icelatte` (displayed `IcelatteDB`) is a third
-   party's — the owner confirmed it on 2026-12-17: not theirs, no members
-   shown — and nothing is to be done about it (GitHub: names are first come,
-   first served and are not reserved). Then: the Actions allow-list (it is
-   `selected`: GitHub's own actions and `dtolnay/rust-toolchain@*`,
-   `Swatinem/rust-cache@*`; the image job's `docker/*` actions must be
-   admitted and pinned to a commit) and that Docker ID's access token as a
-   secret for the mirror. GHCR's first push makes a private package; the
-   owner makes it public once, and cannot undo that.
+2. **The cut of `v0.1.0-alpha.2`, before the third audit (`DEC-65`):**
+   `icelatte release --cut --push` on a clean tree (VERSIONING §6: steps 1–3
+   by the command; step 4 — these ledgers — done); the tag's run attaches the
+   archives of both platforms, the bundle, the bootstrap that carries the
+   version and `SHA256SUMS` to a draft, and publishes the images by version
+   and as `latest`. Then the owner's: publish the draft **without the
+   pre-release flag** (so `releases/latest` is it) and make the GHCR package
+   public (`ghcr.io/icelatte-io/icelatte` — private after its first push;
+   Docker Hub is public). Then step 7: `main` carries `0.1.0-alpha.3` and a
+   new *Unreleased*. The third audit's kit waits on `ED-125`. The registry
+   prerequisites that were the owner's (done): the Docker ID `icelatte` —
+   a login of its own with a mailbox the company keeps; the public repository
+   `icelattedb/icelatte`; the secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`
+   (the token never expires); the Actions allow-list widened by this session.
 3. **IANA User Port application — remind the owner in every report** (the
    owner's direction: track it; submitted once the public sites are ready).
    `icelatte` / `24042/tcp` per `DEC-59`; the filled copy is gitignored in
