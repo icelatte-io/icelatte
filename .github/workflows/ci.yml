@@ -230,6 +230,12 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # One publisher at a time: two runs moving `edge` together read one image
+    # on one registry and another on the second (run #230). A run in flight is
+    # never cancelled mid-publication.
+    concurrency:
+      group: release-image
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4

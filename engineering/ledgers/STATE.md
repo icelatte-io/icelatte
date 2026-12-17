@@ -164,7 +164,7 @@
    waits for it and nothing else does. The cut of `v0.1.0-alpha.2` is item
    2's (`DEC-65`: before the audit, not after it); `M4.3` (`T-431`, the
    first SDK) waits for the owner.
-2. **`v0.1.0-alpha.2` is cut (2026-12-17, tag `2688c1b`, run #226 green in
+2. **`v0.1.0-alpha.2` is cut (2026-12-17, tag `2688c1b`, run #229 green in
    every job); `main` carries `0.1.0-alpha.3` (`9e95c54`).** A draft release
    holds the eight assets: the archives of both platforms (12.3 and 13.0 MB),
    the bundle, the bootstrap that carries the version, `SHA256SUMS`. On both

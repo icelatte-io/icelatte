@@ -328,6 +328,16 @@ fn the_tag_job_builds_the_release_s_assets_and_attaches_them() {
     assert_eq!(image["if"].as_str(), Some("github.event_name == 'push'"));
     assert_eq!(image["needs"].as_str(), Some("release-binaries"));
     assert_eq!(image["permissions"]["packages"].as_str(), Some("write"));
+    assert_eq!(
+        image["concurrency"]["group"].as_str(),
+        Some("release-image"),
+        "one publisher at a time"
+    );
+    assert_eq!(
+        image["concurrency"]["cancel-in-progress"].as_bool(),
+        Some(false),
+        "a publication in flight is never cancelled"
+    );
     let script = steps(image)
         .iter()
         .filter_map(|s| s["run"].as_str())
