@@ -1228,6 +1228,20 @@ fn a_release_is_joined_only_when_every_file_is_what_its_digest_names() {
         "{}",
         said(&out)
     );
+    // A leg with no target triple to build for: refused before anything is
+    // fetched or built.
+    let out = assets(&[
+        "binaries",
+        &scratch.path().join("nowhere").display().to_string(),
+        "main",
+        "deadbeef",
+        "arm64",
+    ]);
+    assert!(
+        !out.status.success() && said(&out).contains("not a target triple: arm64"),
+        "{}",
+        said(&out)
+    );
     // An unknown command.
     let out = assets(&["nonsense"]);
     assert!(

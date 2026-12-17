@@ -61,4 +61,5 @@ MUTANTS = [
     # --- assets.sh: one list of everything.
     ('A11', AS, "grep -v '^SHA256SUMS$' | xargs sha256sum > SHA256SUMS", 'cat | xargs sha256sum > SHA256SUMS', LS),
     ('A12', AS, '    version="${TAG#v}"\n', '    version="$TAG"\n', LS),
+    ('A13', AS, '        *-*-*-*) ;;', '        *) ;;', LS),
 ]

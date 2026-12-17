@@ -62,7 +62,7 @@ binaries() {
     TARGET="${4:?a target triple}"
     normalize_tag
     case "$TARGET" in
-        *-*-*.*) ;;
+        *-*-*-*) ;;
         *) fail "not a target triple: $TARGET" ;;
     esac
     NAME="icelatte-$TAG-$TARGET"
