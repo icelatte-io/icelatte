@@ -144,7 +144,8 @@
   (`REC-12`; in the generator; 13 of 13 mutants); `T-430.9`
   `concepts/when-to-use.md` (classes and no product; section 9 of the
   ground answered in the task's row). Pushed `72a0f8f`, `2c290bd`,
-  `56203a9`.
+  `56203a9`; workspace 1073 green after them; CI #243, #244 green. Then
+  the owner's questions and suggestions.
 - **Cut — `v0.1.0-alpha.2` (2026-12-17, `2688c1b`):** the first release with
   binaries for two platforms, a bootstrap that needs no version, and an image
   on both registries; a draft until the owner publishes it. `main` carries
