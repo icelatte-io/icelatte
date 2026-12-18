@@ -37,12 +37,14 @@ rebuilds the same state, byte for byte, every time.
 ## Quickstart
 
 **Install.** Linux on x86-64 or ARM64, with `curl` and a shell and nothing
-else — no toolchain. One command downloads the newest release, checks it
-against its checksum and puts `icelatte`, `icelatte-cli` and
-`icelatte-pooler` on the `PATH`:
+else — no toolchain. One command downloads a release, checks it against
+its checksum and puts `icelatte`, `icelatte-cli` and `icelatte-pooler` on
+the `PATH`. The command names its version: before the first stable release
+every release is a pre-release, and nothing moves under a `latest`. The
+newest one is on the [releases page](https://github.com/icelatte-io/icelatte/releases).
 
 ```sh
-curl -fsSL https://github.com/icelatte-io/icelatte/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/icelatte-io/icelatte/releases/download/v0.1.0-alpha.2/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"   # only when the script says that directory is not on the PATH
 icelatte --version
 ```
@@ -97,11 +99,11 @@ title   "Second project"
 `state` moved from `open` to `running` because the tour fired the action
 `start` — and nothing else could have moved it. The full walkthrough, with
 every command explained, is the [Quickstart](docs/getting-started/quickstart.md).
-**In Docker**, with nothing built: one command starts the image of the
-newest release, and the tool runs inside the container:
+**In Docker**, with nothing built: one command starts the image of a
+release, naming its version, and the tool runs inside the container:
 
 ```sh
-docker run -d --name icelatte -e ICELATTE_INIT_PASSWORD=change-me -v icelatte-data:/var/lib/icelatte -v icelatte-config:/etc/icelatte icelattedb/icelatte
+docker run -d --name icelatte -e ICELATTE_INIT_PASSWORD=change-me -v icelatte-data:/var/lib/icelatte -v icelatte-config:/etc/icelatte icelattedb/icelatte:0.1.0-alpha.2
 docker exec -e ICELATTE_PASSWORD=change-me -e ICELATTE_URL="icelatte://admin@/demo?host=/run/icelatte/icelatte.sock" icelatte icelatte-cli status
 ```
 

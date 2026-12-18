@@ -595,3 +595,43 @@ fn which_readelf() -> bool {
         .map(|found| found.status.success())
         .unwrap_or(false)
 }
+
+/// Before the first stable release every command names the version and
+/// nothing moves under `latest` (DEC-66): the README and the Installation
+/// page name one version, the same in both; the Compose file a user is
+/// given requires it; an image carries `latest` only for a version without
+/// a pre-release label.
+#[test]
+fn before_the_first_stable_release_every_command_names_the_version() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let named = |rel: &str| -> String {
+        let text = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        assert!(
+            !text.contains("releases/latest/download"),
+            "{rel} publishes under `latest`"
+        );
+        let start = text
+            .find("releases/download/v")
+            .unwrap_or_else(|| panic!("{rel} names no version"));
+        let rest = &text[start + "releases/download/v".len()..];
+        rest[..rest.find('/').expect("a version ends")].to_string()
+    };
+    let readme = named("README.md");
+    let installation = named("docs/getting-started/installation.md");
+    assert!(
+        !readme.is_empty() && readme == installation,
+        "README names `{readme}`, the Installation page `{installation}`"
+    );
+    let compose =
+        std::fs::read_to_string(root.join("docker/compose.yaml")).expect("docker/compose.yaml");
+    assert!(
+        compose.contains("${ICELATTE_VERSION:?"),
+        "the Compose file a user is given requires the version"
+    );
+    let push = std::fs::read_to_string(root.join("tools/release/push-image.sh"))
+        .expect("tools/release/push-image.sh");
+    assert!(
+        push.contains("*-*) ;;\n            *) tags+=(latest) ;;"),
+        "`latest` only for a version without a pre-release label"
+    );
+}

@@ -123,10 +123,11 @@ Compatibility promises per stage:
   changelog section, with the binaries — one archive per platform, static,
   each with its digest, checked where it was built — the bootstrap that
   carries the release's version, and one `SHA256SUMS` (`DEC-64`, `DEC-65`).
-  While no stable release exists, a release is published without the
-  pre-release flag: `releases/latest` is the newest cut, which `-alpha.N` in
-  its name already qualifies. From `1.0.0` on a pre-release is flagged, and
-  `latest` is the newest stable release (`DEC-65`).
+  Before `1.0.0` every release is published with the pre-release label, and
+  nothing is published under `latest`: the documentation's install command
+  names the version, and the image carries its version as its tag. From
+  `1.0.0` on, `latest` is the newest stable release (`DEC-66`, amending
+  `DEC-65`).
 - **crates.io**: not before 1.0.0. Betas are installed from a tag.
 
 ## 6. The release checklist
@@ -135,7 +136,8 @@ Compatibility promises per stage:
    --all-targets -- -D warnings` and the documentation gate
    (`python3 tools/docs/docs.py check`) — green.
 2. `CHANGELOG.md` *Unreleased* is complete; every `BREAKING` line says what to
-   do.
+   do; the README and the Installation page name the version being cut, in
+   the install command and in the image tag (`DEC-66`).
 3. `Cargo.toml` carries the version being cut; `icelatte --version` prints it.
 4. `TASKS.md` and `STATE.md` are current.
 5. Tag `v…` annotated with the changelog section; push the tag.
@@ -143,8 +145,8 @@ Compatibility promises per stage:
    checks each where it was built, bundles the documentation of exactly
    this commit, joins them and attaches them, with their digests, to a draft
    GitHub Release (`engineering/docs-delivery.md`). Publish the draft with the
-   same notes — without the pre-release flag while no stable release exists
-   (`DEC-65`); a release that already exists receives the assets.
+   same notes and with the pre-release label, before `1.0.0` (`DEC-66`); a
+   release that already exists receives the assets.
 7. Bump `main` to the next version (`0.1.0-alpha.N+1`) and start a new
    *Unreleased* section.
 

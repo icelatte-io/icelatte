@@ -426,6 +426,16 @@ compliance time-travel (epoch reads + audit).
   after its fixes — which amends `DEC-64`'s date of the cut; the libc of the stable
   build stays open until a musl build is measured against a glibc one. `BL-07` and
   `BL-11` are narrowed accordingly.
+  `DEC-66` (2026-12-17, the owner's decision at the cut of `v0.1.0-alpha.2`;
+  amends `DEC-65`'s items 2 and 3): before `1.0.0` every release is published
+  with the pre-release label and nothing is published under `latest` — the
+  documentation's install command names the version (the release's own
+  `install.sh`, which carries it), the image carries its version as its tag on
+  both registries, and the Compose file for users requires the version;
+  `latest` arrives with the first stable release. At a cut the README and the
+  Installation page name the version being cut (`engineering/VERSIONING.md`
+  §6 step 2). The release page carries a description written for customers;
+  the changelog stays the complete record (`ED-113`).
 
 ## 11. Glossary
 

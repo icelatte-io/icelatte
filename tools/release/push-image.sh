@@ -11,9 +11,10 @@
 # digest of the image a leg pushed to GHCR. Both registries are logged in to
 # already.
 #
-# The tags of a run: on a `v…` tag, the version, the tag and `latest` — while
-# no stable release exists `latest` is the newest cut (DEC-65); on a branch,
-# `edge` and the commit. The debugging variant carries the suffix `-dev`.
+# The tags of a run: on a `v…` tag, the version and the tag, and `latest`
+# only for a version without a pre-release label — before `1.0.0` nothing is
+# published under `latest` (DEC-66); on a branch, `edge` and the commit. The
+# debugging variant carries the suffix `-dev`.
 set -euo pipefail
 
 fail() {
@@ -31,7 +32,13 @@ RELEASE="https://github.com/google/go-containerregistry/releases/download/$CRANE
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
 [ -n "$version" ] || fail "Cargo.toml names no version"
 case "${GITHUB_REF:-}" in
-    refs/tags/v*) tags=("$version" "v$version" latest) ;;
+    refs/tags/v*)
+        tags=("$version" "v$version")
+        case "$version" in
+            *-*) ;;
+            *) tags+=(latest) ;;
+        esac
+        ;;
     *) tags=(edge "sha-${GITHUB_SHA:0:7}") ;;
 esac
 

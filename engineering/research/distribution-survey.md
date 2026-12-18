@@ -428,6 +428,17 @@ the Docker ID `icelatte` is registered.
 | 9 | The schedule | Two tasks before the audit, at the end of `M4.2` (§7.4); `T-504.3` narrowed; `BL-07` and `BL-11` revised |
 | 10 | The libc of the stable release | Open: measure a musl build against a glibc build before it is fixed |
 
+**Amended (2026-12-17, `DEC-66`).** At the cut of the first release the owner
+reversed items 2 and 3 of the table above: before `1.0.0` every release is
+published with the pre-release label and nothing is published under `latest`.
+The consideration §6.2 weighed too lightly is that a `latest` which moves
+with every alpha hands a user a build nobody reviewed for that user — wrong
+for a database whose alpha versions do not open one another's files. Every
+documented command names the version; the landing command is the release's
+own copy, `…/releases/download/v<version>/install.sh | sh`. The release page
+carries a description written for customers (option B of §6.3's question on
+notes); the changelog stays the complete record.
+
 ### 7.4 Scheduling proposal
 
 Rule 16 places the work at its slot: the end of `M4.2`, before the audit that holds the

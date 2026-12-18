@@ -673,6 +673,11 @@ and, where a contract decision is involved, its DEC.
 
 ### Changed
 
+- **Pre-releases are labelled and name their version (DEC-66).** Until the
+  first stable release every release is published as a pre-release, and
+  nothing is published under `latest`: the install command and the image tag
+  in the documentation name the version (`0.1.0-alpha.2`), and the Compose
+  file for users requires it. Amends `DEC-65`.
 - **IcelatteDB without a toolchain (T-430.5, DEC-65).** A release is installed by
   one command with no version to type: the release's own `install.sh` carries
   the release's version, so

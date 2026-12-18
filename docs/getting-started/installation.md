@@ -25,22 +25,18 @@ A Host does not run as root. In the system layout an administrator creates its d
 
 ## Install
 
-One command, with nothing to type after it. The script is the release's own copy: it carries the release's version, downloads that release's archive for this platform, checks it against the checksum beside it, installs into `~/.local/bin` (`/usr/local/bin` when run as root) and ends by asking each binary its version: what is installed is what runs.
-
-```sh
-curl -fsSL https://github.com/icelatte-io/icelatte/releases/latest/download/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-The second line is needed only when the script says the directory is not on the `PATH`; it gives that very line then. `latest` is the newest release; the [releases page](https://github.com/icelatte-io/icelatte/releases) lists every version. `--prefix <dir>` — or `PREFIX=<dir>` — names another place, an absolute path; `--dry-run` prints every step and does nothing.
-
-### A given version
-
-The command with the version in both places downloads that release's script, which installs that release:
+One command, naming the version. The script is the release's own copy: it carries the release's version, downloads that release's archive for this platform, checks it against the checksum beside it, installs into `~/.local/bin` (`/usr/local/bin` when run as root) and ends by asking each binary its version: what is installed is what runs.
 
 ```sh
 curl -fsSL https://github.com/icelatte-io/icelatte/releases/download/v0.1.0-alpha.2/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
+
+The second line is needed only when the script says the directory is not on the `PATH`; it gives that very line then. IcelatteDB is before its first stable release: every release is a pre-release that names its version, and nothing is published under `latest` — the [releases page](https://github.com/icelatte-io/icelatte/releases) lists them. `--prefix <dir>` — or `PREFIX=<dir>` — names another place, an absolute path; `--dry-run` prints every step and does nothing.
+
+### Another version
+
+The same command with another version in its place installs that release.
 
 ### An archive by hand
 
@@ -65,20 +61,20 @@ For development, in a checkout and with a Rust toolchain: the same script, run t
 
 ## Docker
 
-The image carries the two binaries on Alpine, a non-root service user and the three directories of the system layout. Its entrypoint initializes an empty volume with the password from the environment and then runs the server as the first process. One command starts the newest release — nothing is built and no checkout is needed:
+The image carries the two binaries on Alpine, a non-root service user and the three directories of the system layout. Its entrypoint initializes an empty volume with the password from the environment and then runs the server as the first process. One command starts a release — nothing is built and no checkout is needed:
 
 ```sh
 docker run -d --name icelatte \
   -e ICELATTE_INIT_PASSWORD=change-me \
   -v icelatte-data:/var/lib/icelatte \
   -v icelatte-config:/etc/icelatte \
-  icelattedb/icelatte
+  icelattedb/icelatte:0.1.0-alpha.2
 docker exec -e ICELATTE_PASSWORD=change-me -e ICELATTE_URL="icelatte://admin@/demo?host=/run/icelatte/icelatte.sock" icelatte icelatte-cli status
 ```
 
 There is no default password: an empty volume without `ICELATTE_INIT_PASSWORD` (or `ICELATTE_INIT_PASSWORD_FILE`) refuses to start. The password variable is removed from the server's environment once the Host is initialized. The data stays in the named volumes `icelatte-data` and `icelatte-config` across `docker stop`, `docker rm` and the next `docker run`.
 
-The image is `icelattedb/icelatte` — that is, `icelattedb/icelatte:latest` — and the same image is on GitHub as `ghcr.io/icelatte-io/icelatte`, under the same tags. A given release is named by its version, as in `icelattedb/icelatte:0.1.0-alpha.2`. A debugging variant with `curl` carries the suffix `-dev`.
+The image is named by its version, as `icelattedb/icelatte:0.1.0-alpha.2`; the same image is on GitHub as `ghcr.io/icelatte-io/icelatte`, under the same tags. There is no `latest` tag before the first stable release: a command names the version. A debugging variant with `curl` carries the suffix `-dev`.
 
 ### Over TCP
 
@@ -91,12 +87,13 @@ docker run -d --name icelatte \
   -p 127.0.0.1:7432:7432 \
   -v icelatte-data:/var/lib/icelatte \
   -v icelatte-config:/etc/icelatte \
-  icelattedb/icelatte
+  icelattedb/icelatte:0.1.0-alpha.2
 ```
 
 The client that matches the server runs in a second container of the same image; the Compose file `docker/compose.yaml` in the repository holds the two services, the volumes and the port:
 
 ```sh
+export ICELATTE_VERSION=0.1.0-alpha.2
 export ICELATTE_INIT_PASSWORD=change-me
 docker compose -f docker/compose.yaml up -d --wait
 docker compose -f docker/compose.yaml run --rm client status
@@ -109,7 +106,7 @@ docker compose -f docker/compose.yaml down
 | The first database, the first subject | `ICELATTE_DATABASE` (`demo`), `ICELATTE_SUBJECT` (`admin`) |
 | The profile | `ICELATTE_PROFILE` (`dev`) |
 | The TCP port, published on `127.0.0.1` | `ICELATTE_TCP_PORT` (`7432`) |
-| The image | `ICELATTE_IMAGE` (`icelattedb/icelatte`), `ICELATTE_VERSION` (`latest`) |
+| The image | `ICELATTE_IMAGE` (`icelattedb/icelatte`), `ICELATTE_VERSION` (none: name a release's version) |
 | Stop and delete the data | `docker compose -f docker/compose.yaml down -v` |
 
 The client container has no access to the server's data, configuration or socket; it connects over TCP with STARTTLS. `docker compose down` keeps the volumes, so the data is there at the next `up`.

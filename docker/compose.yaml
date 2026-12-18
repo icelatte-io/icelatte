@@ -1,10 +1,12 @@
 # IcelatteDB server and client, from the published image.
 #
-# The image is ICELATTE_IMAGE at ICELATTE_VERSION — by default the newest
-# release on Docker Hub, docker.io/icelattedb/icelatte:latest. The same file
-# with a locally built image is the stack of docker/up.sh.
+# The image is ICELATTE_IMAGE (docker.io/icelattedb/icelatte) at
+# ICELATTE_VERSION — a release's version, named: before the first stable
+# release there is no `latest`. The same file with a locally built image is
+# the stack of docker/up.sh.
 #
 # Start the server (an empty volume is initialized on the first start):
+#   export ICELATTE_VERSION=0.1.0-alpha.2
 #   export ICELATTE_INIT_PASSWORD=change-me
 #   docker compose -f docker/compose.yaml up -d --wait
 #
@@ -16,7 +18,7 @@
 # `icelatte-data` and `icelatte-config`. `docker compose down -v` deletes them.
 services:
   icelatte:
-    image: ${ICELATTE_IMAGE:-icelattedb/icelatte}:${ICELATTE_VERSION:-latest}
+    image: ${ICELATTE_IMAGE:-icelattedb/icelatte}:${ICELATTE_VERSION:?set ICELATTE_VERSION to a release's version}
     hostname: icelatte
     environment:
       ICELATTE_INIT_PASSWORD: ${ICELATTE_INIT_PASSWORD:?set ICELATTE_INIT_PASSWORD before starting}
@@ -32,7 +34,7 @@ services:
       - icelatte-run:/run/icelatte
 
   client:
-    image: ${ICELATTE_IMAGE:-icelattedb/icelatte}:${ICELATTE_VERSION:-latest}
+    image: ${ICELATTE_IMAGE:-icelattedb/icelatte}:${ICELATTE_VERSION:?set ICELATTE_VERSION to a release's version}
     profiles:
       - client
     entrypoint: ["/usr/bin/icelatte-cli"]

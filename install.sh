@@ -227,7 +227,7 @@ if [ "$DRY" -eq 1 ]; then
     elif [ -n "$CHECKOUT" ]; then
         SOURCE="the checkout $CHECKOUT: cargo build --release -p icelatte -p icelatte-cli"
     else
-        refuse "no archive and no checkout here: name one with --archive <file | URL> or --version <version>, pipe the copy a release carries (https://github.com/icelatte-io/icelatte/releases/latest/download/install.sh | sh), or run this script from a checkout"
+        refuse "no archive and no checkout here: name one with --archive <file | URL> or --version <version>, pipe the copy a release carries (https://github.com/icelatte-io/icelatte/releases/download/v<version>/install.sh | sh — the releases page lists them), or run this script from a checkout"
     fi
     case ":$PATH:" in
         *":$PREFIX/bin:"*) ON_PATH="is on the PATH" ;;
@@ -301,7 +301,7 @@ $CHECKOUT/target/release/icelatte-cli
 "
     [ -x "$CHECKOUT/target/release/icelatte" ] && [ -x "$CHECKOUT/target/release/icelatte-cli" ] || refuse "the build left no binaries under $CHECKOUT/target/release"
 else
-    refuse "no archive and no checkout here: name one with --archive <file | URL> or --version <version>, pipe the copy a release carries (https://github.com/icelatte-io/icelatte/releases/latest/download/install.sh | sh), or run this script from a checkout"
+    refuse "no archive and no checkout here: name one with --archive <file | URL> or --version <version>, pipe the copy a release carries (https://github.com/icelatte-io/icelatte/releases/download/v<version>/install.sh | sh — the releases page lists them), or run this script from a checkout"
 fi
 
 mkdir -p "$PREFIX/bin"
