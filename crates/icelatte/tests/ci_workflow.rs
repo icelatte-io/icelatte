@@ -618,6 +618,12 @@ fn before_the_first_stable_release_every_command_names_the_version() {
     };
     let readme = named("README.md");
     let installation = named("docs/getting-started/installation.md");
+    let overview = std::fs::read_to_string(root.join("docker/hub-overview.md"))
+        .expect("docker/hub-overview.md: the Docker Hub overview");
+    assert!(
+        overview.contains(&format!("icelattedb/icelatte:{readme}")),
+        "the Docker Hub overview names `{readme}`, as the README does"
+    );
     assert!(
         !readme.is_empty() && readme == installation,
         "README names `{readme}`, the Installation page `{installation}`"

@@ -184,9 +184,11 @@
    packages under the organization's Settings → Packages → Package creation,
    then changed the package's visibility): an anonymous pull of
    `ghcr.io/icelatte-io/icelatte:0.1.0-alpha.2` works, the same digest as on
-   Docker Hub (`sha256:5aba054d…`). **Still the owner's:** Docker Hub's
-   `latest` and `latest-dev` (`ED-129`). The auditor's kit waits on
-   `ED-125`. At the next cut the README and the Installation page move to the
+   Docker Hub (`sha256:5aba054d…`). Docker Hub's `latest` and `latest-dev` are gone too (the
+   owner, 2026-12-18; `ED-129` closed). The Docker Hub overview was empty —
+   never handed over when the repository was made; its source is
+   `docker/hub-overview.md` (names the version; the owner pastes it — `ED-130`).
+   The auditor's kit waits on `ED-125`. At the next cut the README and the Installation page move to the
    version being cut (`VERSIONING.md` §6 step 2); the owner's fixes come
    first. `v0.1.0-alpha.2` is cut (tag `2688c1b`, run #229 green); `main`
    carries `0.1.0-alpha.3`.

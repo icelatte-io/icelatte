@@ -136,8 +136,9 @@ Compatibility promises per stage:
    --all-targets -- -D warnings` and the documentation gate
    (`python3 tools/docs/docs.py check`) — green.
 2. `CHANGELOG.md` *Unreleased* is complete; every `BREAKING` line says what to
-   do; the README and the Installation page name the version being cut, in
-   the install command and in the image tag (`DEC-66`).
+   do; the README, the Installation page and the Docker Hub overview
+   (`docker/hub-overview.md`) name the version being cut, in the install
+   command and in the image tag (`DEC-66`).
 3. `Cargo.toml` carries the version being cut; `icelatte --version` prints it.
 4. `TASKS.md` and `STATE.md` are current.
 5. Tag `v…` annotated with the changelog section; push the tag.
