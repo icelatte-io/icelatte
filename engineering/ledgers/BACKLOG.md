@@ -136,6 +136,26 @@
 
 ---
 
+### BL-16 — IcelatteDB in the public package sources (unscheduled; proposed for after the next `0.x` and the first SDK)
+- **Date:** 2026-12-18 | **Origin:** the owner's direction | **Research:** `engineering/research/package-distribution-survey.md`
+- **Summary:** An apt repository of one's own with `.deb` packages built from the
+  release's archives; a Homebrew tap; `cargo-binstall` metadata; an AUR package if a
+  maintainer wants it; `.rpm` when asked. With the SDKs of `M4.3`: Maven Central,
+  npm, PyPI. At `1.0.0`: `homebrew-core`, a distribution's archive, Snap.
+  `BL-11` is to be split when this is scheduled. Not begun: the owner schedules
+  each item after the report.
+
+### BL-17 — The installer and the image as a user meets them (unscheduled)
+- **Date:** 2026-12-18 | **Origin:** the owner's questions of 2026-12-18
+- **Summary:** (a) `install.sh` installs into `~/.local/bin` and tells a user to
+  add it to the `PATH`; the reference installers (rustup, uv) change the shell's
+  profile files by default and say so, with an opt-out. (b) The documented
+  `docker run` names two volumes and a TCP port; the image declares both volumes,
+  so the short form works as `postgres`' does, and the documentation can lead with
+  it. (c) A TCP port in the image: none is defaulted before the IANA assignment
+  (`DEC-59`) — the owner's decision whether the image names one. Each is a task
+  when scheduled.
+
 ### BL-14 — The verifier holds a tutorial's output to what the engine answered
 - **Date:** 2026-12-16 | **Origin:** the site's reply (`02-reply-from-the-site.md`, §6.5); DEC-64
 - **Summary:** `examples/run.sh` holds its own expectations as regular expressions and reads no
@@ -193,6 +213,8 @@
 | **ED-128** | CI (run #230) | **Two runs published `edge` at once, and one read a different image on each registry.** Runs #230 and #231 followed each other within minutes; #230's job compared the digests of `edge` while #231 was between its two pushes. The mutable tag was consistent again when #231 finished. | **FIXED** (2026-12-17): `release-image` runs under a concurrency group, one publisher at a time, never cancelled in flight; `ci_workflow` holds both words. |
 | **ED-129** | the registries (2026-12-18, `DEC-66`) | **The images published before *nothing is `latest` before 1.0.0* carried `latest` and `latest-dev`.** GHCR: a one-off workflow (dispatched, then removed) deleted the two versions that carried them — on GHCR a version is one image with every tag that names it — and pushed the release's own four tags again from Docker Hub by digest. Docker Hub refused the same deletion with 403: the token's permission is Read & Write, and deleting needs Read, Write, Delete. | **FIXED** (2026-12-18): the owner deleted the two tags on Docker Hub's page; no tag named `latest` remains on either registry |
 | **ED-130** | the release's job | **The Docker Hub overview is pushed by hand.** `docker/hub-overview.md` is the overview's source and names the version, as the README does (`ci_workflow` holds the two together); the owner pastes it into the repository's page. The job of a tag could update it through the Docker Hub API, which a token of permission Read & Write allows. | | **OPEN** — small; unscheduled |
+| **ED-131** | `docs/reference/config-keys.md` (found by the owner, 2026-12-18) | **The section on the profiles reads as a contradiction.** One paragraph speaks of a profile, the next of a Host that has none, and the table's titles carry `(default)` again. The owner's reading is the right one — a profile is the initial configuration chosen at installation; after it the file is the configuration — and the section should say so in those words: one term (*installation profile*), one sentence under the table on what `(default)` means, one on changing the file at any time, and a mention of `icelatte config autodetect`, which exists. | **OPEN** — to schedule |
+| **ED-132** | the third audit's kit (the owner's direction, 2026-12-18) | **The kit carries no binaries.** The auditor acts as a customer and installs from the public sources by the documentation alone: the release's assets and the image. The kit is the test logs and the link to the repository. `tools/test-evidence/audit-kit.py` packages binaries, Docker files and examples today; `ED-125` (its Docker stage) is then moot. | **OPEN** — to schedule; it replaces `ED-125` |
 | **ED-124** | `M4.2` (`T-430.5`, found by hand on the rehearsal's archive) | **On a release's copy of `install.sh`, `--archive` was overridden by the copy's version.** The address of the version was composed after the arguments were parsed, for every copy that carried one — named or not — and the test that meant to hold the line passed for the wrong reason: its release held the same version at hand. The rehearsal was green; the by-hand run on its real archive was not. | **FIXED** (2026-12-17): the address is composed only when no archive is named; the test tells the two apart by the content of what was installed; `I56` holds the line (30 of 30 killed). |
 | **ED-123** | `M4.2` (found by CI run #210) | **The tests of the scratch directory forked beside an open descriptor.** `tests/tests/scratch.rs` runs its tests in parallel threads; one forks a child, and between the fork and the exec the child holds a copy of every descriptor the process holds — a sibling's open file, `ED-85` again — so `a_directory_is_never_taken_from_under_a_live_descriptor` was refused as held by a child (once on CI, once in a Docker reproduction; never locally otherwise). | **FIXED** (2026-12-16): the four tests that fork or hold a descriptor take the `alone()` guard, one at a time; the dispatch run #212 that followed was green in every job. |
 | **ED-16** | `M5` (`T-503`) | **Journal horizon cannot advance past LSN 1.** Required for retiring sealed journal segments under `audit_retain` (`SFT-6.3` retention half) | **OPEN** — scheduled in `M5` `T-503` |
