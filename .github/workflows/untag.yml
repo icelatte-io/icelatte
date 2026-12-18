@@ -47,7 +47,7 @@ jobs:
           d = json.load(open("versions.json"))
           d = d if isinstance(d, list) else sum((p.get("versions", []) for p in d), [])
           for v in d:
-              tags = list(v.get("tags") or []) + [v.get("name", "")]
+              tags = (v.get("metadata", {}).get("container", {}).get("tags") or []) + list(v.get("tags") or [])
               if "latest" in tags or "latest-dev" in tags:
                   print(v["id"], v.get("name"))
           ' | sort -u)"
