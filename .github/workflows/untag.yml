@@ -31,7 +31,7 @@ jobs:
         run: |
           release="https://github.com/google/go-containerregistry/releases/download/v0.22.1"
           curl -fsSLO "$release/go-containerregistry_Linux_x86_64.tar.gz"
-          curl -fsSLO "$release/checks.txt" 2>/dev/null || curl -fsSLO "$release/checksums.txt"
+          curl -fsSLO "$release/checksums.txt"
           grep ' go-containerregistry_Linux_x86_64.tar.gz$' checksums.txt | sha256sum -c --quiet
           tar -xzf go-containerregistry_Linux_x86_64.tar.gz crane
           mv crane /usr/local/bin/crane
@@ -40,9 +40,10 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
-          jwt="$(curl -fsS -X POST https://hub.docker.com/v2/users/login \
-            -d "{\"username\":\"$DOCKERHUB_USERNAME\",\"password\":\"$DOCKERHUB_TOKEN\"}" \
-            | python3 -c 'import sys, json; print(json.load(sys.stdin)["token"])')"
+          curl -fsS -o login.json -X POST https://hub.docker.com/v2/users/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"$DOCKERHUB_USERNAME\",\"password\":\"$DOCKERHUB_TOKEN\"}"
+          jwt="$(python3 -c 'import json; print(json.load(open("login.json"))["token"])')"
           for tag in latest latest-dev; do
             curl -fsS -X DELETE -H "Authorization: JWT $jwt" \
               "https://hub.docker.com/v2/repositories/icelattedb/icelatte/tags/$tag/" \
