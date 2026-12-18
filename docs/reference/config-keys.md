@@ -16,7 +16,22 @@ This page is generated from the configuration's own table of keys; its ranges ar
 - **Reload** — `live` marks the keys a running listener may take from a reload without a restart: the keepalive, the credit windows, the authentication cooldown, the metrics interval, the log level and the slow-cursor threshold. Every other key is read when the Host starts or a database opens. `icelatte serve` reads its configuration once, at start: after changing any key, restart the Host.
 - **Status** — `reserved` marks a key that is validated and that every profile carries, but that no component of this version reads; a file may set it now and needs no change when its reader lands.
 
-| Key | Values | Reload | Status | `dev` | `laptop` | `server` | `analytics` | What it does |
+## The four profiles
+
+A profile is a complete configuration for a layout — every key below has a value in it — and a starting point: `icelatte init` writes it as a file, `config.toml` in the layout's configuration directory, and from then on that file is the configuration. It may be changed; `icelatte config validate <file>` checks it.
+
+| Profile | For | Where it differs most |
+---|---|---|
+| `dev` (default) | One laptop and a fast inner loop: a first database, a tutorial, a test | 64 sessions; 2 worker threads; a 10 ms timer tick; a `text` log at `info` |
+| `laptop` | A developer's machine that serves a few clients at once | 256 sessions; 8 worker threads; a 5 ms timer tick; a `json` log at `info` |
+| `server` | A production host behind a pooler | 2048 sessions; 32 worker threads; a 1 ms timer tick; a `json` log at `warn` |
+| `analytics` | Vector-heavy analytics: long series read through wide cursors | 512 sessions; 64 worker threads; a 1 ms timer tick; a `json` log at `warn` |
+
+Which one an installation gets: `icelatte init` writes `dev` when no `--profile` is named, and the Docker image does the same (`ICELATTE_PROFILE` is `dev` when it is not set). Another one is named at `init` — `icelatte init --profile <profile>`.
+
+Why a running Host then has no profile: a profile is complete, so nothing is defaulted inside the file it became; and `icelatte serve` takes no profile by default — it reads the file, and every key it applies is a value written there. That a configuration has no default profile is said of `serve`, and not of `init`.
+
+| Key | Values | Reload | Status | Profile `dev` (default) | Profile `laptop` | Profile `server` | Profile `analytics` | What it does |
 |---|---|---|---|---|---|---|---|---|
 | `host.data_dir` | a path; not empty | restart | active | `/var/lib/icelatte` | `/var/lib/icelatte` | `/var/lib/icelatte` | `/var/lib/icelatte` | The directory of the Host's data: the database registry, one directory per database, the secrets file and the TLS files. |
 | `network.max_frame_bytes` | 1024 – 67108864 bytes | restart | active | `1048576` | `8388608` | `16777216` | `16777216` | Largest frame payload the listener accepts. |
@@ -85,5 +100,3 @@ This page is generated from the configuration's own table of keys; its ranges ar
 | `observability.log_rotation` | `hourly`, `daily` | restart | active | `daily` | `daily` | `daily` | `daily` | When a file destination starts a new file. |
 
 The file of a rotated log destination is `<log_dest>.<date>`.
-
-Four profiles ship: `dev` (one laptop, a fast inner loop), `laptop` (a developer's machine), `server` (a production host behind a pooler) and `analytics` (vector-heavy analytics). A profile is the system layout's configuration; `icelatte init` writes it as a file.

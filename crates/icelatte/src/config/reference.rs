@@ -10,6 +10,7 @@
 //! a test fails.
 
 use super::{ConfigError, profiles};
+use crate::init::DEFAULT_PROFILE;
 use serde::Serialize;
 use std::fmt::Write as _;
 
@@ -345,8 +346,28 @@ pub const RESERVED: [&str; 25] = [
 
 const PROFILE_NAMES: [&str; 4] = ["dev", "laptop", "server", "analytics"];
 
-/// The page as it is published: its front matter, the legend, and one row per
-/// key with the four shipped profiles' values.
+/// What a profile is for, in a phrase: the first line of its file says the
+/// same. Where it differs most is not typed here — the section reads the
+/// profile's own values, so a profile that changes is said truthfully.
+const PROFILE_FOR: [(&str, &str); 4] = [
+    (
+        "dev",
+        "One laptop and a fast inner loop: a first database, a tutorial, a test",
+    ),
+    (
+        "laptop",
+        "A developer's machine that serves a few clients at once",
+    ),
+    ("server", "A production host behind a pooler"),
+    (
+        "analytics",
+        "Vector-heavy analytics: long series read through wide cursors",
+    ),
+];
+
+/// The page as it is published: its front matter, the legend, the section on
+/// the four profiles, and one row per key with the four shipped profiles'
+/// values.
 pub fn markdown() -> Result<String, ConfigError> {
     let mut tables = Vec::with_capacity(PROFILE_NAMES.len());
     for name in PROFILE_NAMES {
@@ -377,12 +398,20 @@ This page is generated from the configuration's own table of keys; its ranges ar
 - **Status** — `reserved` marks a key that is validated and that every profile carries, but that no component of this version reads; a file may set it now and needs no change when its reader lands.
 ";
     out.push_str(head);
+    out.push_str(&profiles_section(&tables)?);
     let _ = writeln!(
         out,
         "\n| Key | Values | Reload | Status | {} | What it does |",
         PROFILE_NAMES
             .iter()
-            .map(|n| format!("`{n}`"))
+            .map(|n| format!(
+                "Profile `{n}`{}",
+                if *n == DEFAULT_PROFILE {
+                    " (default)"
+                } else {
+                    ""
+                }
+            ))
             .collect::<Vec<_>>()
             .join(" | ")
     );
@@ -411,11 +440,52 @@ This page is generated from the configuration's own table of keys; its ranges ar
             key.what,
         );
     }
-    out.push_str(
-        "\nThe file of a rotated log destination is `<log_dest>.<date>`.\n\n\
-         Four profiles ship: `dev` (one laptop, a fast inner loop), `laptop` (a developer's machine), `server` (a production host behind a pooler) and `analytics` (vector-heavy analytics). A profile is the system layout's configuration; `icelatte init` writes it as a file.\n",
-    );
+    out.push_str("\nThe file of a rotated log destination is `<log_dest>.<date>`.\n");
     Ok(out)
+}
+
+/// The section on the four profiles: what a profile is, what each is for and
+/// where it differs most, which one `init` writes when none is named, and why
+/// a running Host then has none.
+fn profiles_section(tables: &[toml::Value]) -> Result<String, ConfigError> {
+    let mut rows = String::new();
+    for ((name, purpose), table) in PROFILE_FOR.iter().zip(tables) {
+        let default = if *name == DEFAULT_PROFILE {
+            " (default)"
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            rows,
+            "| `{name}`{default} | {purpose} | {} sessions; {} worker threads; a {} ms timer tick; a `{}` log at `{}` |",
+            value(table, "network.session_target")?,
+            value(table, "resources.worker_threads")?,
+            value(table, "engine.timer_wheel_tick_ms")?,
+            value(table, "observability.log_format")?,
+            value(table, "observability.log_level")?,
+        );
+    }
+    Ok(format!(
+        "\n## The four profiles\n\n\
+         A profile is a complete configuration for a layout — every key below has a value in it — and a starting point: `icelatte init` writes it as a file, `config.toml` in the layout's configuration directory, and from then on that file is the configuration. It may be changed; `icelatte config validate <file>` checks it.\n\n\
+         | Profile | For | Where it differs most |\n---|---|---|\n{rows}\n\
+         Which one an installation gets: `icelatte init` writes `{DEFAULT_PROFILE}` when no `--profile` is named, and the Docker image does the same (`ICELATTE_PROFILE` is `{DEFAULT_PROFILE}` when it is not set). Another one is named at `init` — `icelatte init --profile <profile>`.\n\n\
+         Why a running Host then has no profile: a profile is complete, so nothing is defaulted inside the file it became; and `icelatte serve` takes no profile by default — it reads the file, and every key it applies is a value written there. That a configuration has no default profile is said of `serve`, and not of `init`.\n"
+    ))
+}
+
+/// A profile's value at a dotted key, as the page prints it: a number or a word.
+fn value(table: &toml::Value, path: &str) -> Result<String, ConfigError> {
+    let mut current = table;
+    for part in path.split('.') {
+        current = current.get(part).ok_or_else(|| ConfigError {
+            message: format!("no `{part}` at `{path}`: a profile is complete"),
+        })?;
+    }
+    Ok(match current {
+        toml::Value::String(word) => word.clone(),
+        other => other.to_string(),
+    })
 }
 
 /// The `Values` cell of a key.

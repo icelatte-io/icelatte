@@ -15,12 +15,12 @@ Four profiles ship, each a complete configuration of the system layout:
 
 | Profile | For |
 |---|---|
-| `dev` | One laptop and a fast inner loop |
+| `dev` (default) | One laptop and a fast inner loop |
 | `laptop` | A developer's machine |
 | `server` | A production host behind a pooler |
 | `analytics` | Vector-heavy analytics |
 
-A profile names its data directory — `--dir <dir>` overrides it. Every command takes one with `--profile <name>`.
+A profile names its data directory — `--dir <dir>` overrides it. Every command takes one with `--profile <name>`. `icelatte init` writes `dev` when no `--profile` is named, and the Docker image does the same; the file it writes is the configuration from then on — a running Host has no profile, it has the file.
 
 ```sh
 icelatte config show laptop        # the profile as a TOML file
@@ -78,7 +78,7 @@ With neither `--profile` nor `--config`, the configuration is the first found of
 3. `/etc/icelatte/config.toml`
 4. `~/.config/icelatte/config.toml`
 
-Nothing is merged, and no profile is the default: when nothing is found, every place tried is named. With `--dir <dir>` alone — the portable layout — the file beside the data (`<dir>/config.toml`) is taken when it is there. The Host's log says which configuration it took (`host.config`).
+Nothing is merged, and no profile is read in place of a file — `serve` takes no profile by default: when nothing is found, every place tried is named. With `--dir <dir>` alone — the portable layout — the file beside the data (`<dir>/config.toml`) is taken when it is there. The Host's log says which configuration it took (`host.config`).
 
 ## Paths
 

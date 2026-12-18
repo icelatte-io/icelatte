@@ -209,7 +209,7 @@ icelatte serve --dir <dir>          # the portable layout
 icelatte serve --config host.toml   # a configuration file of the administrator's own
 ```
 
-The configuration is the first found of: `--config <file>`; `ICELATTE_CONFIG=<file>`; `/etc/icelatte/config.toml`; `~/.config/icelatte/config.toml`; with `--dir <dir>` alone, the one beside the data when it is there. Nothing is merged, and no profile is the default: when nothing is found, every place tried is named. `SIGINT` or `SIGTERM` stops a Host cleanly.
+The configuration is the first found of: `--config <file>`; `ICELATTE_CONFIG=<file>`; `/etc/icelatte/config.toml`; `~/.config/icelatte/config.toml`; with `--dir <dir>` alone, the one beside the data when it is there. Nothing is merged, and no profile is read in place of a file — `serve` takes no profile by default: when nothing is found, every place tried is named. `SIGINT` or `SIGTERM` stops a Host cleanly.
 
 A Host served by hand is the developer's mode — the same binaries and the same files, a terminal instead of a service manager. A Host that a service runs is not served by hand at the same time: one writer per layout.
 

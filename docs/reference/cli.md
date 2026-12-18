@@ -107,8 +107,10 @@ reads. The log file of a rotated destination is `<log_dest>.<date>`. Before
 the tool ends it writes its log out (`icelatte::logging::flush`): a one-shot
 command's last lines reach the file.
 
-The host config is **explicit** — there is no default profile. Every kernel
-tunable comes from it, and a default would be a silent one.
+The host config is **explicit** — `icelatte serve` has no default profile: every
+kernel tunable comes from the file it reads, and a default would be a silent one.
+(`icelatte init` writes the `dev` profile as that file when no `--profile` is
+named.)
 Loading it also installs the log subscriber it fixes (`observability.log_*`): the kernel's and audit events go to the log's
 destination — **stderr** by default (text or JSON lines per the config), data
 to stdout.

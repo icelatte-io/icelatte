@@ -381,8 +381,93 @@ fn the_committed_page_is_what_the_module_prints() {
          `ICELATTE_BLESS_REFERENCE=1 cargo test -p icelatte --test config_reference` and commit the page",
         line + 1
     );
-    for line in committed.lines().filter(|line| line.starts_with("| `")) {
+    // Two tables: the profiles' (three cells) and the keys' (nine).
+    let (profiles_table, keys_table) = committed
+        .split_once("\n| Key |")
+        .expect("the table of the keys");
+    for line in profiles_table
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+    {
+        assert_eq!(
+            line.split(" | ").count(),
+            3,
+            "a profile's row has three cells: {line}"
+        );
+    }
+    for line in keys_table.lines().filter(|line| line.starts_with("| `")) {
         let cells = line.split(" | ").count();
         assert_eq!(cells, 9, "a row has nine cells: {line}");
     }
+}
+
+/// The page says what the four profiles are (T-430.8): the columns are titled
+/// as the profiles they hold, the one `init` writes is marked in its title,
+/// and where a profile differs most is its own value — read from its file,
+/// never typed once — so a profile that changes is said truthfully.
+#[test]
+fn the_page_says_what_the_profiles_are_and_which_one_init_writes() {
+    let page = reference::markdown().expect("the page");
+    let default = icelatte::init::DEFAULT_PROFILE;
+    let mut titles = Vec::new();
+    for name in ["dev", "laptop", "server", "analytics"] {
+        titles.push(format!(
+            "Profile `{name}`{}",
+            if name == default { " (default)" } else { "" }
+        ));
+    }
+    assert!(
+        page.contains(&format!(
+            "| Key | Values | Reload | Status | {} | What it does |",
+            titles.join(" | ")
+        )),
+        "{page}"
+    );
+    // The section stands before the table.
+    let before_table = page.split("\n| Key |").next().expect("the table");
+    let section = before_table
+        .split("## The four profiles")
+        .nth(1)
+        .expect("the section on the profiles");
+    for name in ["dev", "laptop", "server", "analytics"] {
+        let profile = profiles::load_profile(name).expect("a profile");
+        let table: toml::Value =
+            toml::from_str(&profile.to_toml().expect("it serializes")).expect("a table");
+        // A value as the page prints it: a word without the quotes of a TOML string.
+        let at = |path: &str| -> String {
+            path.split('.')
+                .fold(&table, |t, part| &t[part])
+                .to_string()
+                .trim_matches('"')
+                .to_string()
+        };
+        let row = format!(
+            "| `{name}`{}",
+            if name == default { " (default)" } else { "" }
+        );
+        let line = section
+            .lines()
+            .find(|line| line.starts_with(&row))
+            .unwrap_or_else(|| panic!("{name} has no row: {section}"));
+        for said in [
+            format!("| {} sessions; ", at("network.session_target")),
+            format!("; {} worker threads; ", at("resources.worker_threads")),
+            format!("; a {} ms timer tick; ", at("engine.timer_wheel_tick_ms")),
+            format!(
+                "; a `{}` log at `{}` |",
+                at("observability.log_format"),
+                at("observability.log_level")
+            ),
+        ] {
+            assert!(line.contains(&said), "{line} does not say `{said}`");
+        }
+    }
+    assert!(
+        section.contains(&format!(
+            "`icelatte init` writes `{default}` when no `--profile` is named"
+        )) && section.contains("the Docker image does the same")
+            && section.contains("`icelatte serve` takes no profile by default"),
+        "{section}"
+    );
+    assert!(!page.contains("Four profiles ship"), "{page}");
 }

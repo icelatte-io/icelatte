@@ -677,6 +677,12 @@ and, where a contract decision is involved, its DEC.
 
 ### Changed
 
+- **The page of configuration keys names its profiles (T-430.8).** A section before the
+  table says what a profile is, what each of the four is for and where it differs
+  most, which one `init` writes when none is named (`dev`; the image does the
+  same), and why a running Host then has none. The four columns are titled
+  `Profile `dev` (default)` and so on. The pages that said a configuration has
+  no default profile now name the moment they mean: `serve`.
 - **Pre-releases are labelled and name their version (DEC-66).** Until the
   first stable release every release is published as a pre-release, and
   nothing is published under `latest`: the install command and the image tag
