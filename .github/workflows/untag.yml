@@ -35,20 +35,6 @@ jobs:
           grep ' go-containerregistry_Linux_x86_64.tar.gz$' checksums.txt | sha256sum -c --quiet
           tar -xzf go-containerregistry_Linux_x86_64.tar.gz crane
           mv crane /usr/local/bin/crane
-      - name: Docker Hub — the tags latest and latest-dev are deleted
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          curl -fsS -o login.json -X POST https://hub.docker.com/v2/users/login \
-            -H 'Content-Type: application/json' \
-            -d "{\"username\":\"$DOCKERHUB_USERNAME\",\"password\":\"$DOCKERHUB_TOKEN\"}"
-          jwt="$(python3 -c 'import json; print(json.load(open("login.json"))["token"])')"
-          for tag in latest latest-dev; do
-            curl -fsS -X DELETE -H "Authorization: JWT $jwt" \
-              "https://hub.docker.com/v2/repositories/icelattedb/icelatte/tags/$tag/" \
-              && echo "Docker Hub: $tag deleted"
-          done
       - name: GHCR — the versions carrying latest are deleted; the release's tags are pushed again
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,6 +48,23 @@ jobs:
           done
           for tag in 0.1.0-alpha.2 v0.1.0-alpha.2 0.1.0-alpha.2-dev v0.1.0-alpha.2-dev; do
             crane copy "icelattedb/icelatte:$tag" "ghcr.io/icelatte-io/icelatte:$tag"
+          done
+      # A token of permission Read & Write does not delete (403): the step
+      # is kept for a token that may, and is not the job's failure.
+      - name: Docker Hub — the tags latest and latest-dev are deleted
+        continue-on-error: true
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          curl -fsS -o login.json -X POST https://hub.docker.com/v2/users/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"$DOCKERHUB_USERNAME\",\"password\":\"$DOCKERHUB_TOKEN\"}"
+          jwt="$(python3 -c 'import json; print(json.load(open("login.json"))["token"])')"
+          for tag in latest latest-dev; do
+            curl -fsS -X DELETE -H "Authorization: JWT $jwt" \
+              "https://hub.docker.com/v2/repositories/icelattedb/icelatte/tags/$tag/" \
+              && echo "Docker Hub: $tag deleted"
           done
       - name: what remains
         run: |
