@@ -39,8 +39,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          versions="$(gh api --paginate "/orgs/icelatte-io/packages/container/icelatte/versions" \
-            --jq '.[] | select(.name == "latest" or .name == "latest-dev" or ([.tags[]?] | any(. == "latest" or . == "latest-dev"))) | "\(.id) \(.name)"' | sort -u)"
+          gh api --paginate "/orgs/icelatte-io/packages/container/icelatte/versions?state=active" > versions.json
+          echo "the first entries as the API gives them:"
+          python3 -c 'import json; d = json.load(open("versions.json")); d = d if isinstance(d, list) else sum((p.get("versions", []) for p in d), []); print(json.dumps(d[:2], indent=1)[:1200]); print(len(d), "versions")'
+          versions="$(python3 -c '
+          import json, sys
+          d = json.load(open("versions.json"))
+          d = d if isinstance(d, list) else sum((p.get("versions", []) for p in d), [])
+          for v in d:
+              tags = list(v.get("tags") or []) + [v.get("name", "")]
+              if "latest" in tags or "latest-dev" in tags:
+                  print(v["id"], v.get("name"))
+          ' | sort -u)"
           echo "versions carrying latest: ${versions:-none}"
           for id in $(printf '%s\n' "$versions" | awk '{print $1}'); do
             gh api --method DELETE "/orgs/icelatte-io/packages/container/icelatte/versions/$id" \
