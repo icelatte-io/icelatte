@@ -171,14 +171,19 @@
    label; `VERSIONING.md` §5–§6 and the survey carry the amendment; `ci_workflow`
    holds README = Installation page = one version, and no `latest`
    (`0c05704` and after). On GHCR the `latest` versions are gone; on Docker
-   Hub `latest` and `latest-dev` remain — `ED-129`. **The owner's, in
-   order:** tick *Create a discussion for this release* (repository
-   Discussions are on: the form lists its categories; the button on the
-   organization page is a different thing — organization posts); delete
-   `latest` and `latest-dev` on Docker Hub's page (or widen the token);
-   publish the draft **as a Pre-release**. Then this session runs the
-   versioned install command from the published release into a scratch
-   prefix. At the next cut the README and the Installation page move to the
+   Hub `latest` and `latest-dev` remain — `ED-129`. **Published 2026-12-18 12:02 UTC as a Pre-release** (by the owner;
+   `latest` answers 404, as DEC-66 means), with its discussion
+   `orgs/icelatte-io/discussions/1` (Announcements). Checked the same day
+   from here, on the published names: the README's command installed the
+   three binaries into a scratch HOME (checksum matched, `0.1.0-alpha.2`,
+   static); `SHA256SUMS` over the eight assets; a Host from what was
+   installed answered the tool over TCP with STARTTLS and stopped clean; a
+   wrong version is refused in so many words; `icelattedb/icelatte:0.1.0-alpha.2`
+   pulled by name passed `check-image.sh` (binaries = the archive's) and
+   `check-compose.sh`; the Compose file refuses without the version. **Still
+   the owner's:** Docker Hub's `latest` and `latest-dev` (`ED-129`); the GHCR
+   package is private still (anonymous pull 401) — make it public. The
+   auditor's kit waits on `ED-125`. At the next cut the README and the Installation page move to the
    version being cut (`VERSIONING.md` §6 step 2); the owner's fixes come
    first. `v0.1.0-alpha.2` is cut (tag `2688c1b`, run #229 green); `main`
    carries `0.1.0-alpha.3`.
