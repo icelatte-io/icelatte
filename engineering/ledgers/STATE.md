@@ -180,10 +180,13 @@
    installed answered the tool over TCP with STARTTLS and stopped clean; a
    wrong version is refused in so many words; `icelattedb/icelatte:0.1.0-alpha.2`
    pulled by name passed `check-image.sh` (binaries = the archive's) and
-   `check-compose.sh`; the Compose file refuses without the version. **Still
-   the owner's:** Docker Hub's `latest` and `latest-dev` (`ED-129`); the GHCR
-   package is private still (anonymous pull 401) — make it public. The
-   auditor's kit waits on `ED-125`. At the next cut the README and the Installation page move to the
+   `check-compose.sh`; the Compose file refuses without the version. The GHCR package is public since 2026-12-18 (the owner enabled public
+   packages under the organization's Settings → Packages → Package creation,
+   then changed the package's visibility): an anonymous pull of
+   `ghcr.io/icelatte-io/icelatte:0.1.0-alpha.2` works, the same digest as on
+   Docker Hub (`sha256:5aba054d…`). **Still the owner's:** Docker Hub's
+   `latest` and `latest-dev` (`ED-129`). The auditor's kit waits on
+   `ED-125`. At the next cut the README and the Installation page move to the
    version being cut (`VERSIONING.md` §6 step 2); the owner's fixes come
    first. `v0.1.0-alpha.2` is cut (tag `2688c1b`, run #229 green); `main`
    carries `0.1.0-alpha.3`.
