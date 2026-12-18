@@ -32,6 +32,8 @@ A node stands in two different relations to other nodes, and they are never mixe
 
 A node with children, or with a live dependency edge, cannot be deleted (`HAS_DEPENDENTS`); `delete-node --cascade` removes a subtree together.
 
+![The composition forest beside the dependency graph](../assets/composition-and-dependency.svg)
+
 ## Node types
 
 A node type puts the model together. It declares:

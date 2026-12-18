@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 526" width="780" height="526" role="img" aria-labelledby="figure-title">
+<title id="figure-title">The eight kinds of dependency edge, one figure each: sources at the left, the target at the right, and from each source a line that lands on the target. A filled green circle is a source that has succeeded; a hollow one has not; an amber ring is a source in a state. and: two sources, both succeeded. or: one succeeded, one not. kofn: three sources, two succeeded, k is 2. weighted: two sources with weights 0.6 and 0.4. guard: a source in a state, firing a transition on the target. inhibit: an edge that ends in a bar, a veto. xor: one branch proceeds and the other is faint. mirror: the target takes the state of its source.</title>
+<rect x="0" y="0" width="780" height="526" rx="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="38" y="24" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-muted, #6e6e6e)">source</text>
+<text x="742" y="24" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-muted, #6e6e6e)">target</text>
+<rect x="12" y="44" width="183" height="176" rx="6" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="22" y="61" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">and</text>
+<circle cx="169" cy="105" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1.25"/>
+<circle cx="38" cy="87.5" r="8" fill="var(--signal-transition, #15803d)" stroke="var(--signal-transition, #15803d)" stroke-width="1"/>
+<path d="M46.92 88.69 L152.15 102.75" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="161.07,103.94 151.55,107.21 152.75,98.29" fill="var(--ink-secondary, #3d3d3d)"/>
+<circle cx="38" cy="122.5" r="8" fill="var(--signal-transition, #15803d)" stroke="var(--signal-transition, #15803d)" stroke-width="1"/>
+<path d="M46.92 121.31 L152.15 107.25" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="161.07,106.06 152.75,111.71 151.55,102.79" fill="var(--ink-secondary, #3d3d3d)"/>
+<text x="103.5" y="160" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">every source</text>
+<text x="103.5" y="176" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">has succeeded</text>
+<rect x="203" y="44" width="183" height="176" rx="6" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="213" y="61" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">or</text>
+<circle cx="360" cy="105" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1.25"/>
+<circle cx="229" cy="87.5" r="8" fill="var(--signal-transition, #15803d)" stroke="var(--signal-transition, #15803d)" stroke-width="1"/>
+<path d="M237.92 88.69 L343.15 102.75" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="352.07,103.94 342.55,107.21 343.75,98.29" fill="var(--ink-secondary, #3d3d3d)"/>
+<circle cx="229" cy="122.5" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--ink-muted, #6e6e6e)" stroke-width="1.25"/>
+<path d="M237.92 121.31 L343.15 107.25" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="352.07,106.06 343.75,111.71 342.55,102.79" fill="var(--ink-secondary, #3d3d3d)"/>
+<text x="294.5" y="160" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">at least one</text>
+<text x="294.5" y="176" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">has succeeded</text>
+<rect x="394" y="44" width="183" height="176" rx="6" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="404" y="61" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">kofn</text>
+<circle cx="551" cy="105" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1.25"/>
+<circle cx="420" cy="81.67" r="8" fill="var(--signal-transition, #15803d)" stroke="var(--signal-transition, #15803d)" stroke-width="1"/>
+<path d="M428.86 83.24 L534.26 102.02" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="543.12,103.6 533.47,106.45 535.05,97.59" fill="var(--ink-secondary, #3d3d3d)"/>
+<circle cx="420" cy="105" r="8" fill="var(--signal-transition, #15803d)" stroke="var(--signal-transition, #15803d)" stroke-width="1"/>
+<path d="M429 105 L534 105" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="543,105 534,109.5 534,100.5" fill="var(--ink-secondary, #3d3d3d)"/>
+<circle cx="420" cy="128.33" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--ink-muted, #6e6e6e)" stroke-width="1.25"/>
+<path d="M428.86 126.76 L534.26 107.98" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="543.12,106.4 535.05,112.41 533.47,103.55" fill="var(--ink-secondary, #3d3d3d)"/>
+<text x="485.5" y="83" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" text-anchor="middle" fill="var(--ink-primary, #141414)">k = 2</text>
+<text x="485.5" y="160" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">at least k of them</text>
+<rect x="585" y="44" width="183" height="176" rx="6" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="595" y="61" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">weighted</text>
+<circle cx="742" cy="105" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1.25"/>
+<circle cx="611" cy="87.5" r="8" fill="var(--signal-transition, #15803d)" stroke="var(--signal-transition, #15803d)" stroke-width="1"/>
+<path d="M619.92 88.69 L725.15 102.75" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="734.07,103.94 724.55,107.21 725.75,98.29" fill="var(--ink-secondary, #3d3d3d)"/>
+<text x="672.54" y="88.72" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" text-anchor="middle" fill="var(--ink-primary, #141414)">0.6</text>
+<circle cx="611" cy="122.5" r="8" fill="var(--signal-transition, #15803d)" stroke="var(--signal-transition, #15803d)" stroke-width="1"/>
+<path d="M619.92 121.31 L725.15 107.25" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="734.07,106.06 725.75,111.71 724.55,102.79" fill="var(--ink-secondary, #3d3d3d)"/>
+<text x="672.54" y="107.28" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" text-anchor="middle" fill="var(--ink-primary, #141414)">0.4</text>
+<text x="676.5" y="160" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">the succeeded carry</text>
+<text x="676.5" y="176" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">the whole weight, and</text>
+<text x="676.5" y="192" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">the weights into one</text>
+<text x="676.5" y="208" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">target share one</text>
+<rect x="12" y="228" width="183" height="176" rx="6" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="22" y="245" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">guard</text>
+<circle cx="169" cy="295" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1.25"/>
+<circle cx="38" cy="295" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--signal-guard, #b45309)" stroke-width="2"/>
+<text x="38" y="282" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" text-anchor="middle" fill="var(--signal-guard, #b45309)">σ</text>
+<path d="M47 295 L152 295" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="161,295 152,299.5 152,290.5" fill="var(--ink-secondary, #3d3d3d)"/>
+<text x="103.5" y="267" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" text-anchor="middle" fill="var(--ink-primary, #141414)">τ</text>
+<text x="103.5" y="344" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">when the source is</text>
+<text x="103.5" y="360" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">in <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">σ</tspan>, the transition</text>
+<text x="103.5" y="376" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)"><tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">τ</tspan> fires on the target</text>
+<rect x="203" y="228" width="183" height="176" rx="6" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="213" y="245" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">inhibit</text>
+<circle cx="360" cy="289" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1.25"/>
+<circle cx="229" cy="289" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--ink-muted, #6e6e6e)" stroke-width="1.25"/>
+<path d="M238 289 L347 289" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M347 295 L347 283" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="294.5" y="344" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">a veto: the target</text>
+<text x="294.5" y="360" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">is held back while</text>
+<text x="294.5" y="376" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">its source has not</text>
+<text x="294.5" y="392" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">succeeded</text>
+<rect x="394" y="228" width="183" height="176" rx="6" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="404" y="245" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">xor</text>
+<circle cx="551" cy="289" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1.25"/>
+<circle cx="420" cy="271.5" r="8" fill="var(--signal-transition, #15803d)" stroke="var(--signal-transition, #15803d)" stroke-width="1"/>
+<path d="M428.92 272.69 L534.15 286.75" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="543.07,287.94 533.55,291.21 534.75,282.29" fill="var(--ink-secondary, #3d3d3d)"/>
+<circle cx="420" cy="306.5" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--ink-muted, #6e6e6e)" stroke-width="1"/>
+<path d="M428.92 305.31 L534.15 291.25" fill="none" stroke="var(--ink-muted, #6e6e6e)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="4 4"/>
+<polygon points="543.07,290.06 534.75,295.71 533.55,286.79" fill="var(--ink-muted, #6e6e6e)"/>
+<text x="485.5" y="344" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">exactly one of the</text>
+<text x="485.5" y="360" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">branches proceeds</text>
+<rect x="585" y="228" width="183" height="176" rx="6" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="595" y="245" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">mirror</text>
+<circle cx="742" cy="289" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--signal-guard, #b45309)" stroke-width="2"/>
+<text x="742" y="276" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" text-anchor="middle" fill="var(--signal-guard, #b45309)">σ</text>
+<circle cx="611" cy="289" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--signal-guard, #b45309)" stroke-width="2"/>
+<text x="611" y="276" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" text-anchor="middle" fill="var(--signal-guard, #b45309)">σ</text>
+<path d="M620 289 L725 289" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="734,289 725,293.5 725,284.5" fill="var(--ink-secondary, #3d3d3d)"/>
+<text x="676.5" y="344" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">the target takes</text>
+<text x="676.5" y="360" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">every state its</text>
+<text x="676.5" y="376" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" text-anchor="middle" fill="var(--ink-secondary, #3d3d3d)">source reaches</text>
+<circle cx="30" cy="430" r="8" fill="var(--signal-transition, #15803d)" stroke="var(--signal-transition, #15803d)" stroke-width="1"/>
+<text x="46" y="434" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)">has succeeded</text>
+<circle cx="170.48" cy="430" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--ink-muted, #6e6e6e)" stroke-width="1.25"/>
+<text x="186.48" y="434" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)">has not succeeded</text>
+<circle cx="338.8" cy="430" r="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--signal-guard, #b45309)" stroke-width="2"/>
+<text x="338.8" y="417" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" text-anchor="middle" fill="var(--signal-guard, #b45309)">σ</text>
+<text x="354.8" y="434" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)">is in a state</text>
+<text x="12" y="466" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="var(--ink-primary, #141414)">An edge says how the target depends on its source.</text>
+<text x="12" y="483" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="var(--ink-primary, #141414)">It is no step in a sequence, and no time flows along it.</text>
+<text x="12" y="500" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="var(--ink-primary, #141414)">Six kinds speak of whether the source has succeeded: <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">and</tspan>, <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">or</tspan>, <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">kofn</tspan>, <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">weighted</tspan>, <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">inhibit</tspan>, <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">xor</tspan>.</text>
+<text x="12" y="517" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="var(--ink-primary, #141414)">Two speak of the state the source is in: <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">guard</tspan> and <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">mirror</tspan>.</text>
+</svg>

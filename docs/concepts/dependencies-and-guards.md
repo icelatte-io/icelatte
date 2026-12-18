@@ -44,6 +44,8 @@ dependency_deficit  publish     KOFN dependency deficit for `publish`: 1/3 sourc
 dependency_deficit  reject      KOFN dependency deficit for `reject`: 1/3 sources satisfied
 ```
 
+![The eight kinds of edge, one figure for each](../assets/eight-kinds-of-edge.svg)
+
 <!-- feature: derived-state -->
 
 ## Guards

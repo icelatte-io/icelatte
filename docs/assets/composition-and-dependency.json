@@ -1,0 +1,37 @@
+{
+  "kind": "panels",
+  "title": "The same five nodes in two relations that are never mixed. Composition: each project is joined by a line to the tasks it contains, and a node has at most one parent. Dependency: an arrow runs from a source to the target that depends on it, may cross from one graph to another, and one that would close a cycle is refused.",
+  "about": "Stands in docs/concepts/data-model.md, at \"Two kinds of relation\". Its content is 02b-diagram-specifications.md, section 1. The file is made from this source by the site (scripts/diagrams/build.mjs of icelatte.io); edit this file, and ask for the SVG to be made again.",
+  "nodes": [
+    { "id": "p0", "label": "project 0" },
+    { "id": "t1", "label": "task 1" },
+    { "id": "t2", "label": "task 2" },
+    { "id": "p3", "label": "project 3" },
+    { "id": "t4", "label": "task 4" }
+  ],
+  "frames": [
+    { "label": "pm", "holds": ["p0", "t1", "t2"] },
+    { "label": "a second graph", "holds": ["p3", "t4"] }
+  ],
+  "trees": [
+    { "root": "p0", "children": ["t1", "t2"] },
+    { "root": "p3", "children": ["t4"] }
+  ],
+  "panels": [
+    {
+      "title": ["Composition:", "parent and children"],
+      "shows": "trees",
+      "note": ["A forest inside each graph: a node has", "at most one parent."]
+    },
+    {
+      "title": ["Dependency:", "how a target depends on its source"],
+      "shows": "edges",
+      "edges": [
+        { "from": "t1", "to": "t2" },
+        { "from": "t1", "to": "t4" },
+        { "from": "t2", "to": "t1", "refused": true, "label": "CYCLE" }
+      ],
+      "note": ["An arrow may cross graphs. One that would", "close a cycle is refused."]
+    }
+  ]
+}

@@ -25,6 +25,8 @@ A checkpoint is taken **explicitly** — `icelatte-cli checkpoint` — or **when
 
 The journal is not shortened by a checkpoint: every segment stays, and the whole history remains readable.
 
+![The path from the journal through a checkpoint to the columnar parts](../assets/journal-checkpoint-parts.svg)
+
 ## Parts
 
 Attribute cells are stored in immutable **columnar parts**, one per graph and attribute, sorted by node and key and compressed with a codec chain chosen for the attribute's type. Cells written since the last checkpoint wait in a staging tail; a read sees parts and staging tail as one. At a checkpoint the tail is merged into the attribute's part. A part is never edited in place.

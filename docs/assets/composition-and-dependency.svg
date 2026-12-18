@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 337" width="780" height="337" role="img" aria-labelledby="figure-title">
+<title id="figure-title">The same five nodes in two relations that are never mixed. Composition: each project is joined by a line to the tasks it contains, and a node has at most one parent. Dependency: an arrow runs from a source to the target that depends on it, may cross from one graph to another, and one that would close a cycle is refused.</title>
+<rect x="0" y="0" width="780" height="337" rx="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="23.32" y="14" width="359.68" height="309" rx="6" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="33.32" y="30" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">Composition:</text>
+<text x="33.32" y="47" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">parent and children</text>
+<rect x="32.32" y="68" width="165.84" height="132" rx="6" fill="none" stroke="var(--border-subtle, #dedede)" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="42.32" y="84" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="var(--ink-muted, #6e6e6e)">pm</text>
+<rect x="208.16" y="68" width="165.84" height="132" rx="6" fill="none" stroke="var(--border-subtle, #dedede)" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="218.16" y="84" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-muted, #6e6e6e)">a second graph</text>
+<path d="M115.24 122 V141 H75.28 V160" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1.25" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M115.24 122 V141 H155.2 V160" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1.25" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M291.08 122 V141 H291.08 V160" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1.25" stroke-linecap="butt" stroke-linejoin="round"/>
+<rect x="69.8" y="92" width="90.88" height="30" rx="5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<text x="115.24" y="112" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" text-anchor="middle" fill="var(--ink-primary, #141414)">project 0</text>
+<rect x="42.32" y="160" width="65.92" height="30" rx="5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<text x="75.28" y="180" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" text-anchor="middle" fill="var(--ink-primary, #141414)">task 1</text>
+<rect x="122.24" y="160" width="65.92" height="30" rx="5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<text x="155.2" y="180" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" text-anchor="middle" fill="var(--ink-primary, #141414)">task 2</text>
+<rect x="245.64" y="92" width="90.88" height="30" rx="5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<text x="291.08" y="112" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" text-anchor="middle" fill="var(--ink-primary, #141414)">project 3</text>
+<rect x="258.12" y="160" width="65.92" height="30" rx="5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<text x="291.08" y="180" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" text-anchor="middle" fill="var(--ink-primary, #141414)">task 4</text>
+<text x="33.32" y="218" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-muted, #6e6e6e)">A forest inside each graph: a node has</text>
+<text x="33.32" y="234" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-muted, #6e6e6e)">at most one parent.</text>
+<rect x="397" y="14" width="359.68" height="309" rx="6" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="407" y="30" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">Dependency:</text>
+<text x="407" y="47" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13" font-weight="600" fill="var(--ink-primary, #141414)">how a target depends on its source</text>
+<rect x="406" y="68" width="165.84" height="132" rx="6" fill="none" stroke="var(--border-subtle, #dedede)" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="416" y="84" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="var(--ink-muted, #6e6e6e)">pm</text>
+<rect x="581.84" y="68" width="165.84" height="132" rx="6" fill="none" stroke="var(--border-subtle, #dedede)" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="591.84" y="84" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-muted, #6e6e6e)">a second graph</text>
+<rect x="443.48" y="92" width="90.88" height="30" rx="5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="488.92" y="112" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" text-anchor="middle" fill="var(--ink-primary, #141414)">project 0</text>
+<rect x="416" y="160" width="65.92" height="30" rx="5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="448.96" y="180" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" text-anchor="middle" fill="var(--ink-primary, #141414)">task 1</text>
+<rect x="495.92" y="160" width="65.92" height="30" rx="5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="528.88" y="180" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" text-anchor="middle" fill="var(--ink-primary, #141414)">task 2</text>
+<rect x="619.32" y="92" width="90.88" height="30" rx="5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="664.76" y="112" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" text-anchor="middle" fill="var(--ink-primary, #141414)">project 3</text>
+<rect x="631.8" y="160" width="65.92" height="30" rx="5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<text x="664.76" y="180" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" text-anchor="middle" fill="var(--ink-primary, #141414)">task 4</text>
+<path d="M430.96 190 C430.96 206 510.88 206 510.88 199" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="510.88,191 515.38,200 506.38,200" fill="var(--ink-secondary, #3d3d3d)"/>
+<path d="M448.96 190 C448.96 222 664.76 222 664.76 199" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="664.76,191 669.26,200 660.26,200" fill="var(--ink-secondary, #3d3d3d)"/>
+<path d="M546.88 190 C546.88 238 466.96 238 466.96 199" fill="none" stroke="var(--signal-refusal, #b91c1c)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<polygon points="466.96,191 471.46,200 462.46,200" fill="var(--signal-refusal, #b91c1c)"/>
+<text x="506.92" y="253" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" text-anchor="middle" fill="var(--ink-primary, #141414)">CYCLE</text>
+<text x="407" y="278" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-muted, #6e6e6e)">An arrow may cross graphs. One that would</text>
+<text x="407" y="294" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-muted, #6e6e6e)">close a cycle is refused.</text>
+</svg>

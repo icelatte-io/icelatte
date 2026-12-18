@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 355" width="780" height="355" role="img" aria-labelledby="figure-title">
+<title id="figure-title">The journal, a row of segment files of framed records, with two checkpoints marked across it; what a checkpoint writes beside it: the snapshot, the parts and the manifest, with the staging tail that the next checkpoint folds into new parts. Under the figure, the replay of a restart: from the last snapshot back to the journal at the checkpoint that wrote it, and on to its end.</title>
+<rect x="0" y="0" width="780" height="355" rx="8" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="14" y="90" width="52" height="108" rx="3" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<rect x="19" y="95" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="19" y="107" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="19" y="119" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="19" y="131" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="19" y="143" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="19" y="155" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<path d="M19 183 H61" fill="none" stroke="var(--border-subtle, #dedede)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<text x="40" y="192" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" text-anchor="middle" fill="var(--ink-muted, #6e6e6e)">009</text>
+<rect x="73" y="90" width="52" height="108" rx="3" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<rect x="78" y="95" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="78" y="107" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="78" y="119" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="78" y="131" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="78" y="143" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="78" y="155" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<path d="M78 183 H120" fill="none" stroke="var(--border-subtle, #dedede)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<text x="99" y="192" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" text-anchor="middle" fill="var(--ink-muted, #6e6e6e)">010</text>
+<rect x="132" y="90" width="52" height="108" rx="3" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<rect x="137" y="95" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="137" y="107" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="137" y="119" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="137" y="131" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="137" y="143" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="137" y="155" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<path d="M137 183 H179" fill="none" stroke="var(--border-subtle, #dedede)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<text x="158" y="192" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" text-anchor="middle" fill="var(--ink-muted, #6e6e6e)">011</text>
+<rect x="191" y="90" width="52" height="84" rx="3" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<rect x="196" y="95" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="196" y="107" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="196" y="119" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<rect x="196" y="131" width="42" height="9" rx="1.5" fill="var(--bg-canvas, #ffffff)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<path d="M196 159 H238" fill="none" stroke="var(--border-subtle, #dedede)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<rect x="191" y="178" width="52" height="20" fill="var(--bg-surface-2, #efeff1)"/>
+<path d="M191 184 L197 178" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M191 190 L203 178" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M191 196 L209 178" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M195 198 L215 178" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M201 198 L221 178" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M207 198 L227 178" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M213 198 L233 178" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M219 198 L239 178" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M225 198 L243 180" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M231 198 L243 186" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M237 198 L243 192" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M191 178 V198" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M243 178 V198" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="3 3"/>
+<path d="M191 178 H243" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<text x="217" y="168" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" text-anchor="middle" fill="var(--ink-muted, #6e6e6e)">012</text>
+<path d="M14 226 L235 226" fill="none" stroke="var(--ink-muted, #6e6e6e)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="243,226 234,230.5 234,221.5" fill="var(--ink-muted, #6e6e6e)"/>
+<text x="14" y="244" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-muted, #6e6e6e)">append-only, synced before it is answered</text>
+<text x="116.48" y="270" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)"><tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">journal/000000000009.log</tspan>, <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">journal/000000000010.log</tspan>, …</text>
+<text x="14" y="270" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-muted, #6e6e6e)">the segments:</text>
+<path d="M125 66 V198" fill="none" stroke="var(--ink-primary, #141414)" stroke-width="2" stroke-linecap="butt" stroke-linejoin="round"/>
+<circle cx="125" cy="66" r="3.5" fill="var(--ink-primary, #141414)" stroke="var(--ink-primary, #141414)" stroke-width="1"/>
+<path d="M184 66 V198" fill="none" stroke="var(--ink-primary, #141414)" stroke-width="2" stroke-linecap="butt" stroke-linejoin="round"/>
+<circle cx="184" cy="66" r="3.5" fill="var(--ink-primary, #141414)" stroke="var(--ink-primary, #141414)" stroke-width="1"/>
+<text x="139" y="24" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)">a checkpoint is explicit, or comes when the journal has grown by</text>
+<text x="139" y="40" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)"><tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">storage.checkpoint_journal_bytes</tspan>. A second mark: they come again.</text>
+<rect x="297" y="61" width="469" height="22" rx="3" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<text x="307" y="76" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="var(--ink-primary, #141414)">snapshot.v3</text>
+<text x="403.48" y="76" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)">the structure</text>
+<rect x="297" y="88" width="469" height="22" rx="3" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<text x="307" y="103" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="var(--ink-primary, #141414)">parts/</text>
+<text x="365.08" y="103" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)">columnar parts: one per graph and attribute, immutable</text>
+<rect x="297" y="115" width="469" height="22" rx="3" fill="var(--bg-surface, #f7f7f8)" stroke="var(--border-strong, #b3b3b3)" stroke-width="1"/>
+<text x="307" y="130" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="var(--ink-primary, #141414)">MANIFEST</text>
+<text x="380.44" y="130" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)">names them, in a new generation</text>
+<rect x="297" y="151" width="469" height="57" rx="3" fill="var(--bg-surface-2, #efeff1)" stroke="var(--border-subtle, #dedede)" stroke-width="1"/>
+<path d="M297 157 L303 151" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M297 163 L309 151" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M297 169 L315 151" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M297 175 L321 151" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M297 181 L327 151" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M297 187 L333 151" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M297 193 L339 151" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M297 199 L341 155" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M297 205 L341 161" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M300 208 L341 167" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M306 208 L341 173" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M312 208 L341 179" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M318 208 L341 185" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M324 208 L341 191" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M330 208 L341 197" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<path d="M336 208 L341 203" fill="none" stroke="var(--border-strong, #b3b3b3)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="round"/>
+<text x="353" y="168" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)">the staging tail: cells written since the</text>
+<text x="353" y="183" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)">last checkpoint, and read as one with the parts;</text>
+<text x="353" y="198" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="var(--ink-secondary, #3d3d3d)">at the next checkpoint it becomes new parts</text>
+<path d="M297 179.5 H287 V99" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="297,99 288,103.5 288,94.5" fill="var(--ink-secondary, #3d3d3d)"/>
+<path d="M297 77 H196 V80" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="196,89 191.5,80 200.5,80" fill="var(--ink-secondary, #3d3d3d)"/>
+<path d="M184 209 L235 209" fill="none" stroke="var(--ink-secondary, #3d3d3d)" stroke-width="1.4" stroke-linecap="butt" stroke-linejoin="round"/>
+<polygon points="243,209 234,213.5 234,204.5" fill="var(--ink-secondary, #3d3d3d)"/>
+<text x="14" y="296" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="var(--ink-primary, #141414)">At a restart the journal is replayed from the checkpoint that wrote the last</text>
+<text x="14" y="313" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="var(--ink-primary, #141414)">snapshot, and on to its end: the same records give the same state.</text>
+<text x="14" y="330" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12.5" fill="var(--ink-primary, #141414)">No checkpoint is taken on a timer, and the journal is never shortened.</text>
+</svg>

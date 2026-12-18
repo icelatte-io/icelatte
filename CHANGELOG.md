@@ -661,6 +661,10 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
+- **Three diagrams in the concept pages (T-430.7).** The composition forest beside
+  the dependency graph, the eight kinds of edge, and the path from the journal
+  through a checkpoint to the columnar parts; each is made from a text source that
+  stands beside it under `docs/assets/`.
 - **A published image (T-430.6, DEC-65).** `icelattedb/icelatte` on Docker Hub and
   `ghcr.io/icelatte-io/icelatte` carry the same image under the same tags: a
   release by its version and as `latest`, every push to the main branch as
