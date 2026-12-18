@@ -17,6 +17,7 @@
       "id": "concepts",
       "title": "Concepts",
       "pages": [
+        "concepts/when-to-use",
         "concepts/architecture",
         "concepts/data-model",
         "concepts/state-machines",

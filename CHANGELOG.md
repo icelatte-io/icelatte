@@ -661,6 +661,10 @@ and, where a contract decision is involved, its DEC.
 
 ### Added
 
+- **A page on when to choose IcelatteDB (T-430.9).** *When to use IcelatteDB* names
+  the classes of system it is chosen beside, what each does better, the
+  questions an evaluator asks, and what is not in this version — classes of
+  system and no product.
 - **Three diagrams in the concept pages (T-430.7).** The composition forest beside
   the dependency graph, the eight kinds of edge, and the path from the journal
   through a checkpoint to the columnar parts; each is made from a text source that

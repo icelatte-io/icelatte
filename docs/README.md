@@ -17,6 +17,7 @@ IcelatteDB is a multi-graph, schema-typed, stateful graph database with scalar a
 
 ## Concepts
 
+- [When to use IcelatteDB](concepts/when-to-use.md) — the work it is for, the classes of system it is chosen beside and what each does better, and what is not in this version.
 - [Architecture](concepts/architecture.md) — one Host, a kernel and a journal per database, the listeners behind one policy, derived state, the clients.
 - [The data model](concepts/data-model.md) — Hosts, databases, graphs, the composition forest and the dependency DAG; node types, attributes and the key axis.
 - [State machines and actions](concepts/state-machines.md) — state models, transitions, requirements, actors, effects — and why state is never written directly.
