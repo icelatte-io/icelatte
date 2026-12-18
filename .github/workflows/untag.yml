@@ -40,9 +40,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           versions="$(gh api --paginate "/orgs/icelatte-io/packages/container/icelatte/versions" \
-            --jq '.[] | select([.tags[]?] | any(. == "latest" or . == "latest-dev")) | .id' | sort -u)"
+            --jq '.[] | select(.name == "latest" or .name == "latest-dev" or ([.tags[]?] | any(. == "latest" or . == "latest-dev"))) | "\(.id) \(.name)"' | sort -u)"
           echo "versions carrying latest: ${versions:-none}"
-          for id in $versions; do
+          for id in $(printf '%s\n' "$versions" | awk '{print $1}'); do
             gh api --method DELETE "/orgs/icelatte-io/packages/container/icelatte/versions/$id" \
               && echo "GHCR: version $id deleted"
           done
