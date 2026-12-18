@@ -137,6 +137,14 @@
   hand here against `icelattedb/icelatte:edge`. CI #225 green in every job.
   Open: `ED-125` (the kit's Docker stage needs static binaries), `ED-126`
   (two actions not pinned), `ED-127` (run #221's one failure, log missing).
+- **In review — the site's three letters (2026-12-18; the replies in
+  `.local-research/site-architect/06-diagrams-profiles-and-when-to-use.md`,
+  never tracked):** `T-430.7` the three diagrams under `docs/assets/` and
+  shown in three pages; `T-430.8` the profiles of the configuration keys
+  (`REC-12`; in the generator; 13 of 13 mutants); `T-430.9`
+  `concepts/when-to-use.md` (classes and no product; section 9 of the
+  ground answered in the task's row). Pushed `72a0f8f`, `2c290bd`,
+  `56203a9`.
 - **Cut — `v0.1.0-alpha.2` (2026-12-17, `2688c1b`):** the first release with
   binaries for two platforms, a bootstrap that needs no version, and an image
   on both registries; a draft until the owner publishes it. `main` carries
