@@ -164,19 +164,24 @@
    waits for it and nothing else does. The cut of `v0.1.0-alpha.2` is item
    2's (`DEC-65`: before the audit, not after it); `M4.3` (`T-431`, the
    first SDK) waits for the owner.
-2. **`v0.1.0-alpha.2` is cut (2026-12-17, tag `2688c1b`, run #229 green in
-   every job); `main` carries `0.1.0-alpha.3` (`9e95c54`).** A draft release
-   holds the eight assets: the archives of both platforms (12.3 and 13.0 MB),
-   the bundle, the bootstrap that carries the version, `SHA256SUMS`. On both
-   registries: `0.1.0-alpha.2`, `v0.1.0-alpha.2`, `latest` at one digest,
-   and `-dev`; Docker Hub public, GHCR private still. **The owner's three
-   steps:** publish the draft **without the pre-release flag** (the landing
-   command `releases/latest/download/install.sh` is 404 until then); make the
-   GHCR package `icelatte-io/icelatte` public; open the third audit — its
-   kit waits on `ED-125`. The bump moved the version literal in Cargo.lock,
-   the documentation manifest, the issue templates, the quickstart's shown
-   output and the two tools' selftests; `release_check` accepts an empty
-   *Unreleased* right after a bump.
+2. **`DEC-66` (2026-12-18): pre-releases are labelled and nothing is `latest`
+   before `1.0.0`.** The README and the Installation page name `0.1.0-alpha.2`
+   in every command; `docker/compose.yaml` requires `ICELATTE_VERSION`;
+   `push-image.sh` tags `latest` only for a version without a pre-release
+   label; `VERSIONING.md` §5–§6 and the survey carry the amendment; `ci_workflow`
+   holds README = Installation page = one version, and no `latest`
+   (`0c05704` and after). On GHCR the `latest` versions are gone; on Docker
+   Hub `latest` and `latest-dev` remain — `ED-129`. **The owner's, in
+   order:** tick *Create a discussion for this release* (repository
+   Discussions are on: the form lists its categories; the button on the
+   organization page is a different thing — organization posts); delete
+   `latest` and `latest-dev` on Docker Hub's page (or widen the token);
+   publish the draft **as a Pre-release**. Then this session runs the
+   versioned install command from the published release into a scratch
+   prefix. At the next cut the README and the Installation page move to the
+   version being cut (`VERSIONING.md` §6 step 2); the owner's fixes come
+   first. `v0.1.0-alpha.2` is cut (tag `2688c1b`, run #229 green); `main`
+   carries `0.1.0-alpha.3`.
 3. **IANA User Port application — remind the owner in every report** (the
    owner's direction: track it; submitted once the public sites are ready).
    `icelatte` / `24042/tcp` per `DEC-59`; the filled copy is gitignored in
