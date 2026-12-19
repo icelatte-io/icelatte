@@ -161,18 +161,23 @@
   scheduled, not begun:** an earlier project of the same category holds the former
   name, and a package under it drew that project's users; the owner removed the
   former GitHub organization (repository, releases, packages) and the former Docker
-  Hub repository. **`origin` points at a deleted repository** — the whole history
-  (284 commits, every tag through `v0.1.0-alpha.2`) is in this clone and in
-  `/tmp/opencode/icelatte-backup-20261219.bundle`, which `/tmp` loses at boot.
+  Hub repository. **`origin` is `icelatte-io/icelatte` since 2026-12-19** (retargeted
+  by this session): `main` with its 287 commits and 48 tags are pushed; the two
+  withdrawn `v0.1.0-alpha.*` tags stay in this clone and in
+  `/tmp/opencode/icelatte-backup-20261219.bundle` alone (the bundle holds all 50
+  and `/tmp` loses it at boot). CI's first run on the new repository is #50485766708
+  (`15ea9d1`): the image job is expected red until the tree is renamed.
   `icelatte.io` is registered by the owner. **The owner's choice (2026-12-19): the
   organization `icelatte-io`, the repository `icelatte`** — `icelatte-io` is free on
   GitHub, on Docker Hub and on every package registry (the bare `icelatte` is
   another's on GitHub and on Docker Hub); `icelatte.dev`, `icelattedb.com` are free.
   The forms are in `DEC-67`. Step by step, as the owner directs, and **replicating the
   former configuration — nothing added**: (1) the organization (done); (2) the
-  repository `icelatte-io/icelatte`, public and empty, as the former one was; (3)
-  `gh auth refresh -h github.com -s admin:org`; (4) Docker Hub, the namespace
-  `icelatte-io` proposed. The owner's direction of 2026-12-19: invent nothing —
+  repository `icelatte-io/icelatte`, public, created by the owner (SHA-1, empty,
+  the description pasted); its history pushed by this session; (3) `gh auth refresh
+  -h github.com -s admin:org,project` (done); (4) the configuration pass by API,
+  which waits on the owner's yes to the three lists below; (5) Docker Hub, the
+  namespace `icelatte-io` proposed. The owner's direction of 2026-12-19: invent nothing —
   the former settings are replicated as they were. What the records do not hold —
   the 17 labels' names, the 9 topics, the allow-list's entries, the values of the
   limits — cannot be read back, the former organization being deleted; proposals
@@ -186,11 +191,11 @@
 1. **The rename — `T-430.10` (`DEC-67`), scheduled 2026-12-19; waits for the
    owner's go.** Measured on the tree at `c74df35`: 291 tracked files, 4,540
    occurrences — 12 crates `icelatte-*`, 28 variables `ICELATTE_*`, 172 uses of the
-   scheme, 429 of the system paths, 175 of the image names. Nothing is pushed until
-   the owner creates `icelatte-io/icelatte`; the first push is the history as it is
-   (a public repository, as the former one was; the image job of that first run is
-   red until the tree is renamed — it names the former registries and the two
-   secrets are not set), the renamed tree follows, and the two withdrawn
+   scheme, 429 of the system paths, 175 of the image names. The history is on
+   `icelatte-io/icelatte` since 2026-12-19 as it is (a public repository, as the
+   former one was; the image job of the first run is red until the tree is
+   renamed — it names the former registries and the two secrets are not set);
+   the renamed tree follows, and the two withdrawn
    `v0.1.0-alpha.*` tags are
    not pushed — the job of a tag would publish the withdrawn name. The site
    (`.local-research/site-architect/`) is told at the cut; its letter `07` (four
