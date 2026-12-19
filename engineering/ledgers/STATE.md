@@ -266,7 +266,9 @@
    and the image and attaches them to a draft GitHub Release. **The owner's:** publish
    the draft as a Pre-release and paste the overview (`docker/hub-overview.md`,
    `ED-130`); the trademark search (`ED-133`) before it. `main` carries `0.1.0-alpha.3`
-   again, with an empty *Unreleased*. The draft holds the eight assets, the
+   again, with an empty *Unreleased*. **Published 2026-12-19 14:46 UTC by the
+   owner as a Pre-release**; the README's command answers 200 to an anonymous
+   client, so the auditor installs by it. The draft held the eight assets, the
    pre-release flag set and the notes written by this session (the commands of
    the README, what the release holds, what to read before upgrading). Read by
    hand from the draft's assets, as a user: `SHA256SUMS` matches; the bootstrap
