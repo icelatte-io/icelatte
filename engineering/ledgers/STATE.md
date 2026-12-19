@@ -244,10 +244,20 @@
    taken back; this clone is on the new history and holds none of the old
    objects. The ledgers cite no commit id since. **The old commits stay
    reachable on GitHub by their old ids until it collects them** — a request to
-   Support can purge them. *Next:* (a) the clean-up of this machine — the
-   stale build files, the backup bundle on the owner's word, the folders of the
-   owner that carry the former name (the list is in the report), this
-   workspace's folder last; (b) the cut of `v0.1.0-alpha.3`, on the owner's
+   Support can purge them. *The clean-up, done by this session (2026-12-19):* the build files
+   (`cargo clean`), the product's docker images, the tests' scratch under
+   `/tmp`, this session's own; the workspace's folder is
+   `/home/sergey/dev/icelatte` since 2026-12-19. **The owner's remain:** the
+   bundle of the old history, `/tmp/opencode/former-history-backup-20261219.bundle`
+   (delete or keep — the only copy); `.reports/` (the reports of the withdrawn
+   releases); the owner's folders and files that carry the former name — found
+   by `find ~ -iname` with it, to the depth of four: under `~/dev` the site,
+   the audit mailbox, a backup of 2026-12-12 and a sandbox checkout; a brand
+   folder under `~/Documents`; the three XDG places of the home directory; a
+   recovery log there; the site's docker image of its gate; the Docker Hub
+   profile's full name; this session's mapping scripts under
+   `/tmp/opencode/rename/`, on the owner's word. *Next:* (a) the cut of
+   `v0.1.0-alpha.3`, on the owner's
    word after the trademark search (`ED-133`): the tag on the rewritten tip,
    the release a Pre-release, the Docker Hub overview pasted from
    `docker/hub-overview.md`, the IANA application. The site
@@ -464,7 +474,7 @@
   `examples/run.sh` (the quickstart and the tutorials against the built binaries),
   `python3 tools/docs/sync.py --selftest`, `docker/up.sh up -d --wait`.
 - **Internal evidence reports:** gitignored `.reports/` (`tools/test-evidence/run.py --release`).
-- **External audit mailbox:** `~/dev/isolated/icelatte-reports/` (strictly black-box kits
+- **External audit mailbox:** the audit mailbox under `~/dev/isolated/` (its folder still carries the former name) (strictly black-box kits
   via `tools/test-evidence/audit-kit.py` — never internal reports).
 - **Reporting style:** Use structured Markdown with headings, tables, and highlights.
 - **Observed, not started by this session:** a `icelatte serve` from another checkout
