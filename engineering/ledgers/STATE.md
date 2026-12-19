@@ -266,7 +266,14 @@
    and the image and attaches them to a draft GitHub Release. **The owner's:** publish
    the draft as a Pre-release and paste the overview (`docker/hub-overview.md`,
    `ED-130`); the trademark search (`ED-133`) before it. `main` carries `0.1.0-alpha.3`
-   again, with an empty *Unreleased*. The third audit's kit (`ED-132`) follows the
+   again, with an empty *Unreleased*. The draft holds the eight assets, the
+   pre-release flag set and the notes written by this session (the commands of
+   the README, what the release holds, what to read before upgrading). Read by
+   hand from the draft's assets, as a user: `SHA256SUMS` matches; the bootstrap
+   with the archive named installs three static binaries that answer
+   `0.1.0-alpha.2`; a Host initialized from them answers the released tool over
+   its socket; a write commits; `verify` passes. The images of the version are
+   on both registries, and no tag is `latest`. The third audit's kit (`ED-132`) follows the
    published release: the auditor installs by the README's command. The site
    (`.local-research/site-architect/`) is told at the cut; its letter `07` (four
    corrected diagrams, one restored row in `concepts/when-to-use.md`) waits with it.
