@@ -199,8 +199,7 @@
   public repository `icelatte` under it — the image `icelattedb/icelatte`, so
   the image's last name is `icelatte` on both registries; the access token is
   in the repository's secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (set
-  2026-12-19; its expiry is not yet told — ask, and keep the rotation as a
-  recurring item). The browser's switches,
+  2026-12-19; no expiry, the owner's choice). The browser's switches,
   the API having no word for them, set by the owner 2026-12-19 as reported:
   fork approval for external contributors (the repository's Actions page),
   immutable releases, and
@@ -225,6 +224,23 @@
 1. **The rename — `T-430.10` (`DEC-67`), scheduled 2026-12-19; waits for the
    owner's go.** The accounts are complete since 2026-12-19: the organization,
    the repository and its configuration, Docker Hub, the two secrets.
+   **The owner's direction of 2026-12-19 (evening):** the former name in no
+   tracked file at all — not a link, an image, a path, a comment; and the
+   owner asks whether the history can be cleaned too. Yes: a rewrite of the
+   blobs, the paths and the messages (`git-filter-repo`, not installed here;
+   294 commits, 50 annotated tags, none signed; 75 messages name the former
+   name; every id changes, and 34 seven-hex citations in the ledgers go with
+   them; one force-push with the two rulesets against it lifted for that
+   minute; GitHub may serve the old commits by their old ids until it collects
+   them) — it waits for the owner's word. The vocabulary of the tree: 381
+   files, 7,064 occurrences, 1,277 distinct tokens; the English noun outside
+   every name: 3 occurrences, one of them this session's own sentence in
+   `DEC-67`. The mapping, longest first: `icelattedb/icelatte` →
+   `icelattedb/icelatte`; `icelatte-io` → `icelatte-io`; `icelatte.io` →
+   `icelatte.io`; `icelatte` → `icelatte`; `IcelatteDB` → `IcelatteDB`;
+   `ICELATTE` → `ICELATTE`; `icelatte-` → `icelatte-`; `icelatte_` →
+   `icelatte_`; the three nouns by hand. The directories follow
+   (`crates/icelatte`, `crates/icelatte-*`), `Cargo.lock` is regenerated.
    Measured on the tree at `c74df35`: 291 tracked files, 4,540
    occurrences — 12 crates `icelatte-*`, 28 variables `ICELATTE_*`, 172 uses of the
    scheme, 429 of the system paths, 175 of the image names. The history is on
