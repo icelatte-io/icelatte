@@ -152,41 +152,40 @@ machine with a system installation is not a machine to run the suite on.
 ## The external audit kit
 
 A report is internal: its gap notes name tasks and decisions. An external,
-black-box audit gets a kit instead — both release binaries (`icelatte` and
-`icelatte-cli`), the Docker server + client stack, and nothing of the inside:
+black-box audit gets a kit instead — and, by the owner's direction of
+2026-12-18, the kit carries no binary: the auditor acts as an end user and
+installs from the public release by the documentation alone, or starts the
+published image. The kit is the test logs and the links:
 
 ```
 cargo build --release -p icelatte -p icelatte-cli
 python3 tools/test-evidence/run.py --release --name release-full
-python3 tools/test-evidence/audit-kit.py --name second-audit-kit --verify-docker
+python3 tools/test-evidence/audit-kit.py --name <name> [--report DIR] [--version X.Y.Z] [--commit SHA]
 ```
 
-It writes `~/dev/isolated/icelatte-reports/<NNN>-<date>-<name>/`:
-both release binaries (`icelatte` and `icelatte-cli`), `docker/` (the server
-on persistent volumes + separate client container), the guide (`kit/README.md`,
-rendered), the guide's examples with the output they gave on the build (the
-builder runs `examples/quickstart.sh` against the kit binaries and keeps
-`quickstart.out`), `SHA256SUMS`, and `tests/` — all 14 client-facing release
-test sets (`SETS` in the builder), without internal gap notes.
-
-With `--verify-docker` the assembled package is driven through the Docker
-stack from the package alone (`verify-docker.sh`: the image built, the server
-started on its volumes, a client in another container over TCP + STARTTLS,
-and the data still there after `docker compose down` and `up`). What the
-script prints is shown as it comes and kept as `docker/verify-docker.out`,
-under a header naming the window and the exit status; at its end is the
-server container's own log. The transcript is scanned like every other file
-of the package — internal vocabulary refuses the package, secret-shaped values
-are replaced before it is kept — and is covered by `SHA256SUMS`.
+It writes `~/dev/isolated/icelatte-reports/<NNN>-<date>-<name>/`: the guide
+(`kit/README.md`, rendered with the version, the commit of the report, the
+release's address, the images' names and the documentation's addresses),
+`SHA256SUMS`, and `tests/` — the 14 client-facing release test sets (`SETS`
+in the builder), each with its summary, a log per test, and the evidence of
+every process a test started: the command line, the time window, the exit
+status, and what the product wrote. A report made on the release's own tree
+names the commit the release was cut from; the builder takes that report with
+`--report` and the version with `--version`.
 
 Rules of the kit, enforced by `audit-kit.py`: the source report must be a
 `release` build; every packaged set passed with no unpaired launch, no secret
 shape in any of its logs and a transcript for every `shell` and `script -`
 session (the guide claims all three, and the builder refuses a package
-otherwise); every example in the guide runs on the build; all kit docs,
-`icelatte-cli --help` and the Docker transcript are scanned for internal
-vocabulary; and `--verify-docker` builds and runs the Docker Compose stack
-from the kit alone.
+otherwise); the guide holds no placeholder left; every document of the kit,
+and `icelatte-cli --help` where the release tool is built, are scanned for
+internal vocabulary.
+
+The Docker acceptance stays a tool of its own (`verify-docker.sh`): it
+stages the release binaries with the Docker files and drives the stack — the
+image built, the server started on its volumes, a client in another
+container over TCP + STARTTLS, and the data still there after `docker compose
+down` and `up`. Its transcript is not in the kit.
 
 ## What a report does not claim
 

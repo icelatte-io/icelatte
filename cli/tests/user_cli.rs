@@ -59,7 +59,16 @@ fn run<A: AsRef<str> + std::fmt::Debug>(args: &[A], stdin: &str) -> (i32, String
                     .stdin
                     .take()
                     .unwrap_or_else(|| panic!("stdin pipe"))
-                    .write_all(stdin.as_bytes())?;
+                    .write_all(stdin.as_bytes())
+                    .or_else(|e| {
+                        // A refusal may end the child before it reads: what it said
+                        // is the answer, not the broken pipe.
+                        if e.kind() == std::io::ErrorKind::BrokenPipe {
+                            Ok(())
+                        } else {
+                            Err(e)
+                        }
+                    })?;
                 child.wait_with_output()
             })
     })

@@ -1,34 +1,26 @@
 #!/usr/bin/env python3
-"""External black-box evaluation kit builder (TASKS.md T-509, T-523).
+"""External audit kit builder (TASKS.md T-509, T-523; the owner's direction of
+2026-12-18: the kit carries no binaries).
 
-    tools/test-evidence/audit-kit.py [--report DIR] [--out DIR] [--name NAME] [--verify-docker]
+    tools/test-evidence/audit-kit.py [--report DIR] [--out DIR] [--name NAME]
+                                     [--version X.Y.Z] [--commit SHA]
 
-What an auditor gets — and nothing else: the release server binary (`icelatte`),
-the release CLI client (`icelatte-cli`), the Docker server+client stack, a
-user-facing guide, runnable examples with their captured transcript on this
-build, and the logs/evidence of the client-facing release test sets. No source
-code, no internal vocabulary.
+What an auditor gets — and nothing else: the guide, which says how a customer
+obtains the product (the public release, the published image, the public
+documentation), and the logs of the release's own test run. No binary, no
+Docker file, no example, no source code, no internal vocabulary: the auditor
+acts as an end user and installs by the documentation alone.
 
   <out>/<NNN>-<date>-<name>/
   ├── README.md              the guide (scanned for internal vocabulary)
-  ├── icelatte              the server binary (release build)
-  ├── icelatte-cli          the client & embedded tool (release build)
-  ├── .dockerignore
   ├── SHA256SUMS
-  ├── docker/                Dockerfile, entrypoint.sh, docker-compose.yml
-  │   └── verify-docker.out  with --verify-docker: the transcript of the Docker
-  │                         acceptance run on this package, and the server's log
-  ├── examples/              schema.txt, tour.txt, audit-log.toml, quickstart.sh, quickstart.out
   └── tests/                 SUMMARY.md, and per set: SUMMARY.md, tests/, evidence/
 
-With `--verify-docker` the assembled package is driven through the Docker
-stack from the package alone (`verify-docker.sh`): what the script prints is
-shown as it comes and kept whole as `docker/verify-docker.out`, under a header
-that says when it ran and how it ended. It is scanned like every other file
-of the package — for internal vocabulary and for secrets, whose values are
-replaced before the transcript is kept — and it is covered by `SHA256SUMS`.
-The server's log is kept plain: its colour escapes are removed, and the header
-counts them.
+Every packaged set passed, with no unpaired launch, no secret shape in any of
+its logs and a transcript for every `shell` or `script -` session; the guide
+claims all three, and the builder refuses a package where any of them fails.
+The version is read from the release tool of this checkout when none is named,
+and the commit from the report's name.
 """
 
 import argparse
@@ -41,19 +33,17 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 KIT = HERE / "kit"
 ROOT = HERE.parent.parent
-# The canonical Docker files and the quickstart examples live at the repository
-# root (`docker/`, `examples/quickstart/`); the kit copies them into its own layout.
-DOCKER = ROOT / "docker"
-QUICKSTART = ROOT / "examples" / "quickstart"
 # Internal evidence reports live inside the repo (`.reports/`, gitignored);
 # `DEFAULT_OUT` is the external auditor mailbox — only black-box kits go there.
-DEFAULT_REPORTS = HERE.parent.parent / ".reports"
+DEFAULT_REPORTS = ROOT / ".reports"
 DEFAULT_OUT = pathlib.Path.home() / "dev" / "isolated" / "icelatte-reports"
+REPO_URL = "https://github.com/icelatte-io/icelatte"
+IMAGE = "icelattedb/icelatte"
+IMAGE_GITHUB = "ghcr.io/icelatte-io/icelatte"
 
 # Client-facing release test sets packaged into the audit kit.
 SETS = [
@@ -96,64 +86,6 @@ def is_session(pair):
     return runner().is_session(pair)
 
 
-def redact(text):
-    """The text with every secret-shaped value replaced, and how many there were:
-    what names the secret stays, its value — after the `=` or `:` — goes."""
-    count = 0
-    for pattern in secret_shapes().values():
-        def swap(match):
-            nonlocal count
-            count += 1
-            found = match.group(0)
-            at = max(found.rfind("="), found.rfind(":"))
-            return f"{found[: at + 1]}<redacted>" if at >= 0 else "<redacted>"
-        text = pattern.sub(swap, text)
-    return text, count
-
-
-def verify_docker(kit_dir):
-    """Run the Docker acceptance on the assembled package and keep its transcript
-    as `docker/verify-docker.out`; the run's exit status."""
-    print("verifying the Docker stack from the package alone ...", flush=True)
-    started = datetime.datetime.now(datetime.timezone.utc)
-    clock = time.monotonic()
-    process = subprocess.Popen(
-        [str(HERE / "verify-docker.sh"), str(kit_dir)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    shown = []
-    for line in process.stdout:
-        print("  " + line, end="", flush=True)
-        shown.append(line)
-    code = process.wait()
-    ended = datetime.datetime.now(datetime.timezone.utc)
-    took = datetime.timedelta(seconds=int(time.monotonic() - clock))
-    text, redacted = redact("".join(shown))
-    # The server colours its log on a pipe as well; a kept transcript is plain,
-    # as a report's logs are.
-    ansi = runner().ANSI
-    coloured = sum(1 for line in text.splitlines() if ansi.search(line))
-    text = ansi.sub("", text)
-    header = [
-        "# The Docker acceptance run on this package, from the package alone.",
-        "# Every stage is a `docker compose` call against the stack of docker/: the image",
-        "# built, the server started, a client in another container connected over TCP +",
-        "# STARTTLS, and the data still there after `docker compose down` and `up`.",
-        f"# start {started.isoformat().replace('+00:00', 'Z')}   end {ended.isoformat().replace('+00:00', 'Z')}"
-        f"   {took}   exit {code}",
-    ]
-    if redacted:
-        header.append(
-            f"# {redacted} secret-shaped value(s) in this transcript were replaced by <redacted>."
-        )
-    if coloured:
-        header.append(f"# Colour escapes were removed from {coloured} line(s) of the transcript.")
-    (kit_dir / "docker" / "verify-docker.out").write_text("\n".join(header) + "\n" + text)
-    return code
-
-
 def sha256(path):
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -179,6 +111,20 @@ def latest_release_report(out):
     if reports:
         sys.exit(f"no RELEASE report under {out} — run `python3 tools/test-evidence/run.py --release` first")
     sys.exit(f"no report under {out} — run `python3 tools/test-evidence/run.py --release` first")
+
+
+def release_version():
+    """What the release tool of this checkout answers to `--version`, or nothing."""
+    cli = ROOT / "target" / "release" / "icelatte-cli"
+    if not cli.exists():
+        return None
+    return subprocess.check_output([str(cli), "--version"], text=True).splitlines()[0].split()[1]
+
+
+def commit_of(report):
+    """The commit a report's name ends with — `run.py` writes it there."""
+    match = re.search(r"-([0-9a-f]{7,40})$", report.name)
+    return match.group(1) if match else "unknown"
 
 
 def checked_sets(found, slug):
@@ -281,17 +227,9 @@ def copy_tests(report, kit_dir):
 
 
 def scan_internal_vocab(kit_dir):
-    """Fail if any user-facing kit document mentions internal spec/task/decision IDs."""
-    checked = [
-        kit_dir / "README.md",
-        kit_dir / "tests" / "SUMMARY.md",
-        kit_dir / "docker" / "Dockerfile",
-        kit_dir / "docker" / "entrypoint.sh",
-        kit_dir / "docker" / "docker-compose.yml",
-        kit_dir / "examples" / "schema.txt",
-        kit_dir / "examples" / "tour.txt",
-        kit_dir / "examples" / "quickstart.sh",
-    ]
+    """Fail if any document of the kit mentions internal spec/task/decision IDs."""
+    checked = [kit_dir / "README.md", kit_dir / "tests" / "SUMMARY.md"]
+    checked += sorted(path for path in (kit_dir / "tests").glob("*/SUMMARY.md"))
     leaks = []
     for path in checked:
         text = path.read_text(errors="replace")
@@ -305,8 +243,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--report", default=None, help="the release internal report (default: newest release report)")
     parser.add_argument("--out", default=str(DEFAULT_OUT))
-    parser.add_argument("--name", default="second-audit-kit")
-    parser.add_argument("--verify-docker", action="store_true", help="run verify-docker.sh against the built kit")
+    parser.add_argument("--name", default="audit-kit")
+    parser.add_argument("--version", default=None, help="the release's version (default: what the release tool of this checkout answers)")
+    parser.add_argument("--commit", default=None, help="the commit the report was made on (default: the end of the report's name)")
     args = parser.parse_args()
 
     out = pathlib.Path(args.out)
@@ -314,95 +253,51 @@ def main():
     if "Build profile: **release**" not in (report / "README.md").read_text():
         sys.exit(f"{report} is not a release-binary report — run `run.py --release` first")
 
-    server_bin = ROOT / "target" / "release" / "icelatte"
-    cli_bin = ROOT / "target" / "release" / "icelatte-cli"
-    for b, pkg in ((server_bin, "icelatte"), (cli_bin, "icelatte-cli")):
-        if not b.exists():
-            sys.exit(f"build the release binary first: cargo build --release -p {pkg}")
-
-    version = subprocess.check_output([str(cli_bin), "--version"], text=True).splitlines()[0].split()[1]
-    srv_version = subprocess.check_output([str(server_bin), "--version"], text=True).splitlines()[0].split()[1]
-    if version != srv_version:
-        sys.exit(f"binary version mismatch: icelatte={srv_version}, icelatte-cli={version}")
+    version = args.version or release_version()
+    if not version:
+        sys.exit("name the release's version with --version, or build the release tool of this checkout")
+    commit = args.commit or commit_of(report)
+    tag = f"v{version}"
 
     date = datetime.date.today().isoformat()
     kit_dir = out / f"{next_number(out):03d}-{date}-{args.name}"
     if kit_dir.exists():
         sys.exit(f"{kit_dir} exists")
 
-    (kit_dir / "docker").mkdir(parents=True)
-    (kit_dir / "examples").mkdir()
-    shutil.copy2(server_bin, kit_dir / "icelatte")
-    shutil.copy2(cli_bin, kit_dir / "icelatte-cli")
-    for name in ("Dockerfile", "entrypoint.sh", "docker-compose.yml"):
-        text = (DOCKER / name).read_text().replace("{{VERSION}}", version)
-        (kit_dir / "docker" / name).write_text(text)
-    (kit_dir / "docker" / "entrypoint.sh").chmod(0o755)
-    for name in ("schema.txt", "tour.txt", "quickstart.sh"):
-        shutil.copy2(QUICKSTART / name, kit_dir / "examples" / name)
-    shutil.copy2(ROOT / "examples" / "audit-log.toml", kit_dir / "examples" / "audit-log.toml")
-    shutil.copy2(DOCKER / ".dockerignore", kit_dir / ".dockerignore")
-    (kit_dir / "examples" / "quickstart.sh").chmod(0o755)
-
-    # Run the guide's sequence against the kit's own binaries and keep the transcript.
-    transcript = subprocess.run(
-        [str(kit_dir / "examples" / "quickstart.sh")],
-        capture_output=True,
-        text=True,
-        env={"PATH": "/usr/bin:/bin", "HOME": str(pathlib.Path.home())},
-    )
-    if transcript.returncode != 0:
-        sys.exit(
-            f"the guide's sequence failed on this build (exit {transcript.returncode}):\n"
-            f"STDOUT:\n{transcript.stdout[-2000:]}\nSTDERR:\n{transcript.stderr[-2000:]}"
-        )
-    (kit_dir / "examples" / "quickstart.out").write_text(transcript.stdout)
-
     tests, launches = copy_tests(report, kit_dir)
 
     readme = (KIT / "README.md").read_text()
-    readme = (
-        readme.replace("{{VERSION}}", version)
-        .replace("{{DATE}}", date)
-        .replace("{{TESTS}}", str(tests))
-        .replace("{{SETS}}", str(len(SETS)))
-        .replace("{{LAUNCHES}}", str(launches))
-        .replace(
-            "{{DOCKER}}",
-            " With `--verify-docker`, `docker/verify-docker.out` is the transcript of the "
-            "Docker acceptance run on this package — every stage from the image build to the "
-            "data still there after a restart — with the server container's own log at its end."
-            if args.verify_docker
-            else "",
-        )
-    )
+    for mark, value in (
+        ("{{VERSION}}", version),
+        ("{{DATE}}", date),
+        ("{{TESTS}}", str(tests)),
+        ("{{SETS}}", str(len(SETS))),
+        ("{{LAUNCHES}}", str(launches)),
+        ("{{TAG}}", tag),
+        ("{{COMMIT}}", commit),
+        ("{{REPO_URL}}", REPO_URL),
+        ("{{RELEASE_URL}}", f"{REPO_URL}/releases/tag/{tag}"),
+        ("{{INSTALL_URL}}", f"{REPO_URL}/releases/download/{tag}/install.sh"),
+        ("{{DOCS}}", f"{REPO_URL}/blob/{tag}/docs"),
+        ("{{IMAGE}}", IMAGE),
+        ("{{IMAGE_GITHUB}}", IMAGE_GITHUB),
+    ):
+        readme = readme.replace(mark, value)
+    leftover = re.findall(r"\{\{[A-Z_]+\}\}", readme)
+    if leftover:
+        sys.exit(f"the guide still holds {', '.join(sorted(set(leftover)))}")
     (kit_dir / "README.md").write_text(readme)
 
-    # Verify --help of the packaged CLI also carries zero internal references.
-    help_text = subprocess.check_output([str(kit_dir / "icelatte-cli"), "--help"], text=True)
-    m = INTERNAL_VOCAB.search(help_text)
-    if m:
-        sys.exit(f"internal vocabulary `{m.group(0)}` leaked in `icelatte-cli --help`")
+    # The release tool's own help is read by the auditor: it carries no internal reference either.
+    help_leak = None
+    cli = ROOT / "target" / "release" / "icelatte-cli"
+    if cli.exists():
+        help_text = subprocess.check_output([str(cli), "--help"], text=True)
+        help_leak = INTERNAL_VOCAB.search(help_text)
+    if help_leak:
+        sys.exit(f"internal vocabulary `{help_leak.group(0)}` leaked in `icelatte-cli --help`")
 
     scan_internal_vocab(kit_dir)
-
-    if args.verify_docker:
-        # Before the digests: the transcript is a file of the package, covered
-        # by `SHA256SUMS` like every other.
-        code = verify_docker(kit_dir)
-        transcript = kit_dir / "docker" / "verify-docker.out"
-        hits = [
-            shape
-            for shape, pattern in secret_shapes().items()
-            if pattern.search(transcript.read_text())
-        ]
-        if hits:
-            sys.exit(f"a secret shape survived redaction in docker/verify-docker.out: {', '.join(hits)}")
-        leak = INTERNAL_VOCAB.search(transcript.read_text())
-        if leak:
-            sys.exit(f"internal vocabulary `{leak.group(0)}` leaked in docker/verify-docker.out")
-        if code != 0:
-            sys.exit(f"the Docker acceptance run failed (exit {code}) — its transcript is in {transcript}")
 
     digests = "".join(
         f"{sha256(path)}  {path.relative_to(kit_dir)}\n"
@@ -411,9 +306,7 @@ def main():
     )
     (kit_dir / "SHA256SUMS").write_text(digests)
     print(f"{kit_dir}")
-    print(f"  icelatte + icelatte-cli {version}; {tests} tests across {len(SETS)} sets, {launches} launches logged")
-    if args.verify_docker:
-        print("  the Docker stack verified from the package alone — docker/verify-docker.out")
+    print(f"  {tag}, commit {commit}: {tests} tests across {len(SETS)} sets, {launches} launches logged; no binary in the package")
 
 
 if __name__ == "__main__":

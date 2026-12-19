@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# T-518 / T-523 end-to-end Docker acceptance: stages a kit-shaped directory
-# (release binaries + docker/ + examples/ only, no source) OR verifies an
-# existing kit directory passed as $1.
+# T-518 / T-523 end-to-end Docker acceptance: stages a directory shaped for
+# the run (release binaries + docker/ + examples/ only, no source) and drives
+# the stack; a directory of that shape may be passed as $1.
 #
 #   tools/test-evidence/verify-docker.sh               # stage from release build
-#   tools/test-evidence/verify-docker.sh /path/to/kit  # verify an assembled kit
+#   tools/test-evidence/verify-docker.sh /path/to/dir  # a directory of that shape
 #
 # What the script prints is the transcript of the run — its stages, and at
-# the end the server container's own log (T-426): `audit-kit.py` keeps it in
-# the kit as `docker/verify-docker.out`.
+# the end the server container's own log (T-426). The audit kit carries no
+# Docker file since 2026-12-19 and keeps no transcript of this run.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

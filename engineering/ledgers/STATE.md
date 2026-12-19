@@ -280,7 +280,19 @@
    (`.local-research/site-architect/`) is told at the cut; its letter `07` (four
    corrected diagrams, one restored row in `concepts/when-to-use.md`) waits with it.
    The former domain is `ED-134`.
-2. **Ready for the third audit session** (the owner opens it). Done
+2. **The auditor's kit is ready (2026-12-19, `ED-132`):**
+   `~/dev/isolated/icelatte-reports/001-2026-12-19-first-audit-kit/` — a new
+   mailbox, numbered from 001 on the owner's word. The kit is the guide and the
+   logs: no binary, no Docker file, no example; the auditor installs by the
+   README's command. Its report is of the release's own tree (`v0.1.0-alpha.2`,
+   commit `2baa219`): 1074 of 1074 and the four gates green; the kit's 14
+   client-facing sets hold 110 tests and 991 paired launches. The report is
+   kept as `.reports/008-2026-12-19-release-of-v0.1.0-alpha.2-2baa219`; the
+   tree of the tag was a worktree under `/tmp/opencode/kit-tree` (remove it
+   when nothing needs it). Read back as a stranger: the kit's own install
+   command installs `0.1.0-alpha.2`. Two things found on the way are in the
+   ledger: `ED-138` (fixed) and `ED-139` (open).
+   **Ready for the third audit session** (the owner opens it). Done
    2026-12-16, in order: `T-430.1` (the reference sync and the link gate;
    22 of 22 mutants), `T-430.2` (the bundle's contract with the site, the
    convention of change notices, the amendment of `docs-delivery.md`; 29
@@ -490,7 +502,7 @@
   `examples/run.sh` (the quickstart and the tutorials against the built binaries),
   `python3 tools/docs/sync.py --selftest`, `docker/up.sh up -d --wait`.
 - **Internal evidence reports:** gitignored `.reports/` (`tools/test-evidence/run.py --release`).
-- **External audit mailbox:** the audit mailbox under `~/dev/isolated/` (its folder still carries the former name) (strictly black-box kits
+- **External audit mailbox:** `~/dev/isolated/icelatte-reports/` (strictly black-box kits
   via `tools/test-evidence/audit-kit.py` — never internal reports).
 - **Reporting style:** Use structured Markdown with headings, tables, and highlights.
 - **Observed, not started by this session:** a `icelatte serve` from another checkout

@@ -34,7 +34,16 @@ fn run(args: &[&str], stdin: &str) -> (i32, String, String) {
                     .stdin
                     .as_mut()
                     .expect("stdin pipe")
-                    .write_all(stdin.as_bytes())?;
+                    .write_all(stdin.as_bytes())
+                    .or_else(|e| {
+                        // A refusal may end the child before it reads: what it said
+                        // is the answer, not the broken pipe.
+                        if e.kind() == std::io::ErrorKind::BrokenPipe {
+                            Ok(())
+                        } else {
+                            Err(e)
+                        }
+                    })?;
                 child.wait_with_output()
             })
     })

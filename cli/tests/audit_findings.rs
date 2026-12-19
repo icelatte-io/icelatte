@@ -189,7 +189,16 @@ fn run_in(dir: &str, args: &[String], stdin: &str) -> (i32, String, String) {
                     .stdin
                     .take()
                     .unwrap_or_else(|| panic!("stdin pipe"))
-                    .write_all(stdin.as_bytes())?;
+                    .write_all(stdin.as_bytes())
+                    .or_else(|e| {
+                        // A refusal may end the child before it reads: what it said
+                        // is the answer, not the broken pipe.
+                        if e.kind() == std::io::ErrorKind::BrokenPipe {
+                            Ok(())
+                        } else {
+                            Err(e)
+                        }
+                    })?;
                 child.wait_with_output()
             })
     })
@@ -774,17 +783,18 @@ fn f4_the_reference_and_the_guide_state_the_trust() {
         reference.contains("trusts the operating-system user"),
         "docs/reference/cli.md"
     );
-    let guide = std::fs::read_to_string(
+    let page = std::fs::read_to_string(
         repo_root()
-            .join("tools")
-            .join("test-evidence")
-            .join("kit")
-            .join("README.md"),
+            .join("docs")
+            .join("concepts")
+            .join("security-and-grants.md"),
     )
-    .expect("the kit's guide");
+    .expect("the page of the embedded mode");
     assert!(
-        guide.contains("with the rights of the user running it") && guide.contains("--subject"),
-        "the kit's guide"
+        page.contains("there is no authentication and no grant check")
+            && page.contains("the operating-system user that runs it may do")
+            && page.contains("--subject"),
+        "docs/concepts/security-and-grants.md, the embedded mode"
     );
 }
 
@@ -861,18 +871,17 @@ fn f6_the_reference_and_the_guide_state_the_bound() {
         reference.contains("oldest readable epoch") && reference.contains("last checkpoint"),
         "docs/reference/cli.md"
     );
-    let guide = std::fs::read_to_string(
+    let page = std::fs::read_to_string(
         repo_root()
-            .join("tools")
-            .join("test-evidence")
-            .join("kit")
-            .join("README.md"),
+            .join("docs")
+            .join("getting-started")
+            .join("first-database.md"),
     )
-    .expect("the kit's guide");
+    .expect("the page that teaches time travel");
     assert!(
-        guide.contains("back only to the last checkpoint")
-            && guide.contains("oldest readable epoch"),
-        "the kit's guide"
+        page.contains("oldest readable epoch is the last checkpoint")
+            && page.contains("an epoch before it is refused"),
+        "docs/getting-started/first-database.md, the bound of time travel"
     );
 }
 
