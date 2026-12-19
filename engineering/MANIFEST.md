@@ -456,8 +456,10 @@ compliance time-travel (epoch reads + audit).
    and `icelatte-script`; the archive `icelatte-<tag>-<target triple>.tar.gz`; the
    organization `icelatte-io` on GitHub — the bare login is another's — the repository
    `icelatte-io/icelatte`, the image `ghcr.io/icelatte-io/icelatte`; the site
-   `icelatte.io`. The namespace of the mirror on Docker Hub is the owner's next step
-   (`icelatte-io` is free there too). The IANA application of `DEC-59` names
+   `icelatte.io`. The namespace of the mirror on Docker Hub is the owner's next
+   step: a Docker ID takes letters and digits only, so the organization's name
+   without its hyphen, `icelatteio`, is proposed (the image `icelatteio/icelatte`).
+   The IANA application of `DEC-59` names
    `icelatte` over `24042/tcp`. The codename
    `uvdb` and the company are unchanged. The history is kept whole, and the rename is
    `T-430.10` — before `M4.3` and before the third audit. Open, the owner's

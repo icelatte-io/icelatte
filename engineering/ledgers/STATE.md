@@ -172,8 +172,9 @@
   after it; the rename closes it.
   `icelatte.io` is registered by the owner. **The owner's choice (2026-12-19): the
   organization `icelatte-io`, the repository `icelatte`** — `icelatte-io` is free on
-  GitHub, on Docker Hub and on every package registry (the bare `icelatte` is
-  another's on GitHub and on Docker Hub); `icelatte.dev`, `icelattedb.com` are free.
+  GitHub and on every package registry (the bare `icelatte` is
+  another's on GitHub and on Docker Hub; a Docker ID cannot carry the hyphen);
+  `icelatte.dev`, `icelattedb.com` are free.
   The forms are in `DEC-67`. Step by step, as the owner directs, and **replicating the
   former configuration — nothing added**: (1) the organization (done); (2) the
   repository `icelatte-io/icelatte`, public, created by the owner (SHA-1, empty,
@@ -192,15 +193,18 @@
   push, linear history; `main contributions`: a pull request, one approval, the
   code owner's, threads resolved, `fmt`/`clippy-test`/`docs` strict, bypassed by
   the organization admin; `release tags` on `v*`: no deletion, no force push);
-  (5) Docker Hub, the namespace `icelatte-io` proposed. The browser's switches,
+  (5) Docker Hub: **a Docker ID takes letters and digits only**, so `icelatte-io`
+  is not one (this session's mistake, corrected by the owner); `icelatteio` is
+  free on Docker Hub and everywhere else and is proposed — the image
+  `icelatteio/icelatte`. The browser's switches,
   the API having no word for them, set by the owner 2026-12-19 as reported:
-  fork approval for external contributors (the repository's Actions page), and
+  fork approval for external contributors (the repository's Actions page),
+  immutable releases, and
   under Moderation settings the interaction limits — existing users, to
   2027-06-19 (read back by API; **to be enabled again then**) — and the pull
   request limits — one open pull request per user without write access, drafts
   not counted, exempt whoever had one merged (not readable by API). The workflow
-  permissions — read, no approving — are read back by API. Not reported yet:
-  immutable releases. The wiki
+  permissions — read, no approving — are read back by API. The wiki
   was never written down and stays as GitHub's default, on. The owner's direction
   of 2026-12-19: invent nothing —
   the former settings are replicated as they were. What the records do not hold —
