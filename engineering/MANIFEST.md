@@ -34,7 +34,7 @@ BI / technological state engines · financial decision support (series + audit +
 **Brand assets (2026-11-26; amended 2026-12-19 by `DEC-67`).** Company umbrella:
 **Emergenta** — bare, no suffixes; products endorsed "*… by Emergenta*". Domains:
 `emergenta.dev` (canonical) + `emergenta.io` (alias redirect) + `icelatte.io` (product;
-the former product domain is withdrawn and is not redirected). GitHub: org `icelattedb`
+the former product domain is withdrawn and is not redirected). GitHub: org `icelatte-io`
 (product repos); company-level org handle pattern `emergenta-io`. Internal repo codename:
 `uvdb`.
 
@@ -454,10 +454,11 @@ compliance time-travel (epoch reads + audit).
    `icelatte://`; the system layout `/etc/icelatte`, `/var/lib/icelatte`, `/run/icelatte`
    and the service user `icelatte`; the documentation's fence tags `icelatte-schema`
    and `icelatte-script`; the archive `icelatte-<tag>-<target triple>.tar.gz`; the
-   organization `icelattedb` on GitHub and on Docker Hub — the bare login is another's
-   on both — the repository `icelattedb/icelattedb`, the images
-   `ghcr.io/icelattedb/icelattedb` and `icelattedb/icelattedb`; the site `icelatte.io`.
-   The IANA application of `DEC-59` names `icelatte` over `24042/tcp`. The codename
+   organization `icelatte-io` on GitHub — the bare login is another's — the repository
+   `icelatte-io/icelatte`, the image `ghcr.io/icelatte-io/icelatte`; the site
+   `icelatte.io`. The namespace of the mirror on Docker Hub is the owner's next step
+   (`icelatte-io` is free there too). The IANA application of `DEC-59` names
+   `icelatte` over `24042/tcp`. The codename
    `uvdb` and the company are unchanged. The history is kept whole, and the rename is
    `T-430.10` — before `M4.3` and before the third audit. Open, the owner's
    (`ED-133`, `ED-134`): a search of the trademark registers for the new name, and the
