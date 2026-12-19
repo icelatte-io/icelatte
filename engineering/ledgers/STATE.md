@@ -183,14 +183,24 @@
   reporting, 9 topics, 17 labels, milestone `v0.1.0-alpha.3`, the public *Roadmap*
   project (`orgs/icelatte-io/projects/1`, Status = Planned / In progress / Done /
   Parked, linked to the repository), the organization's allow-list of the
-  workflow's 8 actions, and the three rulesets — of the repository, the free plan
+  workflow's 8 actions — **each entry carrying the action's reference**: GitHub
+  matches the whole `owner/action@ref`, and a bare `owner/action` matches
+  nothing, so the first push after the pass (#50486742904) failed at startup
+  until the list carried the references; proven by a probe run, since deleted —
+  and the three rulesets — of the repository, the free plan
   having none at the organization's level (`main history`: no deletion, no force
   push, linear history; `main contributions`: a pull request, one approval, the
   code owner's, threads resolved, `fmt`/`clippy-test`/`docs` strict, bypassed by
   the organization admin; `release tags` on `v*`: no deletion, no force push);
-  (5) Docker Hub, the namespace `icelatte-io` proposed. The browser keeps, the API
-  having no word for them: fork approval (Actions), immutable releases, the
-  persistent interaction and pull request limits (Moderation settings); the wiki
+  (5) Docker Hub, the namespace `icelatte-io` proposed. The browser's switches,
+  the API having no word for them, set by the owner 2026-12-19 as reported:
+  fork approval for external contributors (the repository's Actions page), and
+  under Moderation settings the interaction limits — existing users, to
+  2027-06-19 (read back by API; **to be enabled again then**) — and the pull
+  request limits — one open pull request per user without write access, drafts
+  not counted, exempt whoever had one merged (not readable by API). The workflow
+  permissions — read, no approving — are read back by API. Not reported yet:
+  immutable releases. The wiki
   was never written down and stays as GitHub's default, on. The owner's direction
   of 2026-12-19: invent nothing —
   the former settings are replicated as they were. What the records do not hold —
