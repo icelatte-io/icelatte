@@ -168,10 +168,16 @@
   organization `icelatte-io`, the repository `icelatte`** — `icelatte-io` is free on
   GitHub, on Docker Hub and on every package registry (the bare `icelatte` is
   another's on GitHub and on Docker Hub); `icelatte.dev`, `icelattedb.com` are free.
-  The forms are in `DEC-67`. Step by step, as the owner directs: (1) the
-  organization; (2) a private, empty repository `icelatte-io/icelatte` — the
-  off-machine copy of the history is pushed there first; (3) `gh auth refresh -h
-  github.com -s admin:org`; (4) Docker Hub, the namespace `icelatte-io` proposed.
+  The forms are in `DEC-67`. Step by step, as the owner directs, and **replicating the
+  former configuration — nothing added**: (1) the organization (done); (2) the
+  repository `icelatte-io/icelatte`, public and empty, as the former one was; (3)
+  `gh auth refresh -h github.com -s admin:org`; (4) Docker Hub, the namespace
+  `icelatte-io` proposed. The owner's direction of 2026-12-19: invent nothing —
+  the former settings are replicated as they were. What the records do not hold —
+  the 17 labels' names, the 9 topics, the allow-list's entries, the values of the
+  limits — cannot be read back, the former organization being deleted; proposals
+  are put to the owner. The former configuration is the list in the bullet
+  *repository governance and GitHub hardening* above, under the new names.
 - **Aligned execution sequence (AGENTS rule 16):**
    `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.9 complete, in review) → T-430.10 (the rename, scheduled) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
@@ -181,9 +187,11 @@
    owner's go.** Measured on the tree at `c74df35`: 291 tracked files, 4,540
    occurrences — 12 crates `icelatte-*`, 28 variables `ICELATTE_*`, 172 uses of the
    scheme, 429 of the system paths, 175 of the image names. Nothing is pushed until
-   the owner creates `icelatte-io/icelatte`; the first push is the off-machine copy
-   of the history as it is (a private repository, its Actions disabled until the
-   cut), the renamed tree follows, and the two withdrawn `v0.1.0-alpha.*` tags are
+   the owner creates `icelatte-io/icelatte`; the first push is the history as it is
+   (a public repository, as the former one was; the image job of that first run is
+   red until the tree is renamed — it names the former registries and the two
+   secrets are not set), the renamed tree follows, and the two withdrawn
+   `v0.1.0-alpha.*` tags are
    not pushed — the job of a tag would publish the withdrawn name. The site
    (`.local-research/site-architect/`) is told at the cut; its letter `07` (four
    corrected diagrams, one restored row in `concepts/when-to-use.md`) waits with it.
