@@ -12,9 +12,9 @@
 
 Verified against the official IANA CSV registry
 (`https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv`,
-14,548 rows, checked 2026-12-13):
+14,548 rows, checked 2026-12-13; the service name read again 2026-12-19 under the name of `DEC-67`):
 
-- **Service name `icelatte`:** unassigned (0 matches; 9 characters, within the 15-character RFC 6335 §5.1 limit; lowercase ASCII alphanumeric; contains no forbidden terms such as `service`, `protocol`, or version numbers).
+- **Service name `icelatte`:** unassigned (0 matches; 8 characters, within the 15-character RFC 6335 §5.1 limit; lowercase ASCII alphanumeric; contains no forbidden terms such as `service`, `protocol`, or version numbers).
 - **Port `24042/tcp`:** unassigned (falls inside unassigned block `24007–24241`, User Port range `1024–49151`, and strictly below the Linux default ephemeral-port floor `32768`).
 - **Transport:** `TCP` only (single transport; avoids multi-transport justification overhead).
 - **Single-port multiplexing:** IcelatteDB negotiates TLS 1.3 in-band via `STARTTLS` on the same TCP port (`SPEC-02 §3–§4`), satisfying RFC 7605 §7.4 without requesting a separate TLS port.

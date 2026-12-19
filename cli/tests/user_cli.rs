@@ -9,15 +9,15 @@
 //!   and no output anywhere carries a verifier or a password;
 //! - a secrets file readable by others is refused.
 
-use icelatte_schema::entities::{Grant, GrantTarget, GraphSchema, Role, Scope};
-use icelatte_schema::key::Key;
-use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{Command, Reply, Subject};
 use icelatte::config::profiles::load_profile;
 use icelatte::host::Host;
 use icelatte::kernel_options::{kernel_options, monotonic_clock};
+use icelatte_schema::entities::{Grant, GrantTarget, GraphSchema, Role, Scope};
+use icelatte_schema::key::Key;
+use icelatte_schema::txn::SchemaOp;
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
+use icelatte_tx::{Command, Reply, Subject};
 use std::path::Path;
 use std::process::{Output, Stdio};
 

@@ -18,11 +18,11 @@
   tree; the documentation gate `tools/docs/docs.py`, the release bundle, the site's
   reference sync `tools/docs/sync.py`, the delivery contract
   `engineering/docs-delivery.md`; `docker/up.sh`, `examples/run.sh`; the CI `docs` job and
-  the tag job's bundle. Pushed to `origin/main` (`cdb4afd`..`6824041`, CI green).
+  the tag job's bundle. Pushed to `origin/main`, CI green.
 - **Completed — repository governance and GitHub hardening (2026-12-13):**
   added `GOVERNANCE.md`, `.github/CODEOWNERS`, `.github/PULL_REQUEST_TEMPLATE.md`, and
   structured issue forms under `.github/ISSUE_TEMPLATE/`; updated `CONTRIBUTING.md` and
-  `DEVELOPMENT.md` (`7aa3ee4`, pushed to `origin/main`). Configured on
+  `DEVELOPMENT.md` (pushed to `origin/main`). Configured on
   `icelatte-io/icelatte`: org 2FA (secure methods only), three active rulesets
   (`main history`, `main contributions`, `release tags` on `v*`), release immutability,
   Actions fork approval and allow-list, linear merge settings, interaction and PR limits,
@@ -40,12 +40,11 @@
   standalone TUI shell, Stage 2 kernel spec ledger, core DB-managed node aliases (external
   atomic `alias <-> NodeId` map), native OS/crates/Alpine packaging, and client default port.
 - **In review — `T-421`, hot reload of the auth files (2026-12-13, `DEC-60`):** pushed to
-  `origin/main` (`13d759d`; IANA guide refined in `ffee63d`).
+  `origin/main` (the IANA guide refined after it).
 - **In review — `T-422`, refuse missing `secrets.toml` and uniform `AUTH_FAILED` hint
-  (2026-12-14, `DEC-61`):** pushed to `origin/main` (`1aed986`).
+  (2026-12-14, `DEC-61`):** pushed to `origin/main`.
 - **In review — `T-423`, timer/lag docs, engine-only actor hint, CLI deadline/lag e2e,
-  and `init --user` data-dir guidance (2026-12-14, ED-101, S10):** pushed to `origin/main`
-  (`71e70f1`).
+  and `init --user` data-dir guidance (2026-12-14, ED-101, S10):** pushed to `origin/main`.
 - **In review — `T-424`, demand-driven journal clock (`DEC-57`) + `init` bundle hint
   (2026-12-14, ED-102, S6, S8):** idle Host commits 0 LSNs/s under both `dev` (10 ms) and
   `server` (1 ms); `ADVANCE_TIME` commits only on due wheel timers, lazily before
@@ -143,8 +142,8 @@
   shown in three pages; `T-430.8` the profiles of the configuration keys
   (`REC-12`; in the generator; 13 of 13 mutants); `T-430.9`
   `concepts/when-to-use.md` (classes and no product; section 9 of the
-  ground answered in the task's row). Pushed `72a0f8f`, `2c290bd`,
-  `56203a9`; workspace 1073 green after them; CI #243, #244 green.
+  ground answered in the task's row). Pushed, in three commits;
+  workspace 1073 green after them; CI #243, #244 green.
 - **Reported, not begun (2026-12-18, the owner's four questions):** the profile
   wording (`ED-131`); the installer's `PATH` and the image's defaults (`BL-17`);
   the package sources (`BL-16`, research
@@ -153,7 +152,7 @@
   auditor installs from the public sources by the documentation alone**
   (`ED-132`, replacing `ED-125`). Each is scheduled by the owner after the
   report; nothing was changed in the product or its documentation.
-- **Cut — `v0.1.0-alpha.2` (2026-12-17, `2688c1b`):** the first release with
+- **Cut — `v0.1.0-alpha.2` (2026-12-17; withdrawn by `DEC-67`):** the first release with
   binaries for two platforms, a bootstrap that needs no version, and an image
   on both registries; a draft until the owner publishes it. `main` carries
   `0.1.0-alpha.3`.
@@ -221,39 +220,33 @@
 
 ## Immediate Next Actions
 
-1. **The rename — `T-430.10` (`DEC-67`), scheduled 2026-12-19; waits for the
-   owner's go.** The accounts are complete since 2026-12-19: the organization,
-   the repository and its configuration, Docker Hub, the two secrets.
-   **The owner's direction of 2026-12-19 (evening):** the former name in no
-   tracked file at all — not a link, an image, a path, a comment; and the
-   owner asks whether the history can be cleaned too. Yes: a rewrite of the
-   blobs, the paths and the messages (`git-filter-repo`, not installed here;
-   294 commits, 50 annotated tags, none signed; 75 messages name the former
-   name; every id changes, and 34 seven-hex citations in the ledgers go with
-   them; one force-push with the two rulesets against it lifted for that
-   minute; GitHub may serve the old commits by their old ids until it collects
-   them) — it waits for the owner's word. The vocabulary of the tree: 381
-   files, 7,064 occurrences, 1,277 distinct tokens; the English noun outside
-   every name: 3 occurrences, one of them this session's own sentence in
-   `DEC-67`. The mapping, longest first: `icelattedb/icelatte` →
-   `icelattedb/icelatte`; `icelatte-io` → `icelatte-io`; `icelatte.io` →
-   `icelatte.io`; `icelatte` → `icelatte`; `IcelatteDB` → `IcelatteDB`;
-   `ICELATTE` → `ICELATTE`; `icelatte-` → `icelatte-`; `icelatte_` →
-   `icelatte_`; the three nouns by hand. The directories follow
-   (`crates/icelatte`, `crates/icelatte-*`), `Cargo.lock` is regenerated.
-   Measured on the tree at `c74df35`: 291 tracked files, 4,540
-   occurrences — 12 crates `icelatte-*`, 28 variables `ICELATTE_*`, 172 uses of the
-   scheme, 429 of the system paths, 175 of the image names. The history is on
-   `icelatte-io/icelatte` since 2026-12-19 as it is (a public repository, as the
-   former one was; `release-binaries` is red until the tree is renamed — it pushes
-   the image by digest under the former name — and `release-image` is skipped
-   after it; the three test jobs are green);
-   the renamed tree follows, and the two withdrawn
-   `v0.1.0-alpha.*` tags are
-   not pushed — the job of a tag would publish the withdrawn name. The site
+1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree is done
+   (2026-12-19), the history is next, then the cut.** The owner's direction:
+   the former name in no tracked file at all, and none in the history; the
+   spelling `IcelatteDB`. *Done:* the tree — 381 files, 7,064 occurrences, by
+   nine ordered rules and the corrections by hand (`/tmp/opencode/rename/`:
+   `apply.py`, `hand.py`, `ids.py`, `rules.txt`); the eleven crate directories
+   moved; the guard `ci_workflow` `the_former_name_is_in_no_tracked_file`, 7
+   mutants of 7 killed (`mutants_t430_10`); `fmt`, `clippy -D warnings`, 1074
+   tests green (145 binaries), the documentation gate, the sync selftest,
+   `examples/run.sh`; what a Host made before keeps — the task's row. The
+   README, the Installation page and the Docker Hub overview name
+   `0.1.0-alpha.3`, the version to cut; **no release exists until it is cut.**
+   *Next, in order:* (a) push the tree and read CI — `release-binaries` must
+   turn green under the new registry name, and the first push creates the GHCR
+   package, which the owner makes public; (b) the history: a fresh clone, the
+   same rules as `--replace-text` and `--replace-message`, the crate paths
+   renamed, the two withdrawn `v0.1.0-alpha.*` tags left out — proven on a dry
+   run (295 commits, 48 tags: no message, no tag, no path, no tree names it);
+   then one force-push with `main history`'s bypass lent for that minute and
+   taken back; (c) the clean-up of this machine — the stale build files, the
+   backup bundle on the owner's word, the folders of the owner that carry the
+   former name, this workspace's folder last; (d) the cut of `v0.1.0-alpha.3`,
+   on the owner's word after the trademark search (`ED-133`). The ledgers cite
+   no commit id since the rewrite changes every id. The site
    (`.local-research/site-architect/`) is told at the cut; its letter `07` (four
    corrected diagrams, one restored row in `concepts/when-to-use.md`) waits with it.
-   A trademark search is `ED-133`; the former domain is `ED-134`.
+   The former domain is `ED-134`.
 2. **Ready for the third audit session** (the owner opens it). Done
    2026-12-16, in order: `T-430.1` (the reference sync and the link gate;
    22 of 22 mutants), `T-430.2` (the bundle's contract with the site, the
@@ -265,7 +258,7 @@
    the checksums naming `dist/<file>`, fixed; run #212 green, its artifacts
     downloaded and tested — `sha256sum -c` OK, the bundle verified, installed,
     statically linked, a Host served from them). Workspace: 1066+ tests
-    green, CI green on `9933784`. **Waiting on the site, by agreement:** the diagrams
+    green, CI green. **Waiting on the site, by agreement:** the diagrams
     are the site's to make and to send (`DEC-64`; their content specifications are
     `02b-diagram-specifications.md`), committed under `docs/assets/` when they arrive;
     and `03-comparison-ground.md`, which grounds `concepts/when-to-use.md` — that page
@@ -273,12 +266,13 @@
    2's (`DEC-65`: before the audit, not after it); `M4.3` (`T-431`, the
    first SDK) waits for the owner.
 3. **`DEC-66` (2026-12-18): pre-releases are labelled and nothing is `latest`
-   before `1.0.0`.** The README and the Installation page name `0.1.0-alpha.2`
+   before `1.0.0`.** **Withdrawn by `DEC-67` (2026-12-19):** the release of `0.1.0-alpha.2`, its
+   images and its organization no longer exist; what follows is the record of
+   how it was published, and the next cut repeats it under the new names. The README and the Installation page name `0.1.0-alpha.2`
    in every command; `docker/compose.yaml` requires `ICELATTE_VERSION`;
    `push-image.sh` tags `latest` only for a version without a pre-release
    label; `VERSIONING.md` §5–§6 and the survey carry the amendment; `ci_workflow`
-   holds README = Installation page = one version, and no `latest`
-   (`0c05704` and after). On GHCR the `latest` versions are gone; on Docker
+   holds README = Installation page = one version, and no `latest`. On GHCR the `latest` versions are gone; on Docker
    Hub `latest` and `latest-dev` remain — `ED-129`. **Published 2026-12-18 12:02 UTC as a Pre-release** (by the owner;
    `latest` answers 404, as DEC-66 means), with its discussion
    `orgs/icelatte-io/discussions/1` (Announcements). Checked the same day
@@ -298,7 +292,7 @@
    `docker/hub-overview.md` (names the version; the owner pastes it — `ED-130`).
    The auditor's kit waits on `ED-125`. At the next cut the README and the Installation page move to the
    version being cut (`VERSIONING.md` §6 step 2); the owner's fixes come
-   first. `v0.1.0-alpha.2` is cut (tag `2688c1b`, run #229 green); `main`
+   first. `v0.1.0-alpha.2` is cut (run #229 green); `main`
    carries `0.1.0-alpha.3`.
 4. **IANA User Port application — remind the owner in every report** (the
    owner's direction: track it; submitted once the public sites are ready).
@@ -323,7 +317,7 @@
 ## Session Notes (2026-12-13 → 2026-12-17)
 
 - **2026-12-17, a power break, and the resume:** nothing tracked was lost — tree
-  clean, `main` == `origin/main` at `0537a3c`, CI #213 green, no Host or unit left
+  clean, `main` == `origin/main`, CI #213 green, no Host or unit left
   running. `/tmp/opencode` was wiped: the mutation copy, the CI repro scripts and
   the scratch reports of `T-426`/`T-427` are gone and are rebuilt by their own
   tools (`mutsync.sh` first). `.reports/` and the mailbox are intact. The local
@@ -467,7 +461,7 @@
   via `tools/test-evidence/audit-kit.py` — never internal reports).
 - **Reporting style:** Use structured Markdown with headings, tables, and highlights.
 - **Observed, not started by this session:** a `icelatte serve` from another checkout
-  (`~/dev/sandbox/icelatte`) was running throughout; it holds that checkout's databases.
+  (another checkout of the former name on this machine) was running throughout; it holds that checkout's databases.
 - **Mutation specs by task:** `tools/mutation/mutants_t421.py` .. `mutants_t429.py`
   (14, 9, 5, 10, 10, 31, 40, 30, 31 mutants — all killed).
 - **Patching under rustfmt:** `cargo fmt` reflows a line between one edit and

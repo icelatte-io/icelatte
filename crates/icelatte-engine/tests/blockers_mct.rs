@@ -300,9 +300,9 @@ fn unknown_node_type_is_explicit() {
     let err = m.blockers(NodeId(999)).expect_err("unknown node");
     assert!(matches!(
         err,
-        icelatte_engine::dispatch::DispatchError::Engine(icelatte_engine::fsm::EngineError::Arrays(
-            _
-        )) | icelatte_engine::dispatch::DispatchError::UnknownNodeType { .. }
+        icelatte_engine::dispatch::DispatchError::Engine(
+            icelatte_engine::fsm::EngineError::Arrays(_)
+        ) | icelatte_engine::dispatch::DispatchError::UnknownNodeType { .. }
             | icelatte_engine::dispatch::DispatchError::Engine(
                 icelatte_engine::fsm::EngineError::UnknownModel { .. }
             )

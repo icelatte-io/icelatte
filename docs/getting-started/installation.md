@@ -28,7 +28,7 @@ A Host does not run as root. In the system layout an administrator creates its d
 One command, naming the version. The script is the release's own copy: it carries the release's version, downloads that release's archive for this platform, checks it against the checksum beside it, installs into `~/.local/bin` (`/usr/local/bin` when run as root) and ends by asking each binary its version: what is installed is what runs.
 
 ```sh
-curl -fsSL https://github.com/icelatte-io/icelatte/releases/download/v0.1.0-alpha.2/install.sh | sh
+curl -fsSL https://github.com/icelatte-io/icelatte/releases/download/v0.1.0-alpha.3/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -44,7 +44,7 @@ An archive can be installed from a file or from a URL:
 
 ```sh
 sh install.sh --archive icelatte-v<version>-x86_64-unknown-linux-musl.tar.gz
-sh install.sh --archive https://example.org/icelatte-v0.1.0-alpha.2-x86_64-unknown-linux-musl.tar.gz
+sh install.sh --archive https://example.org/icelatte-v0.1.0-alpha.3-x86_64-unknown-linux-musl.tar.gz
 ```
 
 The archive's name carries the target triple: the libc and the ABI it was built for. Linux is built on musl, static, so that one archive runs on every distribution — `x86_64-unknown-linux-musl` on x86-64, `aarch64-unknown-linux-musl` on ARM64.
@@ -68,13 +68,13 @@ docker run -d --name icelatte \
   -e ICELATTE_INIT_PASSWORD=change-me \
   -v icelatte-data:/var/lib/icelatte \
   -v icelatte-config:/etc/icelatte \
-  icelattedb/icelatte:0.1.0-alpha.2
+  icelattedb/icelatte:0.1.0-alpha.3
 docker exec -e ICELATTE_PASSWORD=change-me -e ICELATTE_URL="icelatte://admin@/demo?host=/run/icelatte/icelatte.sock" icelatte icelatte-cli status
 ```
 
 There is no default password: an empty volume without `ICELATTE_INIT_PASSWORD` (or `ICELATTE_INIT_PASSWORD_FILE`) refuses to start. The password variable is removed from the server's environment once the Host is initialized. The data stays in the named volumes `icelatte-data` and `icelatte-config` across `docker stop`, `docker rm` and the next `docker run`.
 
-The image is named by its version, as `icelattedb/icelatte:0.1.0-alpha.2`; the same image is on GitHub as `ghcr.io/icelatte-io/icelatte`, under the same tags. There is no `latest` tag before the first stable release: a command names the version. A debugging variant with `curl` carries the suffix `-dev`.
+The image is named by its version, as `icelattedb/icelatte:0.1.0-alpha.3`; the same image is on GitHub as `ghcr.io/icelatte-io/icelatte`, under the same tags. There is no `latest` tag before the first stable release: a command names the version. A debugging variant with `curl` carries the suffix `-dev`.
 
 ### Over TCP
 
@@ -87,13 +87,13 @@ docker run -d --name icelatte \
   -p 127.0.0.1:7432:7432 \
   -v icelatte-data:/var/lib/icelatte \
   -v icelatte-config:/etc/icelatte \
-  icelattedb/icelatte:0.1.0-alpha.2
+  icelattedb/icelatte:0.1.0-alpha.3
 ```
 
 The client that matches the server runs in a second container of the same image; the Compose file `docker/compose.yaml` in the repository holds the two services, the volumes and the port:
 
 ```sh
-export ICELATTE_VERSION=0.1.0-alpha.2
+export ICELATTE_VERSION=0.1.0-alpha.3
 export ICELATTE_INIT_PASSWORD=change-me
 docker compose -f docker/compose.yaml up -d --wait
 docker compose -f docker/compose.yaml run --rm client status
@@ -227,3 +227,5 @@ By default a Host listens on its Unix socket only. `--tcp <ip:port>` at `init` a
 ## Upgrading
 
 IcelatteDB is in its alpha stage: a database written by one alpha may not open in the next. Before an upgrade, export every database (see [Backup and restore](../guides/backup-and-restore.md)) and read the `BREAKING` lines of the version's release notes. Removing a Host is removing its three directories — the data directory holds everything that was ever committed to it.
+
+A Host made under the former name of the product keeps its databases: the files of a database carry no name, and this version serves, verifies, exports and imports them. Two things are not carried over. The directories of a layout are no longer looked for at their former paths: move them to the paths of this page, or name them with `--dir` or `--config`. An export made under the former name is refused by `database import`: import it with the former tool into a Host, serve that Host with this version, and export it again.

@@ -14,8 +14,8 @@
 
 use icelatte_schema::txn::SchemaOp as Op;
 use icelatte_storage::journal::{RecordKind, recover};
-use icelatte_tx::{Record, RecordData};
 use icelatte_tests::evidence;
+use icelatte_tx::{Record, RecordData};
 use serde_json::Value as Json;
 use std::path::PathBuf;
 use std::process::{Output, Stdio};

@@ -5,9 +5,9 @@
 //! secret-named field is refused by name; a real log — the subscriber's own
 //! lines — exports.
 
-use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 use icelatte::audit::{self, AUDIT_CHANNEL, AUDIT_FORMAT, AuditError, SECRET_FIELDS};
 use icelatte::logging::{LogDest, LogFormat, LoggingConfig, Rotation};
+use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 use serde_json::Value;
 use std::fs;
 use std::time::{Duration, Instant};
@@ -35,7 +35,7 @@ const LAST: &str = "2026-12-03T20:59:39.000000000Z";
 
 /// The export of `LOG`: its header line and its five records — byte for
 /// byte, the form pinned (§12.42).
-const GOLDEN_HEAD: &str = r#"{"channel":"icelatte::security","digest":"sha256:9216ac6844c5c689a5a13ffde1742dfc8763b001d64454869bcffa57551c80cf","first":"2026-12-03T20:59:36.200000000Z","format":"icelatte.audit","last":"2026-12-03T20:59:39.000000000Z","records":5,"version":1}"#;
+const GOLDEN_HEAD: &str = r#"{"channel":"icelatte::security","digest":"sha256:8411c15600ae576592bc1236d2613e871ce9c02a841fc5815d84415ce42e64c4","first":"2026-12-03T20:59:36.200000000Z","format":"icelatte.audit","last":"2026-12-03T20:59:39.000000000Z","records":5,"version":1}"#;
 
 const RECORDS: [&str; 5] = [
     r#"{"consecutive_failures":1,"event":"security.auth_failed","level":"WARN","method":"scram_sha_256","source":"10.9.9.9:5","timestamp":"2026-12-03T20:59:36.200000000Z"}"#,
@@ -454,8 +454,7 @@ fn import_verifies_count_digest_form_and_bounds() {
             &refs
         )),
         Err(AuditError::NotAnExport {
-            reason: "the header's `channel` is `icelatte::kernel`, not `icelatte::security`"
-                .into()
+            reason: "the header's `channel` is `icelatte::kernel`, not `icelatte::security`".into()
         })
     );
     for (text, reason) in [

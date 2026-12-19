@@ -21,7 +21,7 @@ docker run -d --name icelatte \
   -e ICELATTE_INIT_PASSWORD=change-me \
   -v icelatte-data:/var/lib/icelatte \
   -v icelatte-config:/etc/icelatte \
-  icelattedb/icelatte:0.1.0-alpha.2
+  icelattedb/icelatte:0.1.0-alpha.3
 ```
 
 Run the command-line tool inside the container:
@@ -44,7 +44,7 @@ docker run -d --name icelatte \
   -p 127.0.0.1:7432:7432 \
   -v icelatte-data:/var/lib/icelatte \
   -v icelatte-config:/etc/icelatte \
-  icelattedb/icelatte:0.1.0-alpha.2
+  icelattedb/icelatte:0.1.0-alpha.3
 ```
 
 For a server and a client container in one stack, use the Compose file in the
@@ -54,8 +54,8 @@ repository: [`docker/compose.yaml`](https://github.com/icelatte-io/icelatte/blob
 
 | Tag | What it is |
 |---|---|
-| `0.1.0-alpha.2`, `v0.1.0-alpha.2` | That release |
-| `0.1.0-alpha.2-dev` | The same image with `curl`, for debugging |
+| `0.1.0-alpha.3`, `v0.1.0-alpha.3` | That release |
+| `0.1.0-alpha.3-dev` | The same image with `curl`, for debugging |
 | `edge` | The newest build of the main branch. Not a release |
 
 There is no `latest` tag before the first stable release: name the version in

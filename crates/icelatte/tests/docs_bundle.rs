@@ -257,10 +257,7 @@ fn the_bundle_declares_what_the_site_reads() {
     let info = json(&read(&held, "docs-bundle.json"));
     assert_eq!(info["stage"], "alpha");
     assert_eq!(info["released_at"], "2026-12-20");
-    assert_eq!(
-        info["repo_url"],
-        "https://github.com/icelatte-io/icelatte"
-    );
+    assert_eq!(info["repo_url"], "https://github.com/icelatte-io/icelatte");
     let llms = read(&held, "llms.txt");
     assert!(
         llms.contains("(/docs/v0.1.0-alpha.3/getting-started/quickstart)")

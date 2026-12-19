@@ -498,7 +498,9 @@ async fn refuse_wire(
     t.put_u64(REQUEST_ID, request_id);
     t.put(
         ERROR_CODE,
-        icelatte_tx::error::codes::WRONG_PLANE.to_le_bytes().to_vec(),
+        icelatte_tx::error::codes::WRONG_PLANE
+            .to_le_bytes()
+            .to_vec(),
     );
     t.put_str(
         ERROR_HINT,
@@ -510,7 +512,8 @@ async fn refuse_wire(
         event = "admin.wrong_plane",
         "the data plane's protocol arrived on the admin listener: refused WRONG_PLANE"
     );
-    let frame = icelatte_wire::frame::Frame::new(icelatte_wire::frame::FrameType::Error, t.encode());
+    let frame =
+        icelatte_wire::frame::Frame::new(icelatte_wire::frame::FrameType::Error, t.encode());
     let _ = stream.write_all(&frame.encode()).await;
     let _ = stream.flush().await;
     let _ = stream.shutdown().await;

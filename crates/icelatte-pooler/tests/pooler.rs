@@ -599,7 +599,10 @@ fn append_cells(s: &mut Session, node: u32, attr: &str, count: u64, per: u64) {
             .map(|k| {
                 tlv(&[
                     (w::K, u64le(k)),
-                    (w::VALUE, icelatte_wire::value::inline(&Value::I64(k as i64))),
+                    (
+                        w::VALUE,
+                        icelatte_wire::value::inline(&Value::I64(k as i64)),
+                    ),
                 ])
                 .encode()
             })

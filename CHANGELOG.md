@@ -8,6 +8,35 @@ and, where a contract decision is involved, its DEC.
 
 ## [Unreleased]
 
+### Changed
+
+- **The product is renamed IcelatteDB (T-430.10, DEC-67).** An earlier project of
+  the same category holds the former name, and a package of this product
+  published under it drew that project's users; the name is withdrawn wherever
+  it was published, and the releases `0.1.0-alpha.1` and `0.1.0-alpha.2` are
+  withdrawn with it — nothing is downloaded from them any more. The repository
+  is `icelatte-io/icelatte`, the site `icelatte.io`, the image
+  `icelattedb/icelatte` on Docker Hub and `ghcr.io/icelatte-io/icelatte` on
+  GitHub.
+- **BREAKING: every name a user types carries the new one (T-430.10, DEC-67).**
+  The command `icelatte`, the tool `icelatte-cli`, the pooler `icelatte-pooler`;
+  the variables `ICELATTE_*`; the address scheme `icelatte://`; the system
+  layout (`/etc/icelatte`, `/var/lib/icelatte`, `/run/icelatte`, the service
+  user and the unit `icelatte.service`) and the user's (`~/.config/icelatte`,
+  `~/.local/share/icelatte`); the metric names `icelatte_*` and the log targets
+  `icelatte::*`; the archive `icelatte-<tag>-<target triple>.tar.gz` and the
+  variable `ICELATTE_RELEASES`; the two fence tags of the documentation,
+  `icelatte-schema` and `icelatte-script`.
+- **BREAKING: what a Host made under the former name keeps and loses
+  (T-430.10).** Its databases keep everything: the files of a database carry no
+  name, and the renamed binaries serve, read, write, verify, export and import
+  them — a verifier written before the rename authenticates after it. Two
+  things are not carried over: the default paths, so an installed Host is not
+  found until its directories are moved or named (`--dir`, `--config`); and an
+  export made under the former name, which `database import` refuses — import
+  it with the former tool into a Host, serve that Host with the renamed
+  binaries and export it again.
+
 ## [0.1.0-alpha.2] — 2026-12-17
 
 ### Added

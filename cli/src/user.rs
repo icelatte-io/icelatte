@@ -10,12 +10,12 @@
 //!   `HAS_DEPENDENTS` while the subject holds one.
 
 use crate::app::{CliError, Global};
-use icelatte_tx::{KernelError, codes};
-use icelatte_wire::secrets::{SecretsError, SecretsFile, random_salt};
 use icelatte::host::Host;
 use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte_cli::args::Args;
 use icelatte_cli::output::{Dual, Out};
+use icelatte_tx::{KernelError, codes};
+use icelatte_wire::secrets::{SecretsError, SecretsFile, random_salt};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 

@@ -1575,8 +1575,7 @@ Restart=on-failure
         );
         let lines = connection_lines(&standing, Mode::User).join("\n");
         assert!(
-            lines
-                .contains("export ICELATTE_URL=icelatte://admin@127.0.0.1:7432/demo?tls=require"),
+            lines.contains("export ICELATTE_URL=icelatte://admin@127.0.0.1:7432/demo?tls=require"),
             "{lines}"
         );
 

@@ -13,6 +13,13 @@
 mod common;
 
 use common::{key, schema_ops, subject};
+use icelatte::config::{HostConfig, profiles::load_profile};
+use icelatte::host::{Host, HostError};
+use icelatte::host_serve::{
+    HostServeError, RunningHost, SERVE_USAGE, ServeCommand, THREADS_SESSION_CEILING,
+    load_auth_engine, parse_args, start,
+};
+use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte_client::request::ack_of;
 use icelatte_client::{ClientError, Credentials, Options, Request};
 use icelatte_core::ids::NodeId;
@@ -21,6 +28,7 @@ use icelatte_schema::entities::*;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_storage::journal::{self, RecordKind};
 use icelatte_storage::manifest;
+use icelatte_tests::alone::alone;
 use icelatte_tx::codes;
 use icelatte_tx::{Command, Kernel, KernelOptions, Record, RecordData};
 use icelatte_wire::control::operator_tags as op;
@@ -30,14 +38,6 @@ use icelatte_wire::handshake::{Capabilities, WIRE_PROTOCOL_VERSION};
 use icelatte_wire::operator;
 use icelatte_wire::secrets::SecretsFile;
 use icelatte_wire::tlv::TlvMap;
-use icelatte::config::{HostConfig, profiles::load_profile};
-use icelatte::host::{Host, HostError};
-use icelatte::host_serve::{
-    HostServeError, RunningHost, SERVE_USAGE, ServeCommand, THREADS_SESSION_CEILING,
-    load_auth_engine, parse_args, start,
-};
-use icelatte::kernel_options::{kernel_options, monotonic_clock};
-use icelatte_tests::alone::alone;
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
@@ -1050,11 +1050,7 @@ fn session(
 fn serving(
     name: &str,
     serve: &[&str],
-) -> (
-    icelatte_tests::scratch::Scratch,
-    KernelOptions,
-    RunningHost,
-) {
+) -> (icelatte_tests::scratch::Scratch, KernelOptions, RunningHost) {
     let dir = test_host(name);
     let config = load_profile("dev").expect("dev profile");
     let options = kernel_options(&config, monotonic_clock());

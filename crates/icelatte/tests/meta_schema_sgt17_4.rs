@@ -4,6 +4,7 @@
 //! catalog via schema transactions across the service lifetime while live
 //! facts exist; replay reproduces the full epoch history.
 
+use icelatte::bundles::install_named;
 use icelatte_core::arrays::GraphArrays;
 use icelatte_core::ids::NodeIdSpace;
 use icelatte_core::value::Value;
@@ -13,7 +14,6 @@ use icelatte_schema::compile::{compile, compile_with_lineage};
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::{SchemaOp, SchemaState};
-use icelatte::bundles::install_named;
 
 fn key(s: &str) -> Key {
     Key::parse(s).unwrap()

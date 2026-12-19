@@ -1176,13 +1176,14 @@ impl AdminSource for AdminLine {
                         let stamp = FileStamp::of(vp).map_err(|e| {
                             AdminError::InvalidArgument(format!("{}: {e}", vp.display()))
                         })?;
-                        let loaded = icelatte_wire::secrets::SecretsFile::load(vp).map_err(|e| {
-                            AdminError::InvalidArgument(format!(
-                                "{}: secrets reload failed ({})",
-                                vp.display(),
-                                e.kind()
-                            ))
-                        })?;
+                        let loaded =
+                            icelatte_wire::secrets::SecretsFile::load(vp).map_err(|e| {
+                                AdminError::InvalidArgument(format!(
+                                    "{}: secrets reload failed ({})",
+                                    vp.display(),
+                                    e.kind()
+                                ))
+                            })?;
                         Some((loaded.into_map(), stamp))
                     }
                     None => None,

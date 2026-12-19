@@ -422,7 +422,7 @@ compliance time-travel (epoch reads + audit).
   `DEC-64`'s convention that the command names its version, on the pages of `main`
   only; a release per tag and an `edge` image per push to `main`; GHCR
   (`ghcr.io/icelatte-io/icelatte`) is the source of truth of the image and Docker
-  Hub (`icelattedb/icelatte`, from the Docker ID `icelatte`) its mirror by digest;
+  Hub (`icelattedb/icelatte`, from the Docker ID `icelattedb`) its mirror by digest;
   Alpine is the image's base, with a `-dev` variant and no Debian one; the platforms
   in order are AMD64 Linux, ARM64 Linux, then macOS and Windows when their decisions
   are taken; `v0.1.0-alpha.2` is cut before the third audit and `v0.1.0-alpha.3`
@@ -447,7 +447,8 @@ compliance time-travel (epoch reads + audit).
    project's users. The owner removed the former GitHub organization — its repository,
    releases and packages — and the former Docker Hub repository; `0.1.0-alpha.1` and
    `0.1.0-alpha.2` are withdrawn, and no release exists until the next cut. The name is
-   one word in prose, and it holds every letter of *icelatte* and one more. The forms
+   one word in prose, `IcelatteDB`: its letters are the former name's, in another
+   order, and one more. The forms
    are the implementation's (AGENTS rule 14): the command `icelatte`, the tools
    `icelatte-cli` and `icelatte-admin`, the pooler `icelatte-pooler`; the crates
    `icelatte` and `icelatte-*`; the variables `ICELATTE_*`; the address scheme

@@ -24,10 +24,10 @@ mod common;
 // product form.
 include!("support/harness.rs");
 
-use icelatte_schema::key::Key;
 use icelatte::config::parse_config;
 use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte::layout;
+use icelatte_schema::key::Key;
 use icelatte_tests::alone::alone;
 use std::net::TcpListener;
 use std::process::{Output, Stdio};
@@ -564,11 +564,7 @@ fn a_user_layout_lives_by_the_xdg_directories_and_serve_needs_no_flag() {
     );
     assert!(!socket.exists(), "the socket goes with the Host");
     assert!(
-        !bases
-            .runtime
-            .join("icelatte")
-            .join("icelatte.pid")
-            .exists(),
+        !bases.runtime.join("icelatte").join("icelatte.pid").exists(),
         "the pid file too"
     );
 

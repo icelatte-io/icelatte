@@ -329,10 +329,7 @@ fn no_port_is_invented() {
             "icelatte://db.example.com:abc/demo",
             "not a port (a number)",
         ),
-        (
-            "icelatte://db.example.com:-1/demo",
-            "not a port (a number)",
-        ),
+        ("icelatte://db.example.com:-1/demo", "not a port (a number)"),
         ("icelatte://db.example.com:65536/demo", "above 65535"),
         ("icelatte://db.example.com:0/demo", "0 names no port"),
     ] {

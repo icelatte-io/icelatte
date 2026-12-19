@@ -582,8 +582,7 @@ fn f2_the_help_names_the_way_to_a_config_file() {
     let (code, help, _) = lab.cli(&["--help"]);
     assert_eq!(code, 0);
     assert!(
-        help.contains("icelatte config show <profile>")
-            && help.contains("examples/audit-log.toml"),
+        help.contains("icelatte config show <profile>") && help.contains("examples/audit-log.toml"),
         "{help}"
     );
     // Without a config the refusal names the way to one.

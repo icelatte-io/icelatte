@@ -90,7 +90,7 @@ const LOG: &str = r#"{"timestamp":"2026-12-03T20:59:36.100000000Z","level":"INFO
 /// The export of `LOG`'s security events: header and five records — the
 /// module's golden, through the binary.
 const EXPORT: &str = concat!(
-    r#"{"channel":"icelatte::security","digest":"sha256:9216ac6844c5c689a5a13ffde1742dfc8763b001d64454869bcffa57551c80cf","first":"2026-12-03T20:59:36.200000000Z","format":"icelatte.audit","last":"2026-12-03T20:59:39.000000000Z","records":5,"version":1}"#,
+    r#"{"channel":"icelatte::security","digest":"sha256:8411c15600ae576592bc1236d2613e871ce9c02a841fc5815d84415ce42e64c4","first":"2026-12-03T20:59:36.200000000Z","format":"icelatte.audit","last":"2026-12-03T20:59:39.000000000Z","records":5,"version":1}"#,
     "\n",
     r#"{"consecutive_failures":1,"event":"security.auth_failed","level":"WARN","method":"scram_sha_256","source":"10.9.9.9:5","timestamp":"2026-12-03T20:59:36.200000000Z"}"#,
     "\n",
@@ -104,7 +104,7 @@ const EXPORT: &str = concat!(
     "\n"
 );
 
-const DIGEST: &str = "sha256:9216ac6844c5c689a5a13ffde1742dfc8763b001d64454869bcffa57551c80cf";
+const DIGEST: &str = "sha256:8411c15600ae576592bc1236d2613e871ce9c02a841fc5815d84415ce42e64c4";
 
 /// Export, then verify: the file is the form's own, the record and the text
 /// say the same, and a tampered copy is refused with both digests.

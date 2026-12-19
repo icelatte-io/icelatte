@@ -9,15 +9,15 @@
 
 use crate::app::CliError;
 use crate::session::{Session, parse_key, parse_node, parse_u64, unknown};
+use icelatte_cli::args::{ArgError, Args};
+use icelatte_cli::output::Out;
+use icelatte_cli::value::{self, split_top_level};
 use icelatte_core::value::Value;
 use icelatte_engine::algebra::GuardParams;
 use icelatte_engine::dispatch::kinds;
 use icelatte_schema::entities::{ActorClass, AttrType, Grant, GrantTarget};
 use icelatte_schema::key::Key;
 use icelatte_tx::{Command, Reply, Row};
-use icelatte_cli::args::{ArgError, Args};
-use icelatte_cli::output::Out;
-use icelatte_cli::value::{self, split_top_level};
 use serde_json::Value as Json;
 
 fn arg(e: ArgError) -> CliError {
@@ -162,7 +162,9 @@ fn attr_value(session: &Session, word: &str) -> Result<(Key, Value), CliError> {
         AttrType::Scalar(icelatte_schema::entities::ScalarType::String)
         | AttrType::Vector {
             elem:
-                icelatte_schema::entities::ElemType::Scalar(icelatte_schema::entities::ScalarType::String),
+                icelatte_schema::entities::ElemType::Scalar(
+                    icelatte_schema::entities::ScalarType::String,
+                ),
         } => value::unquote(literal).map_err(|e| usage(e.to_string()))?,
         _ => literal.to_string(),
     };

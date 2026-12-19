@@ -181,7 +181,7 @@ fn tokio_lives_in_the_admin_plane_and_the_tests_that_drive_it() {
     holders.sort();
     assert_eq!(
         holders,
-        vec!["icelatte-admin".to_owned(), "icelatte".to_owned()],
+        vec!["icelatte".to_owned(), "icelatte-admin".to_owned()],
         "tokio belongs to icelatte-admin (the admin plane) and to icelatte's tests"
     );
 }

@@ -705,11 +705,7 @@ mod tests {
     /// layout is `$HOME/.config/icelatte/config.toml`).
     fn configuration_under_home(envs: &[(&str, &str)]) -> bool {
         let out = output(
-            &[
-                "sh",
-                "-c",
-                "test -f \"$HOME/.config/icelatte/config.toml\"",
-            ],
+            &["sh", "-c", "test -f \"$HOME/.config/icelatte/config.toml\""],
             |command| {
                 command
                     .envs(envs.iter().copied())

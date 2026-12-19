@@ -36,6 +36,8 @@ pub use command::{Command, Reply};
 pub use error::{KernelError, TxError, codes};
 pub use handle::{KernelHandle, WriterPool, conflict_domain, shutdown_shared};
 pub use history::{BoundedHistoryIndex, HistoryIndex, HistoryStats};
+pub use icelatte_storage::backup::{ExportFile, ExportManifest, ExportReport};
+pub use icelatte_storage::journal::TxnLsns;
 pub use index::{IndexStats, IndexStore, IndexView};
 pub use kernel::TXN_ABORTED;
 pub use kernel::holder_of;
@@ -43,8 +45,6 @@ pub use kernel::{
     CheckpointReport, Clock, Kernel, KernelLimits, KernelOptions, OpenReport, Standing,
     StandingCheckpoint, WatchEvent,
 };
-pub use icelatte_storage::backup::{ExportFile, ExportManifest, ExportReport};
-pub use icelatte_storage::journal::TxnLsns;
 pub use lock::SubtreeLockTable;
 pub use metrics::{Metrics, MetricsSnapshot, OpCounters, OpKind, Outcome, ReadKind};
 pub use read::{

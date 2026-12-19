@@ -319,7 +319,10 @@ fn wheel_unit_semantics() {
     // Lag due at 5s.
     let due = w.advance(5_000_000);
     assert_eq!(due.len(), 1);
-    assert!(matches!(due[0].kind, icelatte_engine::timer::TimerKind::Lag));
+    assert!(matches!(
+        due[0].kind,
+        icelatte_engine::timer::TimerKind::Lag
+    ));
     assert!(w.lag_ok(NodeId(1), &key("t1"), 5_000_000), "lag elapsed");
     assert!(
         w.lag_ok(NodeId(1), &key("t9"), 0),

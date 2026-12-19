@@ -501,10 +501,12 @@ fn the_decoder_refuses_everything_that_is_not_exactly_one_record() {
         })
     );
     // A GRANT record that carries something else.
-    let ops = opslog::encode_ops(&[SchemaOp::CreateRule(icelatte_schema::entities::NamedRule {
-        key: key("r"),
-        form: icelatte_schema::entities::PredicateForm::AttrPresent { attr: key("a") },
-    })]);
+    let ops = opslog::encode_ops(
+        &[SchemaOp::CreateRule(icelatte_schema::entities::NamedRule {
+            key: key("r"),
+            form: icelatte_schema::entities::PredicateForm::AttrPresent { attr: key("a") },
+        })],
+    );
     assert!(matches!(
         Record::decode(RecordKind::Grant, &ops),
         Err(RecordError::BadOps { .. })

@@ -11,12 +11,12 @@
 //! - concurrent Hosts mutating under the Host lock lose no update;
 //! - nothing is adopted silently; database keys follow the key grammar.
 
+use icelatte::host::{Host, HostError, REGISTRY_FILE, REGISTRY_TMP_FILE};
 use icelatte_core::value::Value;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_tx::{Command, KernelLimits, KernelOptions, Reply, Subject};
-use icelatte::host::{Host, HostError, REGISTRY_FILE, REGISTRY_TMP_FILE};
 use std::path::Path;
 
 /// A scratch directory (TASKS.md T-525): never a name that exists,

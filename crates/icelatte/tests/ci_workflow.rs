@@ -5,7 +5,7 @@
 //! local; its single-quoted YAML scalar held single quotes of its own).
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 fn workflow() -> yaml_rust2::Yaml {
@@ -640,4 +640,94 @@ fn before_the_first_stable_release_every_command_names_the_version() {
         push.contains("*-*) ;;\n            *) tags+=(latest) ;;"),
         "`latest` only for a version without a pre-release label"
     );
+}
+
+/// The former name is in no tracked file (DEC-67): not a link, an image, a
+/// path, a comment — in no case. The needle is put together at run time, so
+/// that this file is itself clean. The list of the files is `git`'s; where
+/// there is no `git` — a copy of the tree — every file is read but what is
+/// never tracked.
+#[test]
+fn the_former_name_is_in_no_tracked_file() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // The literal is not written, so the file is clean; hence the allow.
+    #[allow(clippy::byte_char_slices)]
+    let needle: [u8; 7] = [b'l', b'a', b't', b't', b'i', b'c', b'e'];
+    let mut files: Vec<PathBuf> = Vec::new();
+    let listed = Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(&root)
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| out.stdout)
+        .unwrap_or_default();
+    if listed.is_empty() {
+        walk(&root, "", &mut files);
+    } else {
+        files.extend(
+            listed
+                .split(|b| *b == 0)
+                .filter(|p| !p.is_empty())
+                .map(|p| PathBuf::from(String::from_utf8_lossy(p).into_owned())),
+        );
+    }
+    assert!(
+        !files.is_empty(),
+        "no file to read under {}",
+        root.display()
+    );
+    let carries = |bytes: &[u8]| {
+        let lower: Vec<u8> = bytes.iter().map(|b| b.to_ascii_lowercase()).collect();
+        lower.windows(needle.len()).any(|w| w == needle)
+    };
+    let mut offenders = Vec::new();
+    for rel in files {
+        let named_in_path = carries(rel.to_string_lossy().as_bytes());
+        let named_in_text = std::fs::read(root.join(&rel))
+            .ok()
+            .is_some_and(|data| carries(&data));
+        if named_in_path || named_in_text {
+            offenders.push(rel.display().to_string());
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "{} file(s) carry the former name: {}",
+        offenders.len(),
+        offenders
+            .iter()
+            .take(20)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+}
+
+/// Every file under `root`, but what is never tracked: the repository's own
+/// directory, the build's, and the directories a developer keeps beside them.
+fn walk(root: &Path, rel: &str, out: &mut Vec<PathBuf>) {
+    let here = if rel.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(rel)
+    };
+    let Ok(entries) = std::fs::read_dir(&here) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let child = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+        match (is_dir, name.as_str()) {
+            (true, ".git" | "target" | ".local-research" | ".reports" | "node_modules") => {}
+            (true, _) => walk(root, &child, out),
+            (false, _) => out.push(PathBuf::from(child)),
+        }
+    }
 }

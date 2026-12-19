@@ -949,7 +949,10 @@ fn a_new_graph() -> SchemaOp {
 
 /// The dry run over the data plane, as `alice` with every scope: the wire's
 /// own rows and schema epoch.
-fn wire_plan(session: &mut Session, ops: &[SchemaOp]) -> (Vec<icelatte_wire::schema::PlanRow>, u64) {
+fn wire_plan(
+    session: &mut Session,
+    ops: &[SchemaOp],
+) -> (Vec<icelatte_wire::schema::PlanRow>, u64) {
     let reply = session.request(FrameType::SchemaPlan, ops_frame(ops));
     assert_eq!(reply.frame_type, FrameType::Ack, "{}", describe(&reply));
     let t = decode(&reply);

@@ -5,13 +5,13 @@
 //! the export's own database id; every refusal is by name and leaves nothing
 //! of a failed import behind.
 
+use icelatte::host::{Host, HostError};
 use icelatte_core::value::Value;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_storage::backup::{self, EXPORT_NAME};
 use icelatte_tx::{Command, Kernel, KernelLimits, KernelOptions, Reply, Subject};
-use icelatte::host::{Host, HostError};
 use std::path::Path;
 
 /// A scratch directory (TASKS.md T-525): never a name that exists,

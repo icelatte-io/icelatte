@@ -295,13 +295,13 @@ way — and `release-plz`'s release PR is the mechanism to adopt on the day it d
 | Option | What it gives | What it costs |
 |---|---|---|
 | **(a) GHCR — `ghcr.io/icelatte-io/icelatte`** | No account to create: the namespace is the GitHub organization's; published by the workflow's own token, no stored credential; anonymous pulls; free for a public package; the package page shows the repository's README | Not in Docker Hub's search; a longer name to type. The GitHub organization `icelatte` exists and is a third party's — the owner confirmed on 2026-12-17 that it is not theirs — so `ghcr.io/icelatte/…` is not available |
-| **(b) Docker Hub — a Docker ID the owner registers: `icelatte`** | Where `docker run postgres` is looked for: the search, the shortest name — `icelattedb/icelatte`, as `surrealdb/surrealdb` and `qdrant/qdrant`; the Docker ID holds the namespace against every organization | A second login with its own verified mailbox, to keep for the product's life; one access token as an Actions secret; the pull limits of §4.4, which concern the puller. `icelatte-io` is not a name this route gives: a Docker ID takes letters and numbers only |
+| **(b) Docker Hub — a Docker ID the owner registers: `icelattedb`** | Where `docker run postgres` is looked for: the search, the shortest name — `icelattedb/icelatte`, as `surrealdb/surrealdb` and `qdrant/qdrant`; the Docker ID holds the namespace against every organization | A second login with its own verified mailbox, to keep for the product's life; one access token as an Actions secret; the pull limits of §4.4, which concern the puller. `icelatte-io` is not a name this route gives: a Docker ID takes letters and numbers only |
 | (b′) A Docker Hub organization — `icelatte-io/icelatte`, the same path as on GHCR | One path on both registries | A Team subscription: "$15 /mo per user per month", "2+ users" — for a name |
 | (c) An Official Image — `docker.io/library/icelatte` | The badge; `docker run icelatte` | The program of §4.5 — a review, a record of releases, maintainers who answer; after a stable release and a measured demand |
 
 **(a) is the source of truth; (b) is a mirror.** Built once per tag, pushed to GHCR, then
 copied to Docker Hub by digest (`crane copy` or `regctl image copy`: the same digest on
-both, no second build). The Docker ID `icelatte` is registered on the day the decision
+both, no second build). The Docker ID `icelattedb` is registered on the day the decision
 is taken, for it is permanent and unique: no organization can take a Docker ID's name.
 It is converted into an organization — the same namespace, the owner's own account named
 as its owner — when shared access or organization access tokens are worth a Team
@@ -367,7 +367,7 @@ and an Installation page that lead with the two commands that need no toolchain.
 
 What it costs: nothing. A public repository's standard runners, its Releases and its
 public packages are free; a public image on Docker Hub is free. The owner's three
-prerequisites are settings, not payments: register the Docker ID `icelatte` — a login
+prerequisites are settings, not payments: register the Docker ID `icelattedb` — a login
 of its own, never the personal account's namespace, since a Docker ID is permanent and
 holds its name against every organization; admit the actions of the image job
 (`docker/*`, `actions/attest-*`) to the repository's Actions allow-list, which is
@@ -375,7 +375,7 @@ holds its name against every organization; admit the actions of the image job
 
 The owner's steps, in order, as the platforms document them:
 
-1. **Docker Hub.** Sign up the Docker ID `icelatte` with a unique email address and
+1. **Docker Hub.** Sign up the Docker ID `icelattedb` with a unique email address and
    verify it; "Your Docker ID is permanent." Turn on two-factor authentication; create
    the public repository `icelattedb/icelatte`; create one access token for it.
 2. **GHCR.** Nothing to register: the organization exists. The workflow's first push
@@ -393,12 +393,13 @@ The owner's steps, in order, as the platforms document them:
    full-length commit SHA"). The workflow token's default permission is `read`; the
    image job declares `packages: write`.
 
-A name that is taken and unused: GitHub's organization `IcelatteDB` (`icelatte`),
-created 2023-09-15 with no public repository, belongs to a third party. GitHub's
-username rule is "first come, first served" and a name "may not be reserved"; a name
-alone is no violation, and only the holder of a registered trademark can report one that
-confuses. Nothing is to be done about it. The same exposure is open on Docker Hub until
-the Docker ID `icelatte` is registered.
+A name that is taken: the bare login `icelatte` is another's on GitHub (since
+2015) and on Docker Hub (since 2019), and the former name's organization on GitHub,
+created 2023-09-15, belongs to a third party. Hence the organization `icelatte-io` and
+the Docker ID `icelattedb` (`DEC-67`, 2026-12-19; the survey's Docker ID followed the
+rename). GitHub's username rule is "first come, first served" and a name "may not be
+reserved"; a name alone is no violation, and only the holder of a registered trademark
+can report one that confuses.
 
 ### 7.2 What the audit can hold the installation to
 
@@ -421,7 +422,7 @@ the Docker ID `icelatte` is registered.
 | 2 | What *latest* is while every release is an alpha | Published without the pre-release flag until a stable release exists; flagged from `1.0.0` |
 | 3 | The landing command | No version to type; the release's `install.sh` carries its version; `--version <v>` pins — `DEC-64`'s convention amended on the pages of `main` |
 | 4 | The channels | A release per tag; an `edge` image per push to `main`; run artifacts for the team; a tag whenever an installable build is wanted |
-| 5 | The registry | GHCR is the source of truth (`ghcr.io/icelatte-io/icelatte`); Docker Hub a mirror by digest (`icelattedb/icelatte`, from a Docker ID named `icelatte`); no payment — an organization's hyphenated name on Docker Hub is a Team subscription, not worth a name |
+| 5 | The registry | GHCR is the source of truth (`ghcr.io/icelatte-io/icelatte`); Docker Hub a mirror by digest (`icelattedb/icelatte`, from the Docker ID `icelattedb`); no payment — an organization's hyphenated name on Docker Hub is a Team subscription, not worth a name |
 | 6 | The variants | Alpine is the default; a `-dev` variant; no Debian variant |
 | 7 | The platforms, in order | AMD64 Linux (built); ARM64 Linux; macOS (a product decision); Windows (after a research of its own) |
 | 8 | The first cut | `DEC-64` cuts `v0.1.0-alpha.2` after the third audit approves. An audit of the public installation needs a published release: cut it before, and cut `v0.1.0-alpha.3` after the audit's fixes |

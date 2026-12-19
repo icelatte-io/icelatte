@@ -190,7 +190,9 @@ impl Record {
             } => {
                 out.extend_from_slice(&node.to_le_bytes());
                 out.extend_from_slice(
-                    &parent.unwrap_or(icelatte_core::ids::NO_PARENT).to_le_bytes(),
+                    &parent
+                        .unwrap_or(icelatte_core::ids::NO_PARENT)
+                        .to_le_bytes(),
                 );
                 out.extend_from_slice(&graph.to_le_bytes());
                 put_key(&mut out, node_type);

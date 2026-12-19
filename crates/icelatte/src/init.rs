@@ -958,10 +958,7 @@ mod tests {
         assert_eq!(roots.config_dir, PathBuf::from("/etc/icelatte"));
         assert_eq!(roots.data_dir, PathBuf::from("/var/lib/icelatte"));
         assert_eq!(roots.socket, PathBuf::from("/run/icelatte/icelatte.sock"));
-        assert_eq!(
-            roots.pid_file,
-            PathBuf::from("/run/icelatte/icelatte.pid")
-        );
+        assert_eq!(roots.pid_file, PathBuf::from("/run/icelatte/icelatte.pid"));
         assert_eq!(
             roots.warning, None,
             "the system layout needs no XDG runtime directory"

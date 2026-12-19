@@ -449,7 +449,7 @@ mod tests {
         screen.feed(b"icelatte(pm)> sta\x1b[4Gx");
         assert_eq!(
             screen.text(),
-            "\nlatxicedb(pm)> sta",
+            "\nicexatte(pm)> sta",
             "a move to the fourth column, then an overwrite"
         );
         screen.feed(b"\r\x1b[Jicelatte(pm)> status\r\nkey  pm\r\nicelatte(pm)> ");

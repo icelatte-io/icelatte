@@ -760,6 +760,201 @@ dependencies = [
 ]
 
 [[package]]
+name = "icelatte"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "arrow",
+ "getrandom 0.4.3",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "icelatte-admin",
+ "icelatte-client",
+ "icelatte-core",
+ "icelatte-engine",
+ "icelatte-schema",
+ "icelatte-storage",
+ "icelatte-tests",
+ "icelatte-tx",
+ "icelatte-validate",
+ "icelatte-wire",
+ "libc",
+ "rcgen",
+ "rustls",
+ "semver",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "toml",
+ "tonic",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "icelatte-admin"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axum",
+ "hyper",
+ "hyper-util",
+ "icelatte-storage",
+ "icelatte-tx",
+ "icelatte-wire",
+ "prost",
+ "prost-build",
+ "protoc-bin-vendored",
+ "tokio",
+ "tokio-rustls",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "icelatte-cli"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "arrow",
+ "icelatte",
+ "icelatte-client",
+ "icelatte-core",
+ "icelatte-engine",
+ "icelatte-schema",
+ "icelatte-storage",
+ "icelatte-tests",
+ "icelatte-tx",
+ "icelatte-wire",
+ "libc",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "icelatte-client"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "arrow",
+ "getrandom 0.4.3",
+ "icelatte-core",
+ "icelatte-schema",
+ "icelatte-tests",
+ "icelatte-wire",
+ "rustls",
+ "rustls-pemfile",
+]
+
+[[package]]
+name = "icelatte-core"
+version = "0.1.0-alpha.3"
+
+[[package]]
+name = "icelatte-engine"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "icelatte-core",
+ "icelatte-schema",
+]
+
+[[package]]
+name = "icelatte-pooler"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "arrow",
+ "icelatte",
+ "icelatte-client",
+ "icelatte-core",
+ "icelatte-schema",
+ "icelatte-storage",
+ "icelatte-tests",
+ "icelatte-tx",
+ "icelatte-wire",
+ "libc",
+ "rcgen",
+ "rustls",
+ "serde",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "icelatte-schema"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "icelatte-core",
+]
+
+[[package]]
+name = "icelatte-storage"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "icelatte-core",
+ "icelatte-schema",
+ "icelatte-tests",
+ "toml",
+ "zstd",
+]
+
+[[package]]
+name = "icelatte-tests"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "libc",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "icelatte-tx"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "icelatte-core",
+ "icelatte-engine",
+ "icelatte-schema",
+ "icelatte-storage",
+ "icelatte-tests",
+ "icelatte-validate",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "icelatte-validate"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "icelatte-core",
+ "icelatte-engine",
+ "icelatte-schema",
+]
+
+[[package]]
+name = "icelatte-wire"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "arrow",
+ "getrandom 0.4.3",
+ "icelatte-core",
+ "icelatte-engine",
+ "icelatte-schema",
+ "icelatte-tests",
+ "icelatte-tx",
+ "libc",
+ "rcgen",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -803,201 +998,6 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "icelatte-admin"
-version = "0.1.0-alpha.3"
-dependencies = [
- "axum",
- "hyper",
- "hyper-util",
- "icelatte-storage",
- "icelatte-tx",
- "icelatte-wire",
- "prost",
- "prost-build",
- "protoc-bin-vendored",
- "tokio",
- "tokio-rustls",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
- "tower",
- "tracing",
-]
-
-[[package]]
-name = "icelatte-client"
-version = "0.1.0-alpha.3"
-dependencies = [
- "arrow",
- "getrandom 0.4.3",
- "icelatte-core",
- "icelatte-schema",
- "icelatte-wire",
- "icelatte-tests",
- "rustls",
- "rustls-pemfile",
-]
-
-[[package]]
-name = "icelatte-core"
-version = "0.1.0-alpha.3"
-
-[[package]]
-name = "icelatte-engine"
-version = "0.1.0-alpha.3"
-dependencies = [
- "icelatte-core",
- "icelatte-schema",
-]
-
-[[package]]
-name = "icelatte-pooler"
-version = "0.1.0-alpha.3"
-dependencies = [
- "arrow",
- "icelatte-client",
- "icelatte-core",
- "icelatte-schema",
- "icelatte-storage",
- "icelatte-tx",
- "icelatte-wire",
- "icelatte",
- "icelatte-tests",
- "libc",
- "rcgen",
- "rustls",
- "serde",
- "toml",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "icelatte-schema"
-version = "0.1.0-alpha.3"
-dependencies = [
- "icelatte-core",
-]
-
-[[package]]
-name = "icelatte-storage"
-version = "0.1.0-alpha.3"
-dependencies = [
- "icelatte-core",
- "icelatte-schema",
- "icelatte-tests",
- "toml",
- "zstd",
-]
-
-[[package]]
-name = "icelatte-tx"
-version = "0.1.0-alpha.3"
-dependencies = [
- "icelatte-core",
- "icelatte-engine",
- "icelatte-schema",
- "icelatte-storage",
- "icelatte-validate",
- "icelatte-tests",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "icelatte-validate"
-version = "0.1.0-alpha.3"
-dependencies = [
- "icelatte-core",
- "icelatte-engine",
- "icelatte-schema",
-]
-
-[[package]]
-name = "icelatte-wire"
-version = "0.1.0-alpha.3"
-dependencies = [
- "arrow",
- "getrandom 0.4.3",
- "icelatte-core",
- "icelatte-engine",
- "icelatte-schema",
- "icelatte-tx",
- "icelatte-tests",
- "libc",
- "rcgen",
- "rustls",
- "rustls-pemfile",
- "serde",
- "toml",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "icelatte"
-version = "0.1.0-alpha.3"
-dependencies = [
- "arrow",
- "getrandom 0.4.3",
- "http-body-util",
- "hyper",
- "hyper-util",
- "icelatte-admin",
- "icelatte-client",
- "icelatte-core",
- "icelatte-engine",
- "icelatte-schema",
- "icelatte-storage",
- "icelatte-tx",
- "icelatte-validate",
- "icelatte-wire",
- "icelatte-tests",
- "libc",
- "rcgen",
- "rustls",
- "semver",
- "serde",
- "serde_json",
- "tokio",
- "tokio-rustls",
- "toml",
- "tonic",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "yaml-rust2",
-]
-
-[[package]]
-name = "icelatte-cli"
-version = "0.1.0-alpha.3"
-dependencies = [
- "arrow",
- "icelatte-client",
- "icelatte-core",
- "icelatte-engine",
- "icelatte-schema",
- "icelatte-storage",
- "icelatte-tx",
- "icelatte-wire",
- "icelatte",
- "icelatte-tests",
- "libc",
- "serde_json",
- "tracing",
-]
-
-[[package]]
-name = "icelatte-tests"
-version = "0.1.0-alpha.3"
-dependencies = [
- "libc",
- "serde_json",
- "toml",
 ]
 
 [[package]]

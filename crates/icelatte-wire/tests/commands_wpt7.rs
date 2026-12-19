@@ -286,14 +286,20 @@ fn r12_append_only_rejection() {
         0u32.to_le_bytes().to_vec(),
     );
     p1.insert(icelatte_wire::commands::tags::ATTR, b"amount".to_vec());
-    p1.insert(icelatte_wire::commands::tags::K, 5u64.to_le_bytes().to_vec());
+    p1.insert(
+        icelatte_wire::commands::tags::K,
+        5u64.to_le_bytes().to_vec(),
+    );
     p1.insert(
         icelatte_wire::commands::tags::VALUE,
         vec![2, 1, 0, 0, 0, 0, 0, 0, 0],
     );
     CommandDispatch::cells_append(&mut engine, &p1, 0.into()).expect("k=5 append");
 
-    p1.insert(icelatte_wire::commands::tags::K, 3u64.to_le_bytes().to_vec());
+    p1.insert(
+        icelatte_wire::commands::tags::K,
+        3u64.to_le_bytes().to_vec(),
+    );
     let err = CommandDispatch::cells_append(&mut engine, &p1, 1.into()).expect_err("k=3 below max");
     assert_eq!(err.code, codes::NOT_APPENDABLE);
     assert!(err.hint.contains("re-run"));

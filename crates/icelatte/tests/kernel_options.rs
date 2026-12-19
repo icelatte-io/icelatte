@@ -5,13 +5,13 @@
 //! kernel — every kernel tunable at either legal extreme changes COST
 //! (segments, retained events, preview length), never RESULTS (LSNs, cells).
 
+use icelatte::config::{HostConfig, parse_config, profiles::DEV_TOML};
+use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte_core::value::Value;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_tx::{Clock, Command, Kernel, Read, ReadReply, Reply, Row, Subject};
-use icelatte::config::{HostConfig, parse_config, profiles::DEV_TOML};
-use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use std::path::Path;
 use std::sync::Arc;
 

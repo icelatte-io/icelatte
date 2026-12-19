@@ -7,6 +7,7 @@
 //! leg re-opens MANIFEST → snapshot → journal and asserts the structural
 //! layer reproduces exactly (SFT-3.1 slice).
 
+use icelatte::bundles::install_named;
 use icelatte_core::arrays::GraphArrays;
 use icelatte_core::ids::{GraphId, KeyIndex, Lsn, NodeId, NodeIdSpace};
 use icelatte_core::value::Value;
@@ -17,7 +18,6 @@ use icelatte_storage::journal::{JournalWriter, RecordKind, recover};
 use icelatte_storage::manifest::{Manifest, open_db_dir, read_manifest, swap_manifest};
 use icelatte_storage::part::{PartBuilder, PartCell, PartValueType};
 use icelatte_storage::snapshot::{encode_snapshot, read_snapshot, write_snapshot};
-use icelatte::bundles::install_named;
 use std::fs;
 use std::path::Path;
 

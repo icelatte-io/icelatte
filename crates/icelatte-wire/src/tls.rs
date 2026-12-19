@@ -1005,10 +1005,7 @@ mod tests {
         let both = leaf(
             &ca,
             Some("alice"),
-            &[
-                "spiffe://icelatte/sa/alice",
-                "spiffe://icelatte/sa/backup",
-            ],
+            &["spiffe://icelatte/sa/alice", "spiffe://icelatte/sa/backup"],
             true,
         );
         assert_eq!(

@@ -2,12 +2,12 @@
 //! literal parses to the cell it names, everything rendered parses back, and
 //! every wrong literal says what is wrong — in its type's terms.
 
+use icelatte_cli::syntax::split_line;
+use icelatte_cli::value::{parse, render, to_json};
 use icelatte_core::value::Value;
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::entities::{AttrType, ElemType, EnumType, RecordType, ScalarType};
 use icelatte_schema::key::Key;
-use icelatte_cli::syntax::split_line;
-use icelatte_cli::value::{parse, render, to_json};
 
 fn key(s: &str) -> Key {
     Key::parse(s).expect("key")

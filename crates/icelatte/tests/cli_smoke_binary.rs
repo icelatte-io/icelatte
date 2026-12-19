@@ -11,8 +11,8 @@ fn run(args: &[&str]) -> (i32, String, String) {
     // Through the evidence recorder (TASKS.md T-509).
     let mut argv = vec![binary().to_string()];
     argv.extend(args.iter().map(|arg| (*arg).to_string()));
-    let out = icelatte_tests::evidence::output(&argv, |command| command.output())
-        .expect("binary spawns");
+    let out =
+        icelatte_tests::evidence::output(&argv, |command| command.output()).expect("binary spawns");
     (
         out.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&out.stdout).to_string(),

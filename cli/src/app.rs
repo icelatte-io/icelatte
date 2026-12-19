@@ -5,13 +5,13 @@
 //! a file — because every kernel tunable comes from it (SPEC-03 §9.13) and a
 //! default profile would be a silent default.
 
-use icelatte_storage::manifest::{self, ManifestError};
-use icelatte_tx::KernelError;
 use icelatte::config::HostConfig;
 use icelatte::host::Host;
 use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte_cli::args::Args;
 use icelatte_cli::output::{Dual, Format, FormatError, Out};
+use icelatte_storage::manifest::{self, ManifestError};
+use icelatte_tx::KernelError;
 use serde_json::Value;
 use std::fmt;
 use std::path::{Path, PathBuf};

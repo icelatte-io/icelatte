@@ -1,9 +1,9 @@
 //! T-112 acceptance: template bundles — fresh-DB shape (SGT-17.1),
 //! idempotence (SGT-17.2), install correctness (SGT-17.3).
 
+use icelatte::bundles::{install, install_named, shipped};
 use icelatte_schema::catalog::{BUILTIN_SCALARS, Catalog, EDGE_KINDS};
 use icelatte_schema::compile::compile;
-use icelatte::bundles::{install, install_named, shipped};
 
 /// SGT-17.1: fresh DB shape — exactly built-in scalars + edge registry,
 /// zero graphs, epoch 0. The kernel ships no business content.

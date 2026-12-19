@@ -4,14 +4,14 @@
 //! from there — a fresh process never moves time back. Driven through the
 //! assembled kernel with the config's own tick.
 
+use icelatte::clock::{ClockError, JournalClock};
+use icelatte::config::{HostConfig, parse_config, profiles::DEV_TOML};
+use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte_core::ids::NodeId;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_tx::{Command, Kernel, Reply, Subject};
-use icelatte::clock::{ClockError, JournalClock};
-use icelatte::config::{HostConfig, parse_config, profiles::DEV_TOML};
-use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use std::time::{Duration, Instant};
 
 /// A scratch directory (TASKS.md T-525): never a name that exists,

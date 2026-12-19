@@ -5,6 +5,7 @@
 
 use crate::app::{CliError, Global};
 use crate::connect::{ClientTarget, client_error};
+use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte_client::read::{
     AlignedCell, AlignedRow, Blocker, ColumnCursorOpen, ColumnRow, CursorDirection, CursorKernel,
     CursorPage, CursorSelector, CursorSize, DecodedSnapshot, HistoryEntry, NodeRead,
@@ -25,7 +26,6 @@ use icelatte_tx::{
 use icelatte_wire::operator::Txn as WireTxn;
 use icelatte_wire::reads::notice_tags;
 use icelatte_wire::watches::EventKind as WireEventKind;
-use icelatte::kernel_options::{kernel_options, monotonic_clock};
 
 /// Unified dry-run row (same shape from embedded `OpResult` and wire `PlanRow`).
 #[derive(Debug, Clone)]

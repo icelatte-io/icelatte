@@ -43,7 +43,10 @@ mod tests {
         // Standard CRC-32C check values.
         assert_eq!(crc32c_of(b""), 0x0000_0000);
         assert_eq!(crc32c_of(b"123456789"), 0xE306_9283);
-        assert_eq!(crc32c_of(b"Hello IcelatteDB"), crc32c_of(b"Hello IcelatteDB"));
+        assert_eq!(
+            crc32c_of(b"Hello IcelatteDB"),
+            crc32c_of(b"Hello IcelatteDB")
+        );
     }
 
     #[test]

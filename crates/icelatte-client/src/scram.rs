@@ -3,7 +3,9 @@
 //! the server is verified as well as the client.
 
 use crate::error::ClientError;
-use icelatte_wire::crypto::{base64_decode, base64_encode, hmac_sha256, pbkdf2_hmac_sha256, sha256};
+use icelatte_wire::crypto::{
+    base64_decode, base64_encode, hmac_sha256, pbkdf2_hmac_sha256, sha256,
+};
 
 /// One exchange's state. A nonce comes from the operating system.
 pub struct Scram {

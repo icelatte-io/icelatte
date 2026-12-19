@@ -11,8 +11,6 @@
 //! sessions, completion, a watch event printed above the line being edited,
 //! the continued line, the table's rule and the timing footer.
 
-use icelatte_tx::Kernel;
-use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 use icelatte::config::profiles::load_profile;
 use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte::serve::{ServeHandle, ServeOptions, os_session_secret, serve};
@@ -20,6 +18,8 @@ use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
 use icelatte_tests::piped;
 use icelatte_tests::pty::{self, BACKSPACE, DELETE, END, HOME, LEFT, Pty, RIGHT, TAB, UP};
+use icelatte_tx::Kernel;
+use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 
 use serde_json::Value as Json;
 use std::path::Path;
@@ -874,17 +874,17 @@ fn on_a_terminal_the_shell_edits_the_line_and_keeps_what_was_entered() {
     shell.pty.expect("icelatte(pm)> sts");
     // Where the cursor is drawn: after the last character, then one left.
     shell.pty.settle();
-    assert_eq!(shell.pty.column(), 18, "the cursor after `sts`");
+    assert_eq!(shell.pty.column(), 17, "the cursor after `sts`");
     shell.pty.press(LEFT);
     shell.pty.settle();
     assert_eq!(
         shell.pty.column(),
-        17,
+        16,
         "one character left, between `s` and `s`"
     );
     shell.pty.press(RIGHT);
     shell.pty.settle();
-    assert_eq!(shell.pty.column(), 18, "and back");
+    assert_eq!(shell.pty.column(), 17, "and back");
     // A left, then three characters in the middle: `status`.
     shell.pty.press(&format!("{LEFT}atu{END}"));
     shell.pty.expect("icelatte(pm)> status");

@@ -1,6 +1,8 @@
 //! Crypto primitive verification against published vectors.
 
-use icelatte_wire::crypto::{base64_decode, base64_encode, hmac_sha256, pbkdf2_hmac_sha256, sha256};
+use icelatte_wire::crypto::{
+    base64_decode, base64_encode, hmac_sha256, pbkdf2_hmac_sha256, sha256,
+};
 
 #[test]
 fn sha256_known_vectors() {

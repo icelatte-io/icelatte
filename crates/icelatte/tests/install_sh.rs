@@ -401,7 +401,7 @@ fn an_archive_is_checked_then_installed_onto_the_path() {
     installed.sort();
     assert_eq!(
         installed,
-        ["icelatte-pooler", "icelatte", "icelatte-cli"],
+        ["icelatte", "icelatte-cli", "icelatte-pooler"],
         "the pooler travels when the release has it"
     );
 

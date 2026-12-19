@@ -17,8 +17,6 @@
 //!    `ICELATTE_URL` + `--db`, layout socket (`DEC-49 D8`), and TCP +
 //!    STARTTLS (`tls=verify_full` with `tls_ca` from `icelatte init --tcp`).
 
-use icelatte_tx::Kernel;
-use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 use icelatte::config::profiles::load_profile;
 use icelatte::host::Host;
 use icelatte::host_serve::{ServeCommand, start};
@@ -28,6 +26,8 @@ use icelatte::locate::Located;
 use icelatte::serve::{ServeHandle, ServeOptions, os_session_secret, serve};
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
+use icelatte_tx::Kernel;
+use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 use serde_json::Value as Json;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};

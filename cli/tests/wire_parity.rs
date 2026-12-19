@@ -21,11 +21,14 @@ use arrow::array::AsArray;
 use arrow::array::types::{Float64Type, Int64Type, UInt8Type, UInt32Type, UInt64Type};
 use arrow::datatypes::DataType;
 use arrow::record_batch::RecordBatch;
+use icelatte::kernel_options::{kernel_options, monotonic_clock};
+use icelatte::serve::{ServeHandle, ServeOptions, os_session_secret, serve};
 use icelatte_client::read::Snapshot;
 use icelatte_client::read::{Answer as ReadAnswer, Read};
 use icelatte_client::request::{Ack, Actor, Row, ack_of};
 use icelatte_client::{Credentials, Options, Request, Session};
 use icelatte_core::value::Value;
+use icelatte_tests::evidence;
 use icelatte_tx::Kernel;
 use icelatte_wire::ack::Appended;
 use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
@@ -35,9 +38,6 @@ use icelatte_wire::operator::{Standing, Txn as StandingTxn};
 use icelatte_wire::reads::arrow_tags as at;
 use icelatte_wire::reads::read_tags as rt;
 use icelatte_wire::tlv::TlvMap;
-use icelatte::kernel_options::{kernel_options, monotonic_clock};
-use icelatte::serve::{ServeHandle, ServeOptions, os_session_secret, serve};
-use icelatte_tests::evidence;
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -318,8 +318,9 @@ fn served(dir: &Path, socket: &Path) -> ServeHandle {
 }
 
 fn connect(socket: &Path) -> Session<Stream> {
-    let string = icelatte_client::connect::parse(&format!("host={} dbname={KEY}", socket.display()))
-        .expect("the connection string");
+    let string =
+        icelatte_client::connect::parse(&format!("host={} dbname={KEY}", socket.display()))
+            .expect("the connection string");
     icelatte_client::open(
         &string,
         &Credentials::Peer,

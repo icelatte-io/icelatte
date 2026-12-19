@@ -20,6 +20,12 @@
 
 use crate::app::CliError;
 use crate::session::{PlanRowInfo, Session, parse_key, parse_u64, unknown};
+use icelatte::bundles::shipped;
+use icelatte_cli::args::{ArgError, Args};
+use icelatte_cli::output::{Dual, Out};
+use icelatte_cli::planner;
+use icelatte_cli::syntax::split_script;
+use icelatte_cli::value::{self, split_top_level};
 use icelatte_core::value::Value;
 use icelatte_schema::advisor::Advisory;
 use icelatte_schema::catalog::Catalog;
@@ -28,12 +34,6 @@ use icelatte_schema::key::Key;
 use icelatte_schema::reconcile::Declared;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_tx::{Command, Reply};
-use icelatte::bundles::shipped;
-use icelatte_cli::args::{ArgError, Args};
-use icelatte_cli::output::{Dual, Out};
-use icelatte_cli::planner;
-use icelatte_cli::syntax::split_script;
-use icelatte_cli::value::{self, split_top_level};
 use serde_json::Value as Json;
 
 fn arg(e: ArgError) -> CliError {

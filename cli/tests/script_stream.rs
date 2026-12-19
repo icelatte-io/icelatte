@@ -3,8 +3,6 @@
 //! reading the next line, keeping transactions across lines, and stopping
 //! immediately on failure while preserving everything committed before it.
 
-use icelatte_tx::Kernel;
-use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 use icelatte::config::profiles::load_profile;
 use icelatte::host::Host;
 use icelatte::kernel_options::{kernel_options, monotonic_clock};
@@ -12,6 +10,8 @@ use icelatte::serve::{ServeHandle, ServeOptions, os_session_secret, serve};
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
 use icelatte_tests::piped;
+use icelatte_tx::Kernel;
+use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 use serde_json::Value as Json;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
