@@ -196,7 +196,9 @@
   (5) Docker Hub: **a Docker ID takes letters and digits only**, so `icelatte-io`
   is not one (this session's mistake, corrected by the owner) and `icelatte` is
   another's; `icelattedb` is free and is the owner's preference — the image
-  `icelattedb/icelattedb`, the former shape (`icelatteio` was this session's
+  `icelattedb/icelatte` — the repository `icelatte` under the Docker ID, the
+  owner's choice of 2026-12-19, so the image's last name is `icelatte` on both
+  registries (`icelatteio` was this session's
   proposal and is free too). The browser's switches,
   the API having no word for them, set by the owner 2026-12-19 as reported:
   fork approval for external contributors (the repository's Actions page),

@@ -459,7 +459,8 @@ compliance time-travel (epoch reads + audit).
    `icelatte.io`. The namespace of the mirror on Docker Hub is the owner's next
    step: a Docker ID takes letters and digits only, so neither `icelatte-io` (its
    hyphen) nor `icelatte` (another's since 2019) is one; `icelattedb` is free and
-   is the owner's preference (the image `icelattedb/icelattedb`, the former shape).
+   is the owner's preference (the image `icelattedb/icelatte`: the repository
+   `icelatte` under it, so the image's last name is `icelatte` on both registries).
    The IANA application of `DEC-59` names
    `icelatte` over `24042/tcp`. The codename
    `uvdb` and the company are unchanged. The history is kept whole, and the rename is
