@@ -398,7 +398,7 @@ def selftest():
 
     # A real bundle, by the release workflow's own builder.
     bundle = work / "bundle.tar.gz"
-    subprocess.run([sys.executable, str(root / "tools" / "docs" / "docs.py"), "bundle", "--out", str(bundle), "--tag", "v0.1.0-alpha.3", "--commit", "c" * 40], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, str(root / "tools" / "docs" / "docs.py"), "bundle", "--out", str(bundle), "--tag", "v0.1.0-alpha.2", "--commit", "c" * 40], check=True, stdout=subprocess.DEVNULL)
     good = bundle.read_bytes()
     digest = hashlib.sha256(good).hexdigest()
     (work / "bundle.tar.gz.sha256").write_text(f"{digest}  bundle.tar.gz\n")
@@ -449,15 +449,15 @@ def selftest():
                     # Newer than every published release, and a draft.
                     {"tag_name": "v0.2.0", "prerelease": False, "draft": True, "assets": [
                         {"id": 9, "name": "icelatte-docs-v0.2.0.tar.gz", "browser_download_url": files + "bundle.tar.gz"}]},
-                    {"tag_name": "v0.1.0-alpha.3", "prerelease": True, "draft": False, "assets": [
-                        {"id": 7, "name": "icelatte-docs-v0.1.0-alpha.3.tar.gz", "browser_download_url": files + "bundle.tar.gz"},
-                        {"id": 8, "name": "icelatte-docs-v0.1.0-alpha.3.tar.gz.sha256", "browser_download_url": files + "bundle.tar.gz.sha256"}]},
+                    {"tag_name": "v0.1.0-alpha.2", "prerelease": True, "draft": False, "assets": [
+                        {"id": 7, "name": "icelatte-docs-v0.1.0-alpha.2.tar.gz", "browser_download_url": files + "bundle.tar.gz"},
+                        {"id": 8, "name": "icelatte-docs-v0.1.0-alpha.2.tar.gz.sha256", "browser_download_url": files + "bundle.tar.gz.sha256"}]},
                     {"tag_name": "v0.1.0-alpha.1", "prerelease": True, "draft": False, "assets": []},
                 ]
                 self._send(200, json.dumps(releases).encode())
             elif path == "/api/repos/o/r/tags":
                 # The tags span two pages, the newest first, as GitHub lists them.
-                first = [{"name": "v0.2.0", "commit": {"sha": "d" * 40}}, {"name": "v0.1.0-alpha.3", "commit": {"sha": "b" * 40}}, {"name": "t529-dec56", "commit": {"sha": "e" * 40}}]
+                first = [{"name": "v0.2.0", "commit": {"sha": "d" * 40}}, {"name": "v0.1.0-alpha.2", "commit": {"sha": "b" * 40}}, {"name": "t529-dec56", "commit": {"sha": "e" * 40}}]
                 second = [{"name": "v0.1.0-alpha.1", "commit": {"sha": "a" * 40}}, {"name": "v0.1.0-alpha.0", "commit": {"sha": "c" * 40}}]
                 page = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("page", ["1"])[0]
                 if page == "2":
@@ -494,7 +494,7 @@ def selftest():
     client = Client(api=f"{base}/api", codeload=f"{base}/codeload", repo="o/r", token="")
     try:
         found = versions(client)
-        ok([v["tag"] for v in found] == ["v0.2.0", "v0.1.0-alpha.3", "v0.1.0-alpha.1", "v0.1.0-alpha.0"], "versions are the v… tags of every page, newest first, without the task tags")
+        ok([v["tag"] for v in found] == ["v0.2.0", "v0.1.0-alpha.2", "v0.1.0-alpha.1", "v0.1.0-alpha.0"], "versions are the v… tags of every page, newest first, without the task tags")
         tags_path = client.repo_path("/tags?per_page=100")
         items, etag, status = client.get_pages(tags_path)
         ok(len(items) == 5 and etag == '"tags-1"' and status == 200, "a list of two pages is whole, and its ETag is its first page's")
@@ -502,7 +502,7 @@ def selftest():
         refuses(lambda: versions(Client(api=f"{base}/nothing", codeload=f"{base}/codeload", repo="o/r", token="")), "an API that answers nothing")
         ok([v["published"] for v in found] == [False, True, True, False], "published is a release that is no draft; a draft or a bare tag is not")
         ok(not found[0]["prerelease"] and all(v["prerelease"] for v in found[1:]), "a prerelease is named")
-        ok(latest_tag(client) == "v0.1.0-alpha.3", "latest is the newest published version — never a draft")
+        ok(latest_tag(client) == "v0.1.0-alpha.2", "latest is the newest published version — never a draft")
 
         state_file = work / "state.json"
         ok(docs_key(client, "main", state_file) == (tree_sha, True), "a first key is the tree id")
@@ -546,7 +546,7 @@ def selftest():
 
         (work / "bundle.tar.gz.sha256").write_text("0" * 64 + "  bundle.tar.gz\n")
         corrupt = work / "corrupt"
-        refuses(lambda: _from_release(client, "v0.1.0-alpha.3", corrupt), "a bundle that does not match its checksum")
+        refuses(lambda: _from_release(client, "v0.1.0-alpha.2", corrupt), "a bundle that does not match its checksum")
 
         broken = work / "broken"
         shutil.copytree(work / "release", broken)

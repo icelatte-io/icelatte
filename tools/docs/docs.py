@@ -811,7 +811,7 @@ def selftest():
         # id, `since: next` resolved to the release, every member declared.
         out = work / "of-a-copy.tar.gz"
         done = subprocess.run(
-            [sys.executable, str(script), "bundle", "--out", str(out), "--tag", "v0.1.0-alpha.3", "--date", "2026-12-20"],
+            [sys.executable, str(script), "bundle", "--out", str(out), "--tag", "v0.1.0-alpha.2", "--date", "2026-12-20"],
             env=dict(os.environ, ICELATTE_DOCS_ROOT=str(work / "two-features-and-their-notices")), capture_output=True, text=True,
         )
         if done.returncode != 0:
@@ -825,13 +825,13 @@ def selftest():
         named_feature = packed["features"]["inhibit"]
         for holds, what in [
             (marked_feature["markers"] == [{"page": "concepts/state-machines", "heading": "a-heading"}], "a marker is told by its page and its heading's id"),
-            (marked_feature["notices"] == [{"page": "notices/first", "since": "0.1.0-alpha.3"}], "a notice is told by its page, and `since: next` is the release's version"),
+            (marked_feature["notices"] == [{"page": "notices/first", "since": "0.1.0-alpha.2"}], "a notice is told by its page, and `since: next` is the release's version"),
             (marked_feature["pages"] == ["concepts/state-machines"], "a feature is told by the pages that document it, and its notices apart"),
-            (named_feature["markers"] == [] and named_feature["pages"] == ["concepts/state-machines"] and named_feature["notices"] == [{"page": "notices/second", "since": "0.1.0-alpha.3"}], "a feature named in the front matter alone is documented, not marked, and has its notice"),
-            (b"since: 0.1.0-alpha.3\n" in held["docs/notices/first.md"] and b"since: next" not in held["docs/notices/first.md"], "the notice itself says the release's version"),
+            (named_feature["markers"] == [] and named_feature["pages"] == ["concepts/state-machines"] and named_feature["notices"] == [{"page": "notices/second", "since": "0.1.0-alpha.2"}], "a feature named in the front matter alone is documented, not marked, and has its notice"),
+            (b"since: 0.1.0-alpha.2\n" in held["docs/notices/first.md"] and b"since: next" not in held["docs/notices/first.md"], "the notice itself says the release's version"),
             (sorted(held) == packed["files"], "every member is declared, and nothing else is"),
             (info["stage"] == "alpha" and info["released_at"] == "2026-12-20", "the stage from the version, the day from the input"),
-            (b"(/docs/v0.1.0-alpha.3/notices/first)" in held["llms.txt"] and b"/docs/next/" not in held["llms.txt"], "the map of a release leads by the addresses of its version"),
+            (b"(/docs/v0.1.0-alpha.2/notices/first)" in held["llms.txt"] and b"/docs/next/" not in held["llms.txt"], "the map of a release leads by the addresses of its version"),
             (b"slug: " not in held["llms-full.txt"] and b"# A notice\n" in held["llms-full.txt"], "the whole holds a page under its title, and not its front matter"),
         ]:
             ok(holds, what)

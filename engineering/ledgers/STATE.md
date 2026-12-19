@@ -229,9 +229,14 @@
    moved; the guard `ci_workflow` `the_former_name_is_in_no_tracked_file`, 7
    mutants of 7 killed (`mutants_t430_10`); `fmt`, `clippy -D warnings`, 1074
    tests green (145 binaries), the documentation gate, the sync selftest,
-   `examples/run.sh`; what a Host made before keeps — the task's row. The
-   README, the Installation page and the Docker Hub overview name
-   `0.1.0-alpha.3`, the version to cut; **no release exists until it is cut.**
+   `examples/run.sh`; what a Host made before keeps — the task's row. **The
+   release is `0.1.0-alpha.2` again** (the owner, 2026-12-19: the version that
+   was cut as a pre-release and vanished with the organization): the version is
+   `.2` in `Cargo.toml`, the README, the Installation page, the overview and the
+   fixtures; the changelog's *Unreleased* holds that release's notes with the
+   rename first; the tag `v0.1.0-alpha.1` is back on the rewritten history, a tag
+   and no release page, so the release check derives `.2`. The suite green again
+   on it (1074).
    *Also done (2026-12-19):* CI green on the renamed tree in every job — the
    image is published under the new names on both registries (`edge`,
    `sha-…` and `-dev`), the GHCR package public from its creation; one

@@ -445,8 +445,11 @@ compliance time-travel (epoch reads + audit).
    of the same category holds the former name on GitHub, on PyPI and at its own
    domain, and a package of this product published under that name drew the other
    project's users. The owner removed the former GitHub organization — its repository,
-   releases and packages — and the former Docker Hub repository; `0.1.0-alpha.1` and
-   `0.1.0-alpha.2` are withdrawn, and no release exists until the next cut. The name is
+   releases and packages — and the former Docker Hub repository; the two releases
+   of the former name went with it. The first release under the new name is
+   `0.1.0-alpha.2` again — the version the owner had cut, as a pre-release — cut
+   from the renamed tree; `v0.1.0-alpha.1` is put back on the rewritten history as
+   a tag, with no release page, so that the release law counts from it. The name is
    one word in prose, `IcelatteDB`: its letters are the former name's, in another
    order, and one more. The forms
    are the implementation's (AGENTS rule 14): the command `icelatte`, the tools

@@ -31,7 +31,7 @@ icelatte-cli --version
 ```
 
 ```text
-icelatte-cli 0.1.0-alpha.3
+icelatte-cli 0.1.0-alpha.2
 ```
 
 ## 2. Initialize and start a Host
@@ -70,7 +70,7 @@ icelatte serve --dir ./my-host
 ```
 
 ```text
-icelatte 0.1.0-alpha.3 serving demo on /run/user/1000/icelatte-3e49bed17863c64c.sock (SIGINT or SIGTERM stops it)
+icelatte 0.1.0-alpha.2 serving demo on /run/user/1000/icelatte-3e49bed17863c64c.sock (SIGINT or SIGTERM stops it)
 ```
 
 ## 3. Connect
@@ -84,7 +84,7 @@ icelatte-cli status
 
 ```text
 key                             demo
-version                         0.1.0-alpha.3
+version                         0.1.0-alpha.2
 database_id                     1
 generation                      1
 …

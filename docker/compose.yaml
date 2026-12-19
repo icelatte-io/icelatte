@@ -6,7 +6,7 @@
 # the stack of docker/up.sh.
 #
 # Start the server (an empty volume is initialized on the first start):
-#   export ICELATTE_VERSION=0.1.0-alpha.3
+#   export ICELATTE_VERSION=0.1.0-alpha.2
 #   export ICELATTE_INIT_PASSWORD=change-me
 #   docker compose -f docker/compose.yaml up -d --wait
 #

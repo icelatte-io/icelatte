@@ -44,7 +44,7 @@ every release is a pre-release, and nothing moves under a `latest`. The
 newest one is on the [releases page](https://github.com/icelatte-io/icelatte/releases).
 
 ```sh
-curl -fsSL https://github.com/icelatte-io/icelatte/releases/download/v0.1.0-alpha.3/install.sh | sh
+curl -fsSL https://github.com/icelatte-io/icelatte/releases/download/v0.1.0-alpha.2/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"   # only when the script says that directory is not on the PATH
 icelatte --version
 ```
@@ -103,7 +103,7 @@ every command explained, is the [Quickstart](docs/getting-started/quickstart.md)
 release, naming its version, and the tool runs inside the container:
 
 ```sh
-docker run -d --name icelatte -e ICELATTE_INIT_PASSWORD=change-me -v icelatte-data:/var/lib/icelatte -v icelatte-config:/etc/icelatte icelattedb/icelatte:0.1.0-alpha.3
+docker run -d --name icelatte -e ICELATTE_INIT_PASSWORD=change-me -v icelatte-data:/var/lib/icelatte -v icelatte-config:/etc/icelatte icelattedb/icelatte:0.1.0-alpha.2
 docker exec -e ICELATTE_PASSWORD=change-me -e ICELATTE_URL="icelatte://admin@/demo?host=/run/icelatte/icelatte.sock" icelatte icelatte-cli status
 ```
 
