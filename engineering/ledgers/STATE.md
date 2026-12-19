@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-17 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-19 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -157,12 +157,37 @@
   binaries for two platforms, a bootstrap that needs no version, and an image
   on both registries; a draft until the owner publishes it. `main` carries
   `0.1.0-alpha.3`.
+- **Decided — the rename to IcelatteDB (2026-12-19, `DEC-67`); `T-430.10`
+  scheduled, not begun:** an earlier project of the same category holds the former
+  name, and a package under it drew that project's users; the owner removed the
+  former GitHub organization (repository, releases, packages) and the former Docker
+  Hub repository. **`origin` points at a deleted repository** — the whole history
+  (284 commits, every tag through `v0.1.0-alpha.2`) is in this clone and in
+  `/tmp/opencode/icelatte-backup-20261219.bundle`, which `/tmp` loses at boot.
+  `icelatte.io` is registered by the owner. Free: GitHub `icelattedb` and
+  `icelatte-db`; Docker Hub `icelattedb` and `icelatte-db` (the bare `icelatte` is
+  another's on both); `icelatte.dev`, `icelattedb.com`. The forms are in `DEC-67`.
+  The owner's steps: the mailboxes on the new domain; the organization; a private,
+  empty repository `icelattedb/icelattedb` — the off-machine copy of the history is
+  pushed there first; the Docker ID `icelattedb`; and `gh auth refresh -h github.com
+  -s admin:org` for the organization's setup.
 - **Aligned execution sequence (AGENTS rule 16):**
-   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.6 complete, in review) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.9 complete, in review) → T-430.10 (the rename, scheduled) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
-1. **Ready for the third audit session** (the owner opens it). Done
+1. **The rename — `T-430.10` (`DEC-67`), scheduled 2026-12-19; waits for the
+   owner's go.** Measured on the tree at `c74df35`: 291 tracked files, 4,540
+   occurrences — 12 crates `icelatte-*`, 28 variables `ICELATTE_*`, 172 uses of the
+   scheme, 429 of the system paths, 175 of the image names. Nothing is pushed until
+   the owner creates `icelattedb/icelattedb`; the first push is the off-machine copy
+   of the history as it is (a private repository, its Actions disabled until the
+   cut), the renamed tree follows, and the two withdrawn `v0.1.0-alpha.*` tags are
+   not pushed — the job of a tag would publish the withdrawn name. The site
+   (`.local-research/site-architect/`) is told at the cut; its letter `07` (four
+   corrected diagrams, one restored row in `concepts/when-to-use.md`) waits with it.
+   A trademark search is `ED-133`; the former domain is `ED-134`.
+2. **Ready for the third audit session** (the owner opens it). Done
    2026-12-16, in order: `T-430.1` (the reference sync and the link gate;
    22 of 22 mutants), `T-430.2` (the bundle's contract with the site, the
    convention of change notices, the amendment of `docs-delivery.md`; 29
@@ -180,7 +205,7 @@
    waits for it and nothing else does. The cut of `v0.1.0-alpha.2` is item
    2's (`DEC-65`: before the audit, not after it); `M4.3` (`T-431`, the
    first SDK) waits for the owner.
-2. **`DEC-66` (2026-12-18): pre-releases are labelled and nothing is `latest`
+3. **`DEC-66` (2026-12-18): pre-releases are labelled and nothing is `latest`
    before `1.0.0`.** The README and the Installation page name `0.1.0-alpha.2`
    in every command; `docker/compose.yaml` requires `ICELATTE_VERSION`;
    `push-image.sh` tags `latest` only for a version without a pre-release
@@ -208,18 +233,20 @@
    version being cut (`VERSIONING.md` §6 step 2); the owner's fixes come
    first. `v0.1.0-alpha.2` is cut (tag `2688c1b`, run #229 green); `main`
    carries `0.1.0-alpha.3`.
-3. **IANA User Port application — remind the owner in every report** (the
+4. **IANA User Port application — remind the owner in every report** (the
    owner's direction: track it; submitted once the public sites are ready).
-   `icelatte` / `24042/tcp` per `DEC-59`; the filled copy is gitignored in
-   `.local-research/iana/application-2026-12-14.md`; until the port is
+   `icelatte` / `24042/tcp` per `DEC-59`, the service name amended by `DEC-67`
+   (the filled copy under `.local-research/iana/` still carries the former name
+   until `T-430.10`); until the port is
    assigned, no port is defaulted.
-4. **This machine hosts no production instance** (the owner, 2026-12-15):
+5. **This machine hosts no production instance** (the owner, 2026-12-15):
    every IcelatteDB layout on it is a test's and may be cleaned freely.
-5. **What the owner owes the site, later:** a webhook on the repository once
+6. **What the owner owes the site, later:** a webhook on the repository once
    the site's receiver is deployed, and the publishing of each release after
    its draft is reviewed.
-6. **The mailbox of the service accounts** (the owner's choice, 2026-12-17):
-   REG.RU's mail hosting carries `icelatte.io` — MX `mxs1.reg.ru` (5),
+7. **The mailbox of the service accounts** (the owner's choice, 2026-12-17):
+   REG.RU's mail hosting carries `icelatte.io` — and is to carry `icelatte.io`
+   the same way — MX `mxs1.reg.ru` (5),
    `mxs2.reg.ru` (10), SPF, DKIM (`dkim._domainkey`) and DMARC (`p=none`);
    `docker@icelatte.io` is the Docker ID's address. Google Workspace cannot
    be bought from this network (its sign-up answers 404); Zoho's page showed

@@ -31,9 +31,10 @@ database itself is the index.**
 Target domains: project/task management (OLTP) · ETL & analytics (OLAP-lite + series) ·
 BI / technological state engines · financial decision support (series + audit + gates).
 
-**Brand assets (2026-11-26).** Company umbrella: **Emergenta** — bare, no suffixes;
-products endorsed "*… by Emergenta*". Domains: `emergenta.dev` (canonical) +
-`emergenta.io` (alias redirect) + `icelatte.io` (product). GitHub: org `icelatte-io`
+**Brand assets (2026-11-26; amended 2026-12-19 by `DEC-67`).** Company umbrella:
+**Emergenta** — bare, no suffixes; products endorsed "*… by Emergenta*". Domains:
+`emergenta.dev` (canonical) + `emergenta.io` (alias redirect) + `icelatte.io` (product;
+the former product domain is withdrawn and is not redirected). GitHub: org `icelattedb`
 (product repos); company-level org handle pattern `emergenta-io`. Internal repo codename:
 `uvdb`.
 
@@ -271,6 +272,8 @@ compliance time-travel (epoch reads + audit).
   (bare; "by Emergenta" endorsements). Assets registered 2026-11-26: emergenta.io/.dev
   (canonical .dev, .io alias), icelatte.io, GitHub `icelatte-io`. emergenta.com parked
   by reseller — later negotiation target.
+  **Amended 2026-12-19 (`DEC-67`):** the product is renamed **IcelatteDB**; the former
+  name is withdrawn wherever it was published.
 
 ## 10. Architecture Decision Log (Summary)
 
@@ -435,7 +438,30 @@ compliance time-travel (epoch reads + audit).
   `latest` arrives with the first stable release. At a cut the README and the
   Installation page name the version being cut (`engineering/VERSIONING.md`
   §6 step 2). The release page carries a description written for customers;
-  the changelog stays the complete record (`ED-113`).
+   the changelog stays the complete record (`ED-113`).
+   `DEC-67` (2026-12-19, the owner's decision; amends Q12, the brand assets of §1, and
+   the names of `DEC-59` and `DEC-65`): the product is renamed **IcelatteDB**, and the
+   former name is withdrawn wherever it was published. The reason: an earlier project
+   of the same category holds the former name on GitHub, on PyPI and at its own
+   domain, and a package of this product published under that name drew the other
+   project's users. The owner removed the former GitHub organization — its repository,
+   releases and packages — and the former Docker Hub repository; `0.1.0-alpha.1` and
+   `0.1.0-alpha.2` are withdrawn, and no release exists until the next cut. The name is
+   one word in prose, and it holds every letter of *icelatte* and one more. The forms
+   are the implementation's (AGENTS rule 14): the command `icelatte`, the tools
+   `icelatte-cli` and `icelatte-admin`, the pooler `icelatte-pooler`; the crates
+   `icelatte` and `icelatte-*`; the variables `ICELATTE_*`; the address scheme
+   `icelatte://`; the system layout `/etc/icelatte`, `/var/lib/icelatte`, `/run/icelatte`
+   and the service user `icelatte`; the documentation's fence tags `icelatte-schema`
+   and `icelatte-script`; the archive `icelatte-<tag>-<target triple>.tar.gz`; the
+   organization `icelattedb` on GitHub and on Docker Hub — the bare login is another's
+   on both — the repository `icelattedb/icelattedb`, the images
+   `ghcr.io/icelattedb/icelattedb` and `icelattedb/icelattedb`; the site `icelatte.io`.
+   The IANA application of `DEC-59` names `icelatte` over `24042/tcp`. The codename
+   `uvdb` and the company are unchanged. The history is kept whole, and the rename is
+   `T-430.10` — before `M4.3` and before the third audit. Open, the owner's
+   (`ED-133`, `ED-134`): a search of the trademark registers for the new name, and the
+   former domain, which is not redirected to the new one.
 
 ## 11. Glossary
 
