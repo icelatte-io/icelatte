@@ -193,13 +193,14 @@
   push, linear history; `main contributions`: a pull request, one approval, the
   code owner's, threads resolved, `fmt`/`clippy-test`/`docs` strict, bypassed by
   the organization admin; `release tags` on `v*`: no deletion, no force push);
-  (5) Docker Hub: **a Docker ID takes letters and digits only**, so `icelatte-io`
-  is not one (this session's mistake, corrected by the owner) and `icelatte` is
-  another's; `icelattedb` is free and is the owner's preference — the image
-  `icelattedb/icelatte` — the repository `icelatte` under the Docker ID, the
-  owner's choice of 2026-12-19, so the image's last name is `icelatte` on both
-  registries (`icelatteio` was this session's
-  proposal and is free too). The browser's switches,
+  (5) Docker Hub (**done 2026-12-19**): **a Docker ID takes letters and digits
+  only**, so `icelatte-io` is not one (this session's mistake, corrected by the
+  owner) and `icelatte` is another's; the owner took `icelattedb` and made the
+  public repository `icelatte` under it — the image `icelattedb/icelatte`, so
+  the image's last name is `icelatte` on both registries; the access token is
+  in the repository's secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (set
+  2026-12-19; its expiry is not yet told — ask, and keep the rotation as a
+  recurring item). The browser's switches,
   the API having no word for them, set by the owner 2026-12-19 as reported:
   fork approval for external contributors (the repository's Actions page),
   immutable releases, and
@@ -222,7 +223,9 @@
 ## Immediate Next Actions
 
 1. **The rename — `T-430.10` (`DEC-67`), scheduled 2026-12-19; waits for the
-   owner's go.** Measured on the tree at `c74df35`: 291 tracked files, 4,540
+   owner's go.** The accounts are complete since 2026-12-19: the organization,
+   the repository and its configuration, Docker Hub, the two secrets.
+   Measured on the tree at `c74df35`: 291 tracked files, 4,540
    occurrences — 12 crates `icelatte-*`, 28 variables `ICELATTE_*`, 172 uses of the
    scheme, 429 of the system paths, 175 of the image names. The history is on
    `icelatte-io/icelatte` since 2026-12-19 as it is (a public repository, as the
