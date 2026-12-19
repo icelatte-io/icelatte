@@ -165,8 +165,11 @@
   by this session): `main` with its 287 commits and 48 tags are pushed; the two
   withdrawn `v0.1.0-alpha.*` tags stay in this clone and in
   `/tmp/opencode/icelatte-backup-20261219.bundle` alone (the bundle holds all 50
-  and `/tmp` loses it at boot). CI's first run on the new repository is #50485766708
-  (`15ea9d1`): the image job is expected red until the tree is renamed.
+  and `/tmp` loses it at boot). CI's first two runs on the new repository
+  (#50485766708, #50485853681): `fmt`, `clippy-test`, `docs` green;
+  `release-binaries` red — it pushes the image by digest to
+  `ghcr.io/icelatte-io/icelatte`, the former name — and `release-image` skipped
+  after it; the rename closes it.
   `icelatte.io` is registered by the owner. **The owner's choice (2026-12-19): the
   organization `icelatte-io`, the repository `icelatte`** — `icelatte-io` is free on
   GitHub, on Docker Hub and on every package registry (the bare `icelatte` is
@@ -175,14 +178,27 @@
   former configuration — nothing added**: (1) the organization (done); (2) the
   repository `icelatte-io/icelatte`, public, created by the owner (SHA-1, empty,
   the description pasted); its history pushed by this session; (3) `gh auth refresh
-  -h github.com -s admin:org,project` (done); (4) the configuration pass by API,
-  which waits on the owner's yes to the three lists below; (5) Docker Hub, the
-  namespace `icelatte-io` proposed. The owner's direction of 2026-12-19: invent nothing —
+  -h github.com -s admin:org,project` (done); (4) the configuration pass by API
+  (done 2026-12-19): website, Discussions, no merge commits, private vulnerability
+  reporting, 9 topics, 17 labels, milestone `v0.1.0-alpha.3`, the public *Roadmap*
+  project (`orgs/icelatte-io/projects/1`, Status = Planned / In progress / Done /
+  Parked, linked to the repository), the organization's allow-list of the
+  workflow's 8 actions, and the three rulesets — of the repository, the free plan
+  having none at the organization's level (`main history`: no deletion, no force
+  push, linear history; `main contributions`: a pull request, one approval, the
+  code owner's, threads resolved, `fmt`/`clippy-test`/`docs` strict, bypassed by
+  the organization admin; `release tags` on `v*`: no deletion, no force push);
+  (5) Docker Hub, the namespace `icelatte-io` proposed. The browser keeps, the API
+  having no word for them: fork approval (Actions), immutable releases, the
+  persistent interaction and pull request limits (Moderation settings); the wiki
+  was never written down and stays as GitHub's default, on. The owner's direction
+  of 2026-12-19: invent nothing —
   the former settings are replicated as they were. What the records do not hold —
   the 17 labels' names, the 9 topics, the allow-list's entries, the values of the
-  limits — cannot be read back, the former organization being deleted; proposals
-  are put to the owner. The former configuration is the list in the bullet
-  *repository governance and GitHub hardening* above, under the new names.
+  limits — could not be read back, the former organization being deleted: the
+  labels and the topics are this session's lists (replaceable in one command), the
+  allow-list is the workflow's own. The former configuration is the list in the
+  bullet *repository governance and GitHub hardening* above, under the new names.
 - **Aligned execution sequence (AGENTS rule 16):**
    `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.9 complete, in review) → T-430.10 (the rename, scheduled) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
@@ -193,8 +209,9 @@
    occurrences — 12 crates `icelatte-*`, 28 variables `ICELATTE_*`, 172 uses of the
    scheme, 429 of the system paths, 175 of the image names. The history is on
    `icelatte-io/icelatte` since 2026-12-19 as it is (a public repository, as the
-   former one was; the image job of the first run is red until the tree is
-   renamed — it names the former registries and the two secrets are not set);
+   former one was; `release-binaries` is red until the tree is renamed — it pushes
+   the image by digest under the former name — and `release-image` is skipped
+   after it; the three test jobs are green);
    the renamed tree follows, and the two withdrawn
    `v0.1.0-alpha.*` tags are
    not pushed — the job of a tag would publish the withdrawn name. The site
