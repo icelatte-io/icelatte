@@ -761,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "icelatte"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "arrow",
  "getrandom 0.4.3",
@@ -796,7 +796,7 @@ dependencies = [
 
 [[package]]
 name = "icelatte-admin"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "axum",
  "hyper",
@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "icelatte-cli"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "arrow",
  "icelatte",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "icelatte-client"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "arrow",
  "getrandom 0.4.3",
@@ -851,11 +851,11 @@ dependencies = [
 
 [[package]]
 name = "icelatte-core"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 
 [[package]]
 name = "icelatte-engine"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "icelatte-core",
  "icelatte-schema",
@@ -863,7 +863,7 @@ dependencies = [
 
 [[package]]
 name = "icelatte-pooler"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "arrow",
  "icelatte",
@@ -885,14 +885,14 @@ dependencies = [
 
 [[package]]
 name = "icelatte-schema"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "icelatte-core",
 ]
 
 [[package]]
 name = "icelatte-storage"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "icelatte-core",
  "icelatte-schema",
@@ -903,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "icelatte-tests"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "libc",
  "serde_json",
@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "icelatte-tx"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "icelatte-core",
  "icelatte-engine",
@@ -926,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "icelatte-validate"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "icelatte-core",
  "icelatte-engine",
@@ -935,7 +935,7 @@ dependencies = [
 
 [[package]]
 name = "icelatte-wire"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "arrow",
  "getrandom 0.4.3",

@@ -261,11 +261,13 @@
    folder under `~/Documents`; the three XDG places of the home directory; a
    recovery log there; the site's docker image of its gate; the Docker Hub
    profile's full name; this session's mapping scripts under
-   `/tmp/opencode/rename/`, on the owner's word. *Next:* (a) the cut of
-   `v0.1.0-alpha.3`, on the owner's
-   word after the trademark search (`ED-133`): the tag on the rewritten tip,
-   the release a Pre-release, the Docker Hub overview pasted from
-   `docker/hub-overview.md`, the IANA application. The site
+   `/tmp/opencode/rename/`, on the owner's word. *The cut (2026-12-19, on the owner's word):* `v0.1.0-alpha.2` tagged by `icelatte release
+   --cut --push` at the commit of the version and pushed; CI's run builds the archives
+   and the image and attaches them to a draft GitHub Release. **The owner's:** publish
+   the draft as a Pre-release and paste the overview (`docker/hub-overview.md`,
+   `ED-130`); the trademark search (`ED-133`) before it. `main` carries `0.1.0-alpha.3`
+   again, with an empty *Unreleased*. The third audit's kit (`ED-132`) follows the
+   published release: the auditor installs by the README's command. The site
    (`.local-research/site-architect/`) is told at the cut; its letter `07` (four
    corrected diagrams, one restored row in `concepts/when-to-use.md`) waits with it.
    The former domain is `ED-134`.

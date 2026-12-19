@@ -8,6 +8,8 @@ and, where a contract decision is involved, its DEC.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.2] — 2026-12-19
+
 ### Added
 
 - **The documentation the site needs (T-430.1–T-430.4, DEC-64).** A
@@ -1282,5 +1284,6 @@ Built and tested in isolation, before anything was assembled:
 - **M2**: `icelatte-engine` — state machines, the dependency algebra, propagation,
   the timer wheel, blockers; the validators R1–R13; the determinism oracle.
 
-[Unreleased]: https://github.com/icelatte-io/icelatte/compare/v0.1.0-alpha.1...HEAD
+[Unreleased]: https://github.com/icelatte-io/icelatte/compare/v0.1.0-alpha.2...HEAD
+[0.1.0-alpha.2]: https://github.com/icelatte-io/icelatte/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/icelatte-io/icelatte/releases/tag/v0.1.0-alpha.1

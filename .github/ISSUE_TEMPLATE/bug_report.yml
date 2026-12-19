@@ -13,7 +13,7 @@ body:
     attributes:
       label: IcelatteDB version
       description: Output of `icelatte --version` (and `icelatte-cli --version`), or the git commit SHA.
-      placeholder: "icelatte 0.1.0-alpha.2"
+      placeholder: "icelatte 0.1.0-alpha.3"
     validations:
       required: true
 

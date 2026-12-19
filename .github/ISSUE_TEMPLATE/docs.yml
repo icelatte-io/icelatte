@@ -16,7 +16,7 @@ body:
     attributes:
       label: IcelatteDB version
       description: Output of `icelatte --version`, if reporting a mismatch with observed behavior.
-      placeholder: "icelatte 0.1.0-alpha.2"
+      placeholder: "icelatte 0.1.0-alpha.3"
     validations:
       required: false
 
