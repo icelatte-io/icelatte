@@ -464,8 +464,10 @@ compliance time-travel (epoch reads + audit).
    `icelatte` under it, so the image's last name is `icelatte` on both registries).
    The IANA application of `DEC-59` names
    `icelatte` over `24042/tcp`. The codename
-   `uvdb` and the company are unchanged. The history is kept whole, and the rename is
-   `T-430.10` — before `M4.3` and before the third audit. Open, the owner's
+   `uvdb` and the company are unchanged. The history was rewritten under
+   the same rules, on the owner's word (2026-12-19): no commit message, no tag,
+   no path and no file names the former name. The rename is `T-430.10` — before
+   `M4.3` and before the third audit. Open, the owner's
    (`ED-133`, `ED-134`): a search of the trademark registers for the new name, and the
    former domain, which is not redirected to the new one.
 

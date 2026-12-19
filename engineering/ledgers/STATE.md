@@ -220,8 +220,8 @@
 
 ## Immediate Next Actions
 
-1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree is done
-   (2026-12-19), the history is next, then the cut.** The owner's direction:
+1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
+   history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
    spelling `IcelatteDB`. *Done:* the tree — 381 files, 7,064 occurrences, by
    nine ordered rules and the corrections by hand (`/tmp/opencode/rename/`:
@@ -232,18 +232,25 @@
    `examples/run.sh`; what a Host made before keeps — the task's row. The
    README, the Installation page and the Docker Hub overview name
    `0.1.0-alpha.3`, the version to cut; **no release exists until it is cut.**
-   *Next, in order:* (a) push the tree and read CI — `release-binaries` must
-   turn green under the new registry name, and the first push creates the GHCR
-   package, which the owner makes public; (b) the history: a fresh clone, the
-   same rules as `--replace-text` and `--replace-message`, the crate paths
-   renamed, the two withdrawn `v0.1.0-alpha.*` tags left out — proven on a dry
-   run (295 commits, 48 tags: no message, no tag, no path, no tree names it);
-   then one force-push with `main history`'s bypass lent for that minute and
-   taken back; (c) the clean-up of this machine — the stale build files, the
-   backup bundle on the owner's word, the folders of the owner that carry the
-   former name, this workspace's folder last; (d) the cut of `v0.1.0-alpha.3`,
-   on the owner's word after the trademark search (`ED-133`). The ledgers cite
-   no commit id since the rewrite changes every id. The site
+   *Also done (2026-12-19):* CI green on the renamed tree in every job — the
+   image is published under the new names on both registries (`edge`,
+   `sha-…` and `-dev`), the GHCR package public from its creation; one
+   timing-dependent test failed once on a runner and was green on the rerun
+   (`ED-137`). *The history:* rewritten — a fresh clone, the same rules as
+   `--replace-text` and `--replace-message`, the crate paths renamed, the two
+   withdrawn `v0.1.0-alpha.*` tags left out (they live in the backup bundle
+   alone); 297 commits and 48 tags, none naming it in a message, a tag, a path
+   or a tree; one force-push, `main history`'s bypass lent for that minute and
+   taken back; this clone is on the new history and holds none of the old
+   objects. The ledgers cite no commit id since. **The old commits stay
+   reachable on GitHub by their old ids until it collects them** — a request to
+   Support can purge them. *Next:* (a) the clean-up of this machine — the
+   stale build files, the backup bundle on the owner's word, the folders of the
+   owner that carry the former name (the list is in the report), this
+   workspace's folder last; (b) the cut of `v0.1.0-alpha.3`, on the owner's
+   word after the trademark search (`ED-133`): the tag on the rewritten tip,
+   the release a Pre-release, the Docker Hub overview pasted from
+   `docker/hub-overview.md`, the IANA application. The site
    (`.local-research/site-architect/`) is told at the cut; its letter `07` (four
    corrected diagrams, one restored row in `concepts/when-to-use.md`) waits with it.
    The former domain is `ED-134`.
