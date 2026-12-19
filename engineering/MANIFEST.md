@@ -457,8 +457,9 @@ compliance time-travel (epoch reads + audit).
    organization `icelatte-io` on GitHub — the bare login is another's — the repository
    `icelatte-io/icelatte`, the image `ghcr.io/icelatte-io/icelatte`; the site
    `icelatte.io`. The namespace of the mirror on Docker Hub is the owner's next
-   step: a Docker ID takes letters and digits only, so the organization's name
-   without its hyphen, `icelatteio`, is proposed (the image `icelatteio/icelatte`).
+   step: a Docker ID takes letters and digits only, so neither `icelatte-io` (its
+   hyphen) nor `icelatte` (another's since 2019) is one; `icelattedb` is free and
+   is the owner's preference (the image `icelattedb/icelattedb`, the former shape).
    The IANA application of `DEC-59` names
    `icelatte` over `24042/tcp`. The codename
    `uvdb` and the company are unchanged. The history is kept whole, and the rename is

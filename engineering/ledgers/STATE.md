@@ -194,9 +194,10 @@
   code owner's, threads resolved, `fmt`/`clippy-test`/`docs` strict, bypassed by
   the organization admin; `release tags` on `v*`: no deletion, no force push);
   (5) Docker Hub: **a Docker ID takes letters and digits only**, so `icelatte-io`
-  is not one (this session's mistake, corrected by the owner); `icelatteio` is
-  free on Docker Hub and everywhere else and is proposed — the image
-  `icelatteio/icelatte`. The browser's switches,
+  is not one (this session's mistake, corrected by the owner) and `icelatte` is
+  another's; `icelattedb` is free and is the owner's preference — the image
+  `icelattedb/icelattedb`, the former shape (`icelatteio` was this session's
+  proposal and is free too). The browser's switches,
   the API having no word for them, set by the owner 2026-12-19 as reported:
   fork approval for external contributors (the repository's Actions page),
   immutable releases, and
