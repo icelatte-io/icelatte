@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-19 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-20 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -213,10 +213,22 @@
   the 17 labels' names, the 9 topics, the allow-list's entries, the values of the
   limits — could not be read back, the former organization being deleted: the
   labels and the topics are this session's lists (replaceable in one command), the
-  allow-list is the workflow's own. The former configuration is the list in the
-  bullet *repository governance and GitHub hardening* above, under the new names.
+   allow-list is the workflow's own. The former configuration is the list in the
+   bullet *repository governance and GitHub hardening* above, under the new names.
+- **In review — `T-430.11`, the site's letters `07` and `08`, and the site told the
+  new name (2026-12-20):** the four files of `07` under `docs/assets/` — the SVG
+  as sent, the sources with `icelatte.io` in `about`; the ruling of `07` §3, read
+  in the kernel and probed on a scratch Host: true of every session that holds a
+  grant, with what the page did not say and says now — `ED-140` (the catalog's
+  refusal to a subject with no grant leaves no record; `T-430.12` proposed), the
+  embedded mode records no decision, and no command lists the records
+  (`BL-18`); `architecture.md` corrected (the decisions are in the journal, not
+  in the security log); the row of `when-to-use.md` written from the two pages;
+  `08`: the `/docs/search.json` row and the fifth rule of `docs-delivery.md` §8,
+  the gate refusing the site's own file names and the slug `search` (selftest
+  71; 9 of 9 mutants). The reply is the letter `09`, for the owner to relay.
 - **Aligned execution sequence (AGENTS rule 16):**
-   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.9 complete, in review) → T-430.10 (the rename, scheduled) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.11 complete, in review) → T-430.12 (proposed — waits for the owner's go) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
@@ -274,42 +286,33 @@
    hand from the draft's assets, as a user: `SHA256SUMS` matches; the bootstrap
    with the archive named installs three static binaries that answer
    `0.1.0-alpha.2`; a Host initialized from them answers the released tool over
-   its socket; a write commits; `verify` passes. The images of the version are
-   on both registries, and no tag is `latest`. The third audit's kit (`ED-132`) follows the
-   published release: the auditor installs by the README's command. The site
-   (`.local-research/site-architect/`) is told at the cut; its letter `07` (four
-   corrected diagrams, one restored row in `concepts/when-to-use.md`) waits with it.
-   The former domain is `ED-134`.
-2. **The auditor's kit is ready (2026-12-19, `ED-132`):**
-   `~/dev/isolated/icelatte-reports/001-2026-12-19-first-audit-kit/` — a new
-   mailbox, numbered from 001 on the owner's word. The kit is the guide and the
-   logs: no binary, no Docker file, no example; the auditor installs by the
-   README's command. Its report is of the release's own tree (`v0.1.0-alpha.2`,
-   commit `2baa219`): 1074 of 1074 and the four gates green; the kit's 14
-   client-facing sets hold 110 tests and 991 paired launches. The report is
-   kept as `.reports/008-2026-12-19-release-of-v0.1.0-alpha.2-2baa219`; the
-   tree of the tag was a worktree under `/tmp/opencode/kit-tree` (remove it
-   when nothing needs it). Read back as a stranger: the kit's own install
-   command installs `0.1.0-alpha.2`. Two things found on the way are in the
-   ledger: `ED-138` (fixed) and `ED-139` (open).
-   **Ready for the third audit session** (the owner opens it). Done
-   2026-12-16, in order: `T-430.1` (the reference sync and the link gate;
-   22 of 22 mutants), `T-430.2` (the bundle's contract with the site, the
-   convention of change notices, the amendment of `docs-delivery.md`; 29
-   killed, one equivalent documented), `T-430.3` (the pages: six fence tags,
-   22 blocks split, nine features tracked, `concepts/architecture.md`, the
-   gate of assets; 16 of 16), `T-430.4` (the release's assets by
-   `tools/release/assets.sh`, rehearsed twice on the runner: run #210 caught
-   the checksums naming `dist/<file>`, fixed; run #212 green, its artifacts
-    downloaded and tested — `sha256sum -c` OK, the bundle verified, installed,
-    statically linked, a Host served from them). Workspace: 1066+ tests
-    green, CI green. **Waiting on the site, by agreement:** the diagrams
-    are the site's to make and to send (`DEC-64`; their content specifications are
-    `02b-diagram-specifications.md`), committed under `docs/assets/` when they arrive;
-    and `03-comparison-ground.md`, which grounds `concepts/when-to-use.md` — that page
-   waits for it and nothing else does. The cut of `v0.1.0-alpha.2` is item
-   2's (`DEC-65`: before the audit, not after it); `M4.3` (`T-431`, the
-   first SDK) waits for the owner.
+    its socket; a write commits; `verify` passes. The images of the version are
+    on both registries, and no tag is `latest`. The third audit's kit (`ED-132`) follows the
+    published release: the auditor installs by the README's command. The site's
+    letters `07` and `08` are answered by `T-430.11`; its reply `09`
+    (`.local-research/site-architect/`) is the owner's to relay.
+    The former domain is `ED-134`.
+2. **The third audit — the report is in the mailbox (2026-12-20):** the kit
+    `~/dev/isolated/icelatte-reports/001-2026-12-19-first-audit-kit/` (a new
+    mailbox, numbered from 001 on the owner's word; the guide and the logs: no
+    binary, no Docker file, no example — the auditor installs by the README's
+    command) was handed to the audit session by the owner. Its report:
+    `~/dev/isolated/icelatte-reports/002-2026-12-20-end-user-audit-kit/AUDIT-REPORT.md`
+    with `evidence/` and `SHA256SUMS`, sealed 16:25 MSK. Verdict: ready for the
+    SDK stage — every installation path of the documentation reproduced
+    anonymously; the kit's counts verified to the byte except one. **F1**
+    (medium): the kit's guide and `tests/SUMMARY.md` say 55 `shell`/`script -`
+    sessions; the package holds 34. **F2**: `icelatte --version` prints the
+    usage block beside the version. **F3**: no documented way to remove the
+    three binaries. **F4**: `edge`, `sha-*` and `v`-prefixed tags on Docker Hub
+    that the documentation does not name. F5–F7 informational (`--version`
+    between two releases and the migration of the former name untested, a
+    littered lock file of a test, the legacy commit Status is `pending`).
+    **Not triaged** — with the plan, by the owner's word. The kit's own report
+    of the release's tree is `.reports/008-2026-12-19-release-of-v0.1.0-alpha.2-2baa219`
+    (1074 of 1074; 110 tests, 991 paired launches); `ED-138` fixed, `ED-139`
+    open. A container `icelatte` of `icelattedb/icelatte:0.1.0-alpha.2` runs on
+    this machine since 16:29 MSK — not this session's, left alone.
 3. **`DEC-66` (2026-12-18): pre-releases are labelled and nothing is `latest`
    before `1.0.0`.** **Withdrawn by `DEC-67` (2026-12-19):** the release of `0.1.0-alpha.2`, its
    images and its organization no longer exist; what follows is the record of
@@ -351,16 +354,26 @@
    the site's receiver is deployed, and the publishing of each release after
    its draft is reviewed.
 7. **The mailbox of the service accounts** (the owner's choice, 2026-12-17):
-   REG.RU's mail hosting carries `icelatte.io` — and is to carry `icelatte.io`
+   REG.RU's mail hosting carries the former domain — and is to carry `icelatte.io`
    the same way — MX `mxs1.reg.ru` (5),
    `mxs2.reg.ru` (10), SPF, DKIM (`dkim._domainkey`) and DMARC (`p=none`);
-   `docker@icelatte.io` is the Docker ID's address. Google Workspace cannot
+   the present Docker ID's address is not recorded here (the former ID's was
+   under the former domain). Google Workspace cannot
    be bought from this network (its sign-up answers 404); Zoho's page showed
    the owner sign-in only. One provider holds a domain's MX records at a
    time.
 
-## Session Notes (2026-12-13 → 2026-12-17)
+## Session Notes (2026-12-13 → 2026-12-20)
 
+- **2026-12-20, the session restarted after the workspace folder took the new
+  name:** nothing was lost — tree clean at `4964161`, `main` == `origin/main`,
+  CI green. A renamed folder ends a session's binding to it: the session is
+  opened in the new path. The rename of `T-430.10` had rewritten one sentence
+  of this file that spoke *about* the former name into a tautology (item 7);
+  repaired — a mechanical rename does not know which sentences mean the name
+  and which mention it. The probes of `T-430.11` ran under scratch bases from
+  a script whose `trap` stops the Host and removes the scratch
+  (`/tmp/opencode/t43011-probe*.sh`); the Auditor's container was left alone.
 - **2026-12-17, a power break, and the resume:** nothing tracked was lost — tree
   clean, `main` == `origin/main`, CI #213 green, no Host or unit left
   running. `/tmp/opencode` was wiped: the mutation copy, the CI repro scripts and
