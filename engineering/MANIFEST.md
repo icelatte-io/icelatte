@@ -473,6 +473,21 @@ compliance time-travel (epoch reads + audit).
    `M4.3` and before the third audit. Open, the owner's
    (`ED-133`, `ED-134`): a search of the trademark registers for the new name, and the
    former domain, which is not redirected to the new one.
+   `DEC-68` (2026-12-20, the owner's direction; the third external audit's two reports —
+   the end-user audit `AUDIT-REPORT.md`, F1–F7, and its human gate
+   `HUMAN-GATE-REPORT-2026-12-20.md`, H1–H4 — read the day each was sealed, every finding
+   verified against the tree): every finding is fixed in `0.1.0-alpha.3`, the next
+   pre-release, before the SDK stage opens. The gate's questions are so answered: `schema
+   plan` is width-aware before the SDK, through a designed presentation layer and not a
+   patch of the width — researched first (`engineering/research/terminal-presentation-survey.md`)
+   and designed (`engineering/TERMINAL-PRESENTATION.md`, proposed until the task that
+   builds it is reviewed); the shell's history, its help and its refusals are fixed before
+   the SDK, from the same design. Scheduled as `T-430.13`–`T-430.22`; the cut of
+   `v0.1.0-alpha.3` follows them. Of the same day, before: `T-430.11` (the site's letters
+   `07` and `08` answered; the ruling on the decision records) and `T-430.12` (the one
+   refusal that wrote nothing, `ED-140`, journaled). Open, the owner's: `SQ-92` — whether
+   `HISTORY` and `BLOCKERS` of a node that is not there are `NOT_FOUND` (`DEC-69`,
+   proposed); `T-430.16` waits on it.
 
 ## 11. Glossary
 

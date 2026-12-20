@@ -236,11 +236,29 @@
   180 s; the page lost *in this version all but one*. Found on the way:
   `ED-141` (the conflict clock is not carried by a checkpoint — harmless,
   recorded).
+- **Scheduled — the third audit's fixes, `T-430.13`–`T-430.22` (2026-12-20,
+  `DEC-68`: every finding of both reports fixed in `0.1.0-alpha.3`, before the
+  SDK stage):** H2 the shell's history; H1 the terminal presentation — the
+  research `engineering/research/terminal-presentation-survey.md` (fourteen
+  public sources, read on the day) and the design
+  `engineering/TERMINAL-PRESENTATION.md` (proposed; *In force* at the review
+  of `T-430.14`); H3 and H4 the shell's help and refusal prose; H4-d a read of
+  a node that is not there (`SQ-92` open — the owner's); F2 `--version` of the
+  server and the pooler; F3 the removal of the binaries; F4 the image's tags;
+  F1 the kit's counts; F6 a test's lock file; F5 the next kit's evidence.
+  F7 (the legacy commit Status is `pending` with no statuses): nothing to do —
+  the repository reports through check-runs.
 - **Aligned execution sequence (AGENTS rule 16):**
-   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.12 complete, in review) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.12 complete, in review) → T-430.13..T-430.22 (scheduled — the third audit's fixes, for `0.1.0-alpha.3`) → the cut of `v0.1.0-alpha.3` (on the owner's word) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
+0. **`T-430.13` on the owner's word — then `T-430.14` to `T-430.22` in order
+   (the third audit's fixes, `DEC-68`).** The owner reviews two things first: the
+   design `engineering/TERMINAL-PRESENTATION.md` (it becomes *In force* with
+   `T-430.14`) and `SQ-92` (`DEC-69`: `HISTORY` and `BLOCKERS` of a node that is
+   not there — `NOT_FOUND`, proposed). Then the cut of `v0.1.0-alpha.3` with its
+   kit (`T-430.22`), then `M4.3`.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
@@ -322,6 +340,22 @@
     (1074 of 1074; 110 tests, 991 paired launches); `ED-138` fixed, `ED-139`
     open. A container `icelatte` of `icelattedb/icelatte:0.1.0-alpha.2` runs on
     this machine since 16:29 MSK — not this session's, left alone.
+    **The human gate's report** (the audit's second stage, UI/UX, hands-on
+    with the owner): `HUMAN-GATE-REPORT-2026-12-20.md` in the same folder,
+    sealed 17:11 MSK, its evidence under `evidence/human-gate/` (two
+    screenshots, five pty probes). H1 (high): the worded `schema plan` is
+    unreadable on a narrow terminal — the table is never narrower than its
+    widest cell and the terminal breaks it; the gate asks for a designed
+    presentation layer, not a width patch. H2 (high): Down in the shell walks
+    the history backwards and clears the line — `History::forward`
+    (`cli/src/lineedit.rs`) steps to the older entry; no test ever pressed
+    `DOWN`. H3 (high): `help`, `--help` and `status --help` are dead ends in a
+    session; nothing names `.help`. H4: the session drops the trust-boundary
+    prose the one-shot has (`user`, `audit`); two help vocabularies; one-shot
+    concepts in a session's refusals; `history 999` prints nothing; no help
+    per verb; `exit`/`quit` unknown. **Every finding verified against the
+    tree and the evidence the same day; triaged as `DEC-68`, scheduled
+    `T-430.13`–`T-430.22`.** The auditor's session is closed for the day.
 3. **`DEC-66` (2026-12-18): pre-releases are labelled and nothing is `latest`
    before `1.0.0`.** **Withdrawn by `DEC-67` (2026-12-19):** the release of `0.1.0-alpha.2`, its
    images and its organization no longer exist; what follows is the record of
