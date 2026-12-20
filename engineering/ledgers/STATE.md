@@ -219,16 +219,25 @@
   new name (2026-12-20):** the four files of `07` under `docs/assets/` — the SVG
   as sent, the sources with `icelatte.io` in `about`; the ruling of `07` §3, read
   in the kernel and probed on a scratch Host: true of every session that holds a
-  grant, with what the page did not say and says now — `ED-140` (the catalog's
-  refusal to a subject with no grant leaves no record; `T-430.12` proposed), the
+  grant, with what the page did not say and says now — the catalog's refusal to
+  a subject with no grant left no record (`ED-140`, closed the same day by
+  `T-430.12`), the
   embedded mode records no decision, and no command lists the records
   (`BL-18`); `architecture.md` corrected (the decisions are in the journal, not
   in the security log); the row of `when-to-use.md` written from the two pages;
   `08`: the `/docs/search.json` row and the fifth rule of `docs-delivery.md` §8,
   the gate refusing the site's own file names and the slug `search` (selftest
   71; 9 of 9 mutants). The reply is the letter `09`, for the owner to relay.
+- **In review — `T-430.12`, the refusal of the catalog is journaled (`ED-140`,
+  2026-12-20, on the owner's go):** `authorize_schema_read` commits its
+  refusal as a refused read does — one `AUTHZ {deny, SCHEMA_READ}`, a unit of
+  its own; two tests of `kernel_authz`, one of `schema_plane`, the oracle's
+  stranger asking for the catalog; 8 of 8 mutants; the workspace 1077 green in
+  180 s; the page lost *in this version all but one*. Found on the way:
+  `ED-141` (the conflict clock is not carried by a checkpoint — harmless,
+  recorded).
 - **Aligned execution sequence (AGENTS rule 16):**
-   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.11 complete, in review) → T-430.12 (proposed — waits for the owner's go) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.12 complete, in review) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
@@ -374,6 +383,9 @@
   and which mention it. The probes of `T-430.11` ran under scratch bases from
   a script whose `trap` stops the Host and removes the scratch
   (`/tmp/opencode/t43011-probe*.sh`); the Auditor's container was left alone.
+  The workspace suite runs detached by `tools/mutation/stress.sh 1` (180 s
+  here, 145 test binaries) and is polled by `wait_on.sh stress 60`; a kernel
+  change gets the local run as well as CI's.
 - **2026-12-17, a power break, and the resume:** nothing tracked was lost — tree
   clean, `main` == `origin/main`, CI #213 green, no Host or unit left
   running. `/tmp/opencode` was wiped: the mutation copy, the CI repro scripts and
