@@ -47,7 +47,7 @@ A node's state moves only through a declared transition — fired by an action, 
 
 ## The listeners, and security in the kernel
 
-The Host listens on a Unix socket and, when asked, on TCP with STARTTLS. For each listener the **policy table** decides which subjects may authenticate and how: by a password (SCRAM-SHA-256), by a client certificate, by the pooler's token, or by the credentials the kernel gives a local socket's peer. Every command of a session is then checked in the kernel against the subject's **grants** over the containment tree — there is no path around it, for the tool is checked like any other client. Every decision is journaled to the **security log**, which exports with a digest and verifies.
+The Host listens on a Unix socket and, when asked, on TCP with STARTTLS. For each listener the **policy table** decides which subjects may authenticate and how: by a password (SCRAM-SHA-256), by a client certificate, by the pooler's token, or by the credentials the kernel gives a local socket's peer. Every command of a session is then checked in the kernel against the subject's **grants** over the containment tree — there is no path around it, for the tool is checked like any other client. Every decision on a command, allowed or refused, is written to the database's journal. The Host's **security log** carries the authentications and the changes to subjects; it exports with a digest and verifies.
 
 Beside the data plane there is an **admin plane**, over TLS at origin with a client certificate: health, metrics and schema administration for operators. Its subjects and its certificate are the operator's to create.
 

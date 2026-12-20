@@ -31,7 +31,8 @@ CHANGELOG.md                included in every bundle (the manifest's `include`)
 Every page is GitHub-flavored Markdown with a front matter of four required
 keys — `title`, `description`, `slug`, `category` — and, on the three pages
 generated from the code, `generated: true`. `slug` is the page's path without
-the extension; `category` is its section. A page may embed a file verbatim:
+the extension; `category` is its section; and `search` is no page's slug
+(section 8). A page may embed a file verbatim:
 
 ````text
 <!-- include: examples/workflow/schema.txt -->
@@ -331,8 +332,8 @@ stored and fetch what differs.
 ## 8. Addresses and caching
 
 The site serves the documentation at these addresses, and no others; the
-`Cache-Control` of each is the contract's. (The site's decisions `DEC-20` and
-`DEC-23`, agreed here.)
+`Cache-Control` of each is the contract's. (The site's decisions `DEC-20`,
+`DEC-23` and `DEC-26`, agreed here.)
 
 | Address | What it is | `Cache-Control` |
 |---|---|---|
@@ -343,8 +344,9 @@ The site serves the documentation at these addresses, and no others; the
 | `/docs/CHANGELOG`, and the same under `/docs/next` and `/docs/v<version>` | A Markdown file the bundle includes, served as a page | as its channel |
 | `/docs/<channel>/examples/<path>`, `/docs/<channel>/assets/<file>` | A file of the bundle that is not a page, from the day the bundle carries one | as its channel |
 | `/docs/versions.json` (the site's own list) | — | `public, s-maxage=60` |
+| `/docs/search.json`, and the same under `/docs/next` and `/docs/v<version>` (the site's own file of words, for its search) | — | as its channel |
 
-Four rules the addresses keep:
+Five rules the addresses keep:
 
 1. **`latest` has no word of its own.** `/docs/latest` is a permanent redirect
    to `/docs`; `/docs/latest/<slug>` is no address. The page of a version is
@@ -356,6 +358,12 @@ Four rules the addresses keep:
    under its banner. A tag whose release is a draft, or that has no release,
    is refused with `404` and never served, so that no address of a version
    ever changes what it holds.
+5. **The site's own files are no names of a bundle.** `/docs/versions.json`
+   and `/docs/search.json` are the site's: it answers them before any file of
+   a bundle, so a member of either name would be carried and never served. A
+   bundle holds no file named `versions.json` or `search.json` — under
+   `docs/`, among the included files or among the embedded ones — and
+   `search` is no page's slug. The gate refuses both.
 
 A page of the documentation varies by path alone, never by a cookie, and is
 the first HTML the proxies may cache. **Failure isolation:** when GitHub is

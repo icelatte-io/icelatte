@@ -1,19 +1,51 @@
 {
   "kind": "journal",
   "title": "The journal, a row of segment files of framed records, with two checkpoints marked across it; what a checkpoint writes beside it: the snapshot, the parts and the manifest, with the staging tail that the next checkpoint folds into new parts. Under the figure, the replay of a restart: from the last snapshot back to the journal at the checkpoint that wrote it, and on to its end.",
-  "about": "Stands in docs/concepts/storage-and-durability.md, at \"Checkpoints\". Its content is 02b-diagram-specifications.md, section 3. The file is made from this source by the site (scripts/diagrams/build.mjs of icelatte.io); edit this file, and ask for the SVG to be made again.",
-  "segments": ["journal/000000000009.log", "journal/000000000010.log", "journal/000000000011.log", "journal/000000000012.log"],
+  "about": "Stands in docs/concepts/storage-and-durability.md, at \"Checkpoints\". Made from this source by the documentation site (icelatte.io, scripts/diagrams): change this file, and never the SVG, and ask for the SVG to be made again.",
+  "segments": [
+    "journal/000000000009.log",
+    "journal/000000000010.log",
+    "journal/000000000011.log",
+    "journal/000000000012.log"
+  ],
   "append": "append-only, synced before it is answered",
   "checkpoints": [
-    { "after": 1, "lines": ["a checkpoint is explicit, or comes when the journal has grown by", "`storage.checkpoint_journal_bytes`. A second mark: they come again."] },
-    { "after": 2 }
+    {
+      "after": 1,
+      "lines": [
+        "a checkpoint is explicit, or comes when the journal has grown by",
+        "`storage.checkpoint_journal_bytes`. A second mark: they come again."
+      ]
+    },
+    {
+      "after": 2
+    }
   ],
   "writes": [
-    { "name": "snapshot.v3", "note": ["the structure"] },
-    { "name": "parts/", "note": ["columnar parts: one per graph and attribute, immutable"] },
-    { "name": "MANIFEST", "note": ["names them, in a new generation"] }
+    {
+      "name": "snapshot.v3",
+      "note": [
+        "the structure"
+      ]
+    },
+    {
+      "name": "parts/",
+      "note": [
+        "columnar parts: one per graph and attribute, immutable"
+      ]
+    },
+    {
+      "name": "MANIFEST",
+      "note": [
+        "names them, in a new generation"
+      ]
+    }
   ],
-  "tail": ["the staging tail: cells written since the", "last checkpoint, and read as one with the parts;", "at the next checkpoint it becomes new parts"],
+  "tail": [
+    "the staging tail: cells written since the",
+    "last checkpoint, and read as one with the parts;",
+    "at the next checkpoint it becomes new parts"
+  ],
   "replay": [
     "At a restart the journal is replayed from the checkpoint that wrote the last",
     "snapshot, and on to its end: the same records give the same state.",

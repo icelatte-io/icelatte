@@ -16,7 +16,8 @@ read; the bundle is what a release carries to the documentation site
            vocabulary, a link into `engineering/`, a first- or second-person
            pronoun, or a non-Latin script in `README.md` or under `docs/`; an
            embedded block that differs from its file; a link that resolves to
-           nothing.
+           nothing; a file of a bundle named as the site's own files
+           (`versions.json`, `search.json`), or a page slugged `search`.
   embed    rewrites every `<!-- include: PATH -->` block from PATH, relative
            to the repository root.
   selftest the gate against copies of the tree it gates, each changed in
@@ -47,6 +48,11 @@ README = ROOT / "README.md"
 CATEGORIES = {"getting-started", "concepts", "guides", "tutorials", "reference", "notices", "index"}
 # The section of notices stands last in the navigation.
 NOTICES = "notices"
+# The site's own files, and the slug of its search (`docs-delivery.md` §8): the site
+# answers them before any file of a bundle, so a bundle holds neither name and no page
+# has the slug.
+SITE_FILES = {"versions.json", "search.json"}
+SITE_SLUG = "search"
 # A tracked feature's id, and a version a notice may name (`next` too).
 FEATURE_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 VERSION = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
@@ -469,9 +475,38 @@ def check_assets(report):
                         report.fail(rel(path), f"names `{token}`, which is no token of the site")
                     if not fallback:
                         report.fail(rel(path), f"`{token}` is written without a literal fallback")
-            for match in VAR.finditer(element.text or ""):
-                if match.group(1) not in ASSET_TOKENS:
-                    report.fail(rel(path), f"names `{match.group(1)}`, which is no token of the site")
+                for match in VAR.finditer(element.text or ""):
+                    if match.group(1) not in ASSET_TOKENS:
+                        report.fail(rel(path), f"names `{match.group(1)}`, which is no token of the site")
+
+
+def bundle_members():
+    """Every file a bundle holds, as the builder packs them (`docs-delivery.md` §4): `docs/`,
+    the files the manifest includes, and every file a page embeds."""
+    members = [path for path in DOCS.rglob("*") if path.is_file()]
+    if MANIFEST.is_file():
+        try:
+            manifest = json.loads(MANIFEST.read_text())
+        except ValueError:
+            manifest = {}
+        included = manifest.get("include") if isinstance(manifest, dict) else None
+        members += [ROOT / extra for extra in (included if isinstance(included, list) else []) if isinstance(extra, str)]
+    for path in markdown_pages():
+        for match in re.finditer(r"<!-- include: ([^ ]+) -->", path.read_text()):
+            members.append(ROOT / match.group(1))
+    return members
+
+
+def check_addresses(report):
+    """The site's own addresses (`docs-delivery.md` §8): the site answers `versions.json` and
+    `search.json` before any file of a bundle, so a bundle holds no file of either name; and
+    `search` is no page's slug."""
+    for path in bundle_members():
+        if path.name in SITE_FILES:
+            report.fail(rel(path), f"is named as the site's own file `{path.name}`: the site answers that address before any file of a bundle — another name")
+    for path in markdown_pages():
+        if slug_of(path) == SITE_SLUG:
+            report.fail(rel(path), f"has the slug `{SITE_SLUG}`: `/docs/{SITE_SLUG}.json` is the site's own address — another slug")
 
 
 def check(report):
@@ -480,6 +515,7 @@ def check(report):
     check_includes(report)
     check_fences(report)
     check_assets(report)
+    check_addresses(report)
     check_notices(report, manifest)
     check_links(report, manifest)
     report.done()
@@ -688,6 +724,10 @@ def selftest():
             sys.exit(f"docs.py selftest failed: the unchanged copy does not pass:\n{report}")
         checks += 1
 
+        # The contract names what the gate refuses (`docs-delivery.md` §8).
+        contract = (ROOT / "engineering/docs-delivery.md").read_text()
+        ok(all(f"`{name}`" in contract for name in sorted(SITE_FILES)) and f"`{SITE_SLUG}` is no page's slug" in contract, "the contract names the site's own files and the slug")
+
         page = "docs/concepts/data-model.md"
         case("vocabulary", lambda w: (w / page).write_text((w / page).read_text() + "\nSee SPEC-02 §12.16.\n"), "internal vocabulary `SPEC-02`")
         case("milestone", lambda w: (w / "README.md").write_text((w / "README.md").read_text() + "\nDelivered in M4.1.\n"), "internal vocabulary `M4.1`")
@@ -752,6 +792,38 @@ def selftest():
         case("asset-large", lambda w: asset(w, '<svg xmlns="http://www.w3.org/2000/svg"><!-- ' + "x" * 110000 + ' --></svg>'), "is over 100 KB")
         case("asset-stray", lambda w: (asset(w, good_svg), (w / "docs/assets/notes.txt").write_text("a note")), "beside no diagram")
         case("asset-ill-formed", lambda w: asset(w, "<svg><rect></svg>"), "is not well-formed XML")
+
+        # The site's own addresses (`docs-delivery.md` §8).
+        def listed(w, slug, category):
+            # A page under docs/, in the manifest's section of its category and in the index.
+            path = w / f"docs/{slug}.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"---\ntitle: A page\ndescription: A page the selftest lists\nslug: {slug}\ncategory: {category}\n---\n\n# A page\n")
+            manifest = json.loads((w / "docs/manifest.json").read_text())
+            next(item for item in manifest["sections"] if item["id"] == category)["pages"].append(slug)
+            (w / "docs/manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+            index = w / "docs/README.md"
+            index.write_text(index.read_text() + f"\n- [A page]({slug}.md)\n")
+
+        def included(w, name):
+            # A file outside docs/ that the manifest includes travels at the bundle's root.
+            (w / name).write_text("{}\n")
+            manifest = json.loads((w / "docs/manifest.json").read_text())
+            manifest["include"].append(name)
+            (w / "docs/manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+
+        def embedded(w, name):
+            # A page embeds a file of that name, and the block is the file.
+            (w / name).parent.mkdir(parents=True, exist_ok=True)
+            (w / name).write_text("{}\n")
+            (w / "docs/concepts/data-model.md").write_text((w / "docs/concepts/data-model.md").read_text() + f"\n<!-- include: {name} -->\n```json\n{{}}\n```\n")
+
+        case("site-file", lambda w: (w / "docs/search.json").write_text("{}\n"), "is named as the site's own file `search.json`")
+        case("site-file-versions", lambda w: (w / "docs/versions.json").write_text("[]\n"), "is named as the site's own file `versions.json`")
+        case("site-file-included", lambda w: included(w, "search.json"), "search.json: is named as the site's own file")
+        case("site-file-embedded", lambda w: embedded(w, "examples/search.json"), "examples/search.json: is named as the site's own file")
+        case("site-slug", lambda w: listed(w, "search", "concepts"), "has the slug `search`")
+        lets("site-slug-nested", lambda w: listed(w, "reference/search", "reference"), "a page slugged `reference/search`")
 
         # The convention of change notices (`docs-delivery.md` §5.2).
         concept = "docs/concepts/state-machines.md"

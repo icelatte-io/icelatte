@@ -131,7 +131,7 @@ Measurements and embeddings, beside an operational store.
 | What can a caller learn from a refusal? | "Every failure is the same answer" — `AUTH_FAILED`; repeated failures start a cooldown | [Authentication methods](security-and-grants.md#authentication-methods) |
 | How fine is a right? | A role is a named set of scopes; a grant covers a node, a graph or the database and "everything below its target" | [Scopes](security-and-grants.md#scopes) |
 | Is there a way around the checks? | On a served Host, no. In the embedded mode "there is no authentication and no grant check" | [The listeners, and security in the kernel](architecture.md#the-listeners-and-security-in-the-kernel), [The embedded mode](security-and-grants.md#the-embedded-mode) |
-| Can a decision be audited? | Every change to a subject is an event of the security audit log, which exports with a digest and is verified | [Audit logging](../guides/audit-logging.md#export-and-verify) |
+| Can a decision be audited? | Yes, for a session that holds a grant. "Every decision on a command, allowed or refused, is written to the database's journal; so is a refused read" — and "in this version no command of the tool lists them". The Host's security log "carries the authentications and the changes to subjects; it exports with a digest and verifies" | [A grant covers everything below its target](security-and-grants.md#a-grant-covers-everything-below-its-target), [The listeners, and security in the kernel](architecture.md#the-listeners-and-security-in-the-kernel) |
 | Is the wire private? | TCP with STARTTLS; the admin plane over TLS at origin | [The listeners, and security in the kernel](architecture.md#the-listeners-and-security-in-the-kernel) |
 
 ### Of a system of agents
@@ -157,7 +157,7 @@ Measurements and embeddings, beside an operational store.
 
 ## What is not in this version
 
-Some limits are of the design and will not change; three are of this version only.
+Some limits are of the design and will not change; six are of this version only.
 
 - **Of the design.** No query language and no planner: reads are commands, scripts, cursors and watches. No code inside the database. No document store. No state written directly. No command that mixes the two relations of a node.
 - **Of this version.**
@@ -166,6 +166,7 @@ Some limits are of the design and will not change; three are of this version onl
   - **Writes in several places.** Nothing is distributed, and nothing references across databases.
   - **A similarity search over vectors.** The kernels are `latest`, `top` and `agg`.
   - **A measured number.** None is published with this version, and none is claimed here.
+  - **The decisions of a session, read back.** "Every decision on a command, allowed or refused, is written to the database's journal; so is a refused read" — and "in this version no command of the tool lists them". One refused read is not written, in this version: "the refusal of the schema to a subject that holds no grant at all leaves no record".
 
 One sentence saves an evaluator a doubt. The promise of the design is that replaying a journal rebuilds the same state, every time — `verify` proves it of one replay. In alpha, the files a version writes may change in the next: that is a statement about versions, not about replay, and the [installation](../getting-started/installation.md#upgrading) page says what to do before an upgrade.
 

@@ -8,6 +8,30 @@ and, where a contract decision is involved, its DEC.
 
 ## [Unreleased]
 
+### Changed
+
+- **The site's own files, and three pages corrected (T-430.11, DEC-64).** The
+  documentation gate refuses a file of a bundle named as the documentation
+  site's own files — `versions.json`, `search.json` — and a page slugged
+  `search`; the contract with the site names the site's search file and the
+  rule that keeps those names out of a bundle. *Security and grants* says what
+  the journal holds of a session's commands — every decision, allowed or
+  refused, and every refused read — and what it holds not: an allowed read; the
+  refusal of the schema to a subject that holds no grant at all, in this
+  version; and the embedded mode, which checks no grant. The records stay
+  through a checkpoint, and no command of the tool lists them yet. *Architecture*
+  no longer says the decisions are in the security log, which carries the
+  authentications and the changes to subjects. *When to use* answers *Can a
+  decision be audited?* from those pages, and names the decisions, read back,
+  among what is not in this version. The three diagrams of the concepts carry
+  the site's corrected title and its caption of `guard`, and their sources no
+  longer name a letter of the correspondence.
+
+### Fixed
+
+- *When to use* said that three limits were of this version, and listed five
+  (T-430.11).
+
 ## [0.1.0-alpha.2] — 2026-12-19
 
 ### Added

@@ -1,18 +1,141 @@
 {
   "kind": "figures",
-  "title": "The eight kinds of dependency edge, one figure each: sources at the left, the target at the right, and from each source a line that lands on the target. A filled green circle is a source that has succeeded; a hollow one has not; an amber ring is a source in a state. and: two sources, both succeeded. or: one succeeded, one not. kofn: three sources, two succeeded, k is 2. weighted: two sources with weights 0.6 and 0.4. guard: a source in a state, firing a transition on the target. inhibit: an edge that ends in a bar, a veto. xor: one branch proceeds and the other is faint. mirror: the target takes the state of its source.",
-  "about": "Stands in docs/concepts/dependencies-and-guards.md, at \"The eight kinds\". Its content is 02b-diagram-specifications.md, section 2. The file is made from this source by the site (scripts/diagrams/build.mjs of icelatte.io); edit this file, and ask for the SVG to be made again.",
+  "title": "The eight kinds of dependency edge, one figure each: sources at the left, the target at the right, and from each source a line that lands on the target. A filled green circle is a source that has succeeded; a hollow one has not; an amber ring is a source in a state. The kinds, in order: and, two sources, both succeeded; or, one succeeded, one not; kofn, three sources, two succeeded, with k = 2; weighted, two sources, with 0.6 and 0.4; guard, a source in a state, firing a transition on the target; inhibit, an edge that ends in a bar, a veto; xor, one branch proceeds and the other is faint; mirror, the target takes the state of its source.",
+  "about": "Stands in docs/concepts/dependencies-and-guards.md, at \"The eight kinds\". Made from this source by the documentation site (icelatte.io, scripts/diagrams): change this file, and never the SVG, and ask for the SVG to be made again.",
   "columns": 4,
-  "head": ["source", "target"],
+  "head": [
+    "source",
+    "target"
+  ],
   "figures": [
-    { "name": "and", "sources": [{ "mark": "succeeded" }, { "mark": "succeeded" }], "caption": ["every source", "has succeeded"] },
-    { "name": "or", "sources": [{ "mark": "succeeded" }, { "mark": "not" }], "caption": ["at least one", "has succeeded"] },
-    { "name": "kofn", "sources": [{ "mark": "succeeded" }, { "mark": "succeeded" }, { "mark": "not" }], "label": "k = 2", "caption": ["at least k of them"] },
-    { "name": "weighted", "sources": [{ "mark": "succeeded", "edge": "0.6" }, { "mark": "succeeded", "edge": "0.4" }], "caption": ["the succeeded carry", "the whole weight, and", "the weights into one", "target share one"] },
-    { "name": "guard", "sources": [{ "mark": "state", "state": "σ" }], "label": "τ", "caption": ["when the source is", "in `σ`, the transition", "`τ` fires on the target"] },
-    { "name": "inhibit", "sources": [{ "mark": "not" }], "bar": true, "caption": ["a veto: the target", "is held back while", "its source has not", "succeeded"] },
-    { "name": "xor", "sources": [{ "mark": "succeeded" }, { "mark": "faint" }], "caption": ["exactly one of the", "branches proceeds"] },
-    { "name": "mirror", "sources": [{ "mark": "state", "state": "σ" }], "target": "σ", "caption": ["the target takes", "every state its", "source reaches"] }
+    {
+      "name": "and",
+      "sources": [
+        {
+          "mark": "succeeded"
+        },
+        {
+          "mark": "succeeded"
+        }
+      ],
+      "caption": [
+        "every source",
+        "has succeeded"
+      ]
+    },
+    {
+      "name": "or",
+      "sources": [
+        {
+          "mark": "succeeded"
+        },
+        {
+          "mark": "not"
+        }
+      ],
+      "caption": [
+        "at least one",
+        "has succeeded"
+      ]
+    },
+    {
+      "name": "kofn",
+      "sources": [
+        {
+          "mark": "succeeded"
+        },
+        {
+          "mark": "succeeded"
+        },
+        {
+          "mark": "not"
+        }
+      ],
+      "label": "k = 2",
+      "caption": [
+        "at least k of them"
+      ]
+    },
+    {
+      "name": "weighted",
+      "sources": [
+        {
+          "mark": "succeeded",
+          "edge": "0.6"
+        },
+        {
+          "mark": "succeeded",
+          "edge": "0.4"
+        }
+      ],
+      "caption": [
+        "the succeeded carry",
+        "the whole weight, and",
+        "the weights into one",
+        "target share one"
+      ]
+    },
+    {
+      "name": "guard",
+      "sources": [
+        {
+          "mark": "state",
+          "state": "σ"
+        }
+      ],
+      "label": "τ",
+      "caption": [
+        "when the source is in `σ`",
+        "and the predicate holds",
+        "on it, the transition `τ`",
+        "fires on the target"
+      ]
+    },
+    {
+      "name": "inhibit",
+      "sources": [
+        {
+          "mark": "not"
+        }
+      ],
+      "bar": true,
+      "caption": [
+        "a veto: the target",
+        "is held back while",
+        "its source has not",
+        "succeeded"
+      ]
+    },
+    {
+      "name": "xor",
+      "sources": [
+        {
+          "mark": "succeeded"
+        },
+        {
+          "mark": "faint"
+        }
+      ],
+      "caption": [
+        "exactly one of the",
+        "branches proceeds"
+      ]
+    },
+    {
+      "name": "mirror",
+      "sources": [
+        {
+          "mark": "state",
+          "state": "σ"
+        }
+      ],
+      "target": "σ",
+      "caption": [
+        "the target takes",
+        "every state its",
+        "source reaches"
+      ]
+    }
   ],
   "notes": [
     "An edge says how the target depends on its source.",

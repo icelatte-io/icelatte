@@ -106,7 +106,7 @@ icelatte-cli: FORBIDDEN: subject `bob` may not `write_attribute`: node 1 — no 
 icelatte-cli: FORBIDDEN: subject `bob` may not `administer`: the database — no grant covering the database with `administer`
 ```
 
-A subject with no grant at all sees nothing — not even the schema. A read is refused by name when it names an uncovered node, graph or scope; a watch delivers only what the subject is allowed to read. Every decision on a command, allowed or refused, is written to the database's journal; so is a refused read. A revoke applies to the next command a session sends.
+A subject with no grant at all sees nothing — not even the schema. A read is refused by name when it names an uncovered node, graph or scope; a watch delivers only what the subject is allowed to read. Every decision on a command, allowed or refused, is written to the database's journal; so is a refused read — in this version all but one: the refusal of the schema to a subject that holds no grant at all leaves no record. An allowed read leaves none either. The records stay through a checkpoint, and in this version no command of the tool lists them. The [embedded mode](#the-embedded-mode) checks no grant and records no decision. A revoke applies to the next command a session sends.
 
 ## The embedded mode
 
