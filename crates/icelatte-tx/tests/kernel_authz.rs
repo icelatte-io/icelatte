@@ -1108,6 +1108,201 @@ fn an_operators_verb_asks_administer_and_a_refusal_is_journaled() {
     assert_eq!((subject.as_str(), command.as_str()), ("boss", "REINDEX"));
 }
 
+/// The bytes of a database's journal segments, by name.
+fn journal_bytes(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir.join("journal")).expect("the journal directory") {
+        let path = entry.expect("an entry").path();
+        if path.extension().is_some_and(|ext| ext == "log") {
+            files.push((
+                path.file_name()
+                    .expect("a name")
+                    .to_string_lossy()
+                    .into_owned(),
+                std::fs::read(&path).expect("a segment"),
+            ));
+        }
+    }
+    files.sort();
+    files
+}
+
+/// T-430.12 (ED-140; SPEC-01 §14 P9, SPEC-03 §9.12a): a subject that holds
+/// no grant at all is refused the catalog — `FORBIDDEN`, by name — and the
+/// refusal is journaled as every refusal of a read is: one unit of one
+/// `AUTHZ` record, naming the read and the subject. The catalog asks any
+/// grant at all and no scope, and the record says so: no scope, none missing.
+/// A unit of decisions alone does not advance the conflict clock (DEC-55).
+#[test]
+fn a_subject_with_no_grant_is_refused_the_catalog_and_the_refusal_is_journaled() {
+    let (dir, mut kernel) = open("authz-catalog");
+    let [_p, t, _q, _u] = two_subtrees(&mut kernel);
+    let nobody = scoped("nobody", &ALL);
+    let units_before = journal_units(&dir).len();
+    let seq = kernel.state().write_seq;
+
+    for at_epoch in [None, Some(1)] {
+        let err = kernel
+            .read_as(1, &nobody, &Read::SchemaRead { at_epoch })
+            .expect_err("no grant at all");
+        assert_eq!(err.code, codes::FORBIDDEN, "{err}");
+        assert!(
+            format!("{} {}", err.hint, err.detail).contains("holds no grant"),
+            "the refusal names the lack: {err}"
+        );
+    }
+    let units = journal_units(&dir);
+    assert_eq!(units.len(), units_before + 2, "one unit per refusal");
+    for unit in &units[units_before..] {
+        assert_eq!(
+            kinds(unit),
+            [RecordKind::Authz],
+            "a refusal is a unit of one record"
+        );
+        let RecordData::Authz {
+            subject,
+            allow,
+            command,
+            scopes,
+            targets,
+            missing,
+        } = &unit[0]
+        else {
+            panic!("{unit:?}")
+        };
+        assert_eq!(subject, "nobody");
+        assert!(!*allow);
+        assert_eq!(command, "SCHEMA_READ");
+        assert!(scopes.is_empty(), "the catalog asks no scope: {scopes:?}");
+        assert_eq!(targets, &vec!["the catalog".to_string()]);
+        assert_eq!(missing, &None);
+    }
+    assert_eq!(
+        kernel.state().write_seq,
+        seq,
+        "DEC-55: a unit of decisions alone does not advance the conflict clock"
+    );
+
+    // The trusted subject reads the catalog, and so does a subject with any
+    // grant; neither read writes a record.
+    kernel
+        .read_as(0, &subject(), &Read::SchemaRead { at_epoch: None })
+        .expect("the trusted host reads the catalog");
+    grant(&mut kernel, "reader", "r", GrantTarget::Node(t)).expect("grant r");
+    let r = scoped("r", &ALL);
+    let lsn = kernel.last_lsn();
+    let units_before = journal_units(&dir).len();
+    kernel
+        .read_as(1, &r, &Read::SchemaRead { at_epoch: None })
+        .expect("a subject with a grant reads the catalog");
+    assert_eq!(kernel.last_lsn(), lsn, "an allowed read takes no LSN");
+    assert_eq!(journal_units(&dir).len(), units_before);
+}
+
+/// T-430.12: a journal that carries refusals of the catalog is replayed to
+/// the state the live run held (SPEC-03 D2, D4). The refusals stand alone,
+/// beside a write, inside another session's open transaction and after a
+/// checkpoint; on reopen the digest and `last_lsn` are the live ones, the
+/// journal is not shortened and a reopen appends nothing; and a second
+/// database given the same log holds the same journal bytes. (The conflict
+/// clock is not compared across the reopen: a checkpoint does not carry it,
+/// and it counts the units since the checkpoint — `ED-141`.)
+#[test]
+fn refusals_of_the_catalog_replay_as_they_were_written_across_a_checkpoint() {
+    fn run(name: &str) -> (String, u64, Vec<(String, Vec<u8>)>) {
+        let (dir, mut kernel) = open(name);
+        let [p, t, _q, _u] = two_subtrees(&mut kernel);
+        grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant w");
+        let w = scoped("w", &ALL);
+        let stranger = scoped("stranger", &ALL);
+        let catalog = Read::SchemaRead { at_epoch: None };
+
+        assert!(
+            kernel.read_as(2, &stranger, &catalog).is_err(),
+            "alone, before any txn"
+        );
+        kernel.begin_txn(1).expect("begin");
+        kernel.execute(1, &w, &set_title(t, "v1")).expect("stage");
+        assert!(
+            kernel.read_as(2, &stranger, &catalog).is_err(),
+            "inside another session's open txn"
+        );
+        assert!(kernel.in_txn(1), "the refusal leaves the txn open");
+        kernel.commit_txn(1).expect("commit");
+        let first = journal_bytes(&dir);
+        assert_eq!(first.len(), 1, "one segment so far");
+        let (segment, held) = (&first[0].0, first[0].1.clone());
+        let before = journal_units(&dir);
+
+        kernel.checkpoint().expect("checkpoint");
+        kernel
+            .execute(1, &w, &set_title(t, "v2"))
+            .expect("after the checkpoint");
+        assert!(
+            kernel.read_as(2, &stranger, &catalog).is_err(),
+            "after the checkpoint"
+        );
+        kernel
+            .read_as(1, &w, &catalog)
+            .expect("a subject with a grant reads the catalog");
+        let live = (digest(kernel.state()), kernel.last_lsn());
+        let denials = journal_units(&dir)
+            .iter()
+            .filter(|unit| {
+                matches!(
+                    unit.first(),
+                    Some(RecordData::Authz {
+                        allow: false,
+                        command,
+                        ..
+                    }) if command == "SCHEMA_READ"
+                )
+            })
+            .count();
+        assert_eq!(
+            denials, 3,
+            "every refusal is in the journal, the last's too"
+        );
+        let after = journal_bytes(&dir);
+        let kept = &after
+            .iter()
+            .find(|(name, _)| name == segment)
+            .expect("the first segment stays")
+            .1;
+        assert!(
+            *kept == held || kept.starts_with(&held),
+            "the journal is not shortened by a checkpoint"
+        );
+        let units = journal_units(&dir);
+        assert!(
+            units.starts_with(&before),
+            "every unit read before is read after"
+        );
+        kernel.close().expect("close");
+
+        let (reopened, _) = Kernel::open(&dir, options()).expect("reopen");
+        assert_eq!(
+            (digest(reopened.state()), reopened.last_lsn()),
+            live,
+            "live == checkpoint + reopen: the digest and the last LSN"
+        );
+        assert_eq!(
+            journal_bytes(&dir),
+            after,
+            "a reopen appends nothing to the journal"
+        );
+        reopened.close().expect("close reopened");
+        (live.0, live.1, after)
+    }
+
+    let a = run("authz-catalog-replay-a");
+    let b = run("authz-catalog-replay-b");
+    assert_eq!(
+        a, b,
+        "the same log on two fresh databases leaves the same journal bytes"
+    );
+}
+
 /// STATUS's `cursors_open` (SPEC-02 §12.54, DEC-44) is the asking session's
 /// own: a cursor is its opener's, it leaves the count when it closes or the
 /// session ends, and another session's is never counted.

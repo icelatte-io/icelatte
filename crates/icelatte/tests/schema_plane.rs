@@ -577,3 +577,59 @@ fn the_schema_plane_needs_administer_and_names_what_is_wrong() {
         .collect();
     assert_eq!(denied.len(), 2, "each refusal is journaled");
 }
+
+/// T-430.12 (ED-140; SPEC-02 §12.27, SPEC-03 §9.12a): a session that holds
+/// no grant at all is refused the catalog by name, and the refusal is
+/// journaled as every refusal is — one `AUTHZ` record, a unit of its own,
+/// naming the read and the subject, no scope in it. Before, this one refusal
+/// left no record.
+#[test]
+fn a_session_with_no_grant_is_refused_the_catalog_and_the_refusal_is_journaled() {
+    let fx = database("schema-plane-catalog-refused");
+    let tune = Tune::default();
+    let handle = start(
+        &fx,
+        tune,
+        scram_engine(&[("alice", "a"), ("bob", "b")], TlsState::Any),
+        false,
+    );
+    let mut bob = scram_arrow(&fx, "bob", "b", 1);
+    for _ in 0..2 {
+        let (code, hint, detail) = match bob.read(FrameType::SchemaRead, TlvMap::new()) {
+            Answer::Refused(frame) => error_of(&frame),
+            other => panic!("{}", answer_describe(&other)),
+        };
+        assert_eq!(code, codes::FORBIDDEN, "{hint} — {detail}");
+        assert!(
+            hint.contains("the catalog is read by a subject with a grant"),
+            "{hint} — {detail}"
+        );
+        assert!(
+            detail.contains("subject `bob` holds no grant"),
+            "the refusal names the subject: {detail}"
+        );
+    }
+    bob.bye();
+    drop(handle.shutdown().expect("kernel back"));
+    let units = journal_units(&fx.dir);
+    let refused: Vec<&Vec<RecordData>> = units
+        .iter()
+        .filter(|unit| {
+            matches!(
+                unit.as_slice(),
+                [RecordData::Authz {
+                    subject,
+                    allow: false,
+                    command,
+                    scopes,
+                    targets,
+                    ..
+                }] if subject == "bob"
+                    && command == "SCHEMA_READ"
+                    && scopes.is_empty()
+                    && targets == &vec![String::from("the catalog")]
+            )
+        })
+        .collect();
+    assert_eq!(refused.len(), 2, "one unit of one record per refusal");
+}

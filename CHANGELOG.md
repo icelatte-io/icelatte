@@ -13,12 +13,11 @@ and, where a contract decision is involved, its DEC.
 - **The site's own files, and three pages corrected (T-430.11, DEC-64).** The
   documentation gate refuses a file of a bundle named as the documentation
   site's own files — `versions.json`, `search.json` — and a page slugged
-  `search`; the contract with the site names the site's search file and the
+  `search`;   the contract with the site names the site's search file and the
   rule that keeps those names out of a bundle. *Security and grants* says what
   the journal holds of a session's commands — every decision, allowed or
-  refused, and every refused read — and what it holds not: an allowed read; the
-  refusal of the schema to a subject that holds no grant at all, in this
-  version; and the embedded mode, which checks no grant. The records stay
+  refused, and every refused read — and what it holds not: an allowed read, and
+  the embedded mode, which checks no grant. The records stay
   through a checkpoint, and no command of the tool lists them yet. *Architecture*
   no longer says the decisions are in the security log, which carries the
   authentications and the changes to subjects. *When to use* answers *Can a
@@ -29,6 +28,11 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **The refusal of the catalog is journaled (T-430.12, ED-140).** A session
+  that holds no grant at all is refused the schema, by name, as before — and
+  that refusal now leaves its record in the database's journal, as every
+  other refusal does: one decision record naming the read and the subject, a
+  unit of its own, which does not advance the conflict clock.
 - *When to use* said that three limits were of this version, and listed five
   (T-430.11).
 

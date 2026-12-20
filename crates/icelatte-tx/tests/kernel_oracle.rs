@@ -352,13 +352,19 @@ fn run_log(dir: &Path, seed: u64, commands: usize) -> LogOutcome {
         // txn, and must never advance the conflict clock.
         if (in_txn && stranger_rng.chance(45)) || (!in_txn && stranger_rng.chance(10)) {
             if stranger_rng.chance(50) {
-                let read = match world.node(&mut stranger_rng) {
-                    Some(node) => Read::NodeRead { node },
-                    None => Read::Snapshot {
-                        graph: Some(key_of("pm")),
-                        subtree: None,
-                        at_epoch: None,
-                    },
+                // The catalog among the reads (T-430.12): its refusal to a
+                // subject with no grant is a refused read, journaled as one.
+                let read = if stranger_rng.chance(4) {
+                    Read::SchemaRead { at_epoch: None }
+                } else {
+                    match world.node(&mut stranger_rng) {
+                        Some(node) => Read::NodeRead { node },
+                        None => Read::Snapshot {
+                            graph: Some(key_of("pm")),
+                            subtree: None,
+                            at_epoch: None,
+                        },
+                    }
                 };
                 let denied = kernel.read_as(STRANGER, &stranger, &read);
                 let err = denied.expect_err("stranger holds no read grant");

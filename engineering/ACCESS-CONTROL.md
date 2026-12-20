@@ -207,6 +207,11 @@ record kind for SPEC-03 §6:
   `AUTHZ` is buffered with its records and journaled at commit.
 - **A deny is a unit of one `AUTHZ` record**: it consumes an LSN and is synced like
   any unit.
+- **The catalog's refusal is a deny too** (T-430.12; before it the one refusal that
+  wrote nothing, ED-140): a `SCHEMA_READ` by a subject with no grant at all is
+  journaled as a refused read is — one `AUTHZ {deny, SCHEMA_READ}` naming the
+  subject; no scope stands in it and none missing, for the catalog asks any grant
+  at all (§5.3).
 - **Trusted subjects write none**: no decision is made for them, so every existing
   journal and every existing test stays byte-identical.
 - **Replay decodes and skips it.** It changes no state, so the determinism oracle and
@@ -225,7 +230,7 @@ needed for v1 (decision **D7**).
 ## 6. The case table
 
 `R` is a grant's covered set. "Covered" = `allowed` (§5.2) with the named scope on
-the named resource. Every row is a test in T-318.
+the named resource. Every row is a test in T-318; the catalog read's, in T-430.12.
 
 | Operation | Needs | Inside R | On the boundary | Outside R |
 |---|---|---|---|---|
@@ -245,6 +250,7 @@ the named resource. Every row is a test in T-318.
 | `SNAPSHOT` / cursors, `subtree:X` | `read_subtree` on `X` | all of X's subtree | — | `FORBIDDEN` (never an empty answer for a named scope) |
 | Cursors, unscoped | — | the union of everything covered, and nothing else (k) | a node-grant covers exactly its subtree in the stream | empty, not an error |
 | `BLOCKERS n`, `HISTORY n` | `read_subtree` on `n` | allowed; a pending guard's source outside R is named (it is `n`'s blocker) | — | `FORBIDDEN` |
+| `SCHEMA_READ` | any grant at all (§5.3) | the catalog, narrowed to the graphs the subject's grants name | a node-grant is enough: the catalog is not an `administer` matter | `FORBIDDEN`, journaled as every refusal is (T-430.12) |
 | `WATCH`, `subtree:X` | `read_subtree` on `X` | events of X's subtree only (l) | a derived motion inside X caused from outside: delivered — it is X's event | `FORBIDDEN` |
 | `WATCH`, unscoped | — | events of covered nodes only | a spawn into R from an action in R: delivered | nothing |
 | A read at an old epoch | today's grants (m) | allowed | a grant made after that epoch: allowed; one revoked since: refused | `FORBIDDEN` |

@@ -2139,18 +2139,33 @@ impl Kernel {
     }
 
     /// The graphs a `SCHEMA_READ` shows (SPEC-02 §12.27, §12.32): `None`
-    /// for every graph, else the ones the subject holds a grant for.
+    /// for every graph, else the ones the subject holds a grant for. The
+    /// catalog asks any grant at all (`engineering/ACCESS-CONTROL.md` §5.3),
+    /// and a subject with none is refused by name — journaled as every
+    /// refusal of a read is (SPEC-03 §9.12a): one `AUTHZ` record, a unit of
+    /// its own, naming the read. No scope stands in it: none was asked.
     fn authorize_schema_read(
-        &self,
+        &mut self,
         subject: &Subject,
         read: &Read,
     ) -> Result<Option<BTreeSet<Key>>, KernelError> {
         if !matches!(read, Read::SchemaRead { .. }) {
             return Ok(None);
         }
-        let auth = crate::authz::Authorizer::new(&self.state);
-        let graphs = auth.readable_graphs(subject);
+        let graphs = crate::authz::Authorizer::new(&self.state).readable_graphs(subject);
         if graphs.as_ref().is_some_and(BTreeSet::is_empty) {
+            let record = crate::authz::record(
+                subject,
+                false,
+                &crate::authz::Checked {
+                    command: "SCHEMA_READ",
+                    scopes: Vec::new(),
+                    targets: vec![String::from("the catalog")],
+                },
+                None,
+            );
+            self.commit_unit(vec![record])
+                .map_err(|e| KernelError::new(codes::INTERNAL, "", e.to_string()))?;
             return Err(KernelError::new(
                 codes::FORBIDDEN,
                 "the catalog is read by a subject with a grant",
