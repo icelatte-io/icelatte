@@ -133,6 +133,55 @@ fn the_docs_job_gates_the_documentation_and_runs_the_examples() {
     }
 }
 
+/// The bundle of `main` is kept where a site takes `next` from — the orphan
+/// branch `docs-next`, with its checksum beside it (T-430.12.1;
+/// `engineering/docs-delivery.md` §6.3). The documentation job writes it on a
+/// push to `main` and on nothing else; it is, with the tag's job, the only job
+/// that writes the repository's contents.
+#[test]
+fn the_docs_job_keeps_the_bundle_of_main_on_its_branch() {
+    let workflow = workflow();
+    let docs = &workflow["jobs"]["docs"];
+    assert_eq!(
+        docs["permissions"]["contents"].as_str(),
+        Some("write"),
+        "the documentation job pushes the branch `docs-next`"
+    );
+    let step = steps(docs)
+        .iter()
+        .find(|s| {
+            s["if"].as_str()
+                == Some("github.event_name == 'push' && github.ref == 'refs/heads/main'")
+        })
+        .expect("the step that keeps the bundle runs on a push to main alone");
+    let script = step["run"].as_str().expect("a shell step");
+    for wanted in [
+        "bundle --out icelatte-docs-next.tar.gz --channel next --commit",
+        "sha256sum icelatte-docs-next.tar.gz > icelatte-docs-next.tar.gz.sha256",
+        "git init -b docs-next",
+        "git push --force",
+        "docs-next",
+    ] {
+        assert!(
+            script.contains(wanted),
+            "the step runs `{wanted}`: {script}"
+        );
+    }
+    for (name, job) in workflow["jobs"].as_hash().expect("jobs:") {
+        let name = name.as_str().expect("a job name");
+        let contents = job["permissions"]["contents"].as_str();
+        let allowed = matches!(name, "docs" | "release-tag");
+        assert!(
+            if allowed {
+                contents == Some("write")
+            } else {
+                matches!(contents, None | Some("read"))
+            },
+            "{name}: only the documentation job and the tag's job write the contents ({contents:?})"
+        );
+    }
+}
+
 /// A `v…` tag carries its documentation and its binaries to its release: the
 /// tag's gate passes, the bundle is built from exactly this commit, and the
 /// binaries — one archive per platform — are built and checked where each

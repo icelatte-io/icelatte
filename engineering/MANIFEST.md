@@ -134,10 +134,12 @@ the former product domain is withdrawn and is not redirected). GitHub: org `icel
 - No arbitrary user code — whitelisted monotone predicate forms only.
 - No wall-clock predicates; no timers outside the engine's timer wheel.
 - No in-kernel backfill state machines; no shadow-table migrations; no migration DSL.
-- No ANN in core v1 (a deferred pluggable index module, post-beta). A ranked full-text
-  index (BM25 over a word index) **is** of the 1.0.0 scope — `DEC-72` (2026-12-20), the
-  owner's correction: *v1* is the 1.0.0 scope, a far target, not `0.1`; it is built through
-  the pluggable index-module seam before the gate, and not before the first SDK.
+- No search of the *core* before the search milestone: vector similarity (ANN) and a ranked
+  full-text index (BM25) **are of the 1.0.0 scope** — `DEC-72` (2026-12-20), the owner's
+  correction: *v1* is the 1.0.0 scope, the database become an enterprise database and its
+  first LTS — a far target, not `0.1` — and "vector search is one of the important
+  features"; both are built through the pluggable index-module seam before the gate, on
+  the 0.9 line, and not before the first SDK (`BL-25`).
 - No shared-memory IPC until a measured, money-relevant latency requirement exists.
 - No L7 anything in the data path.
 - No distributed multi-master in v1 (per-graph sharding seam documented, no work).
@@ -287,7 +289,7 @@ compliance time-travel (epoch reads + audit).
   sample-as-node only when samples require identity/states.
 - **Grand Index storage layout (2026-11-26, D-10.1–D-10.8):** catalog→namespace→node-table
   model; attribute-major columnar parts + codecs + zone maps + closed kernel set; Arrow
-  payloads; pluggable index-module seam (ANN deferred; BM25 in the 1.0.0 scope by `DEC-72`); no query planner.
+  payloads; pluggable index-module seam (ANN and BM25 in the 1.0.0 scope by `DEC-72`, on the 0.9 line); no query planner.
 - **Composed writes (2026-11-26):** subtree-locked writers + single sequencer; node-local
   validation; confluence guarantees.
 - **Event taxonomy (2026-11-26):** commands / derivations / watches; single emission point.
@@ -573,6 +575,12 @@ compliance time-travel (epoch reads + audit).
    word (`SQ-101`): A, an orphan branch `docs-next` (needs `contents: write` for the
    documentation job) — recommended; B, the artifact of the run through the API by the
    receiver's read token. Scheduled as `T-430.12.1`, first of the queue.
+   **Amended 2026-12-21 (the owner):** the address is A — the orphan branch `docs-next`;
+   the documentation job writes the repository's contents for that alone. *Vector
+   similarity (ANN) is of the 1.0.0 scope as well*: "V1.0.0 — real commercial usage and
+   first LTS! Vector search is one of the important features! It might be on V0.9.0 or
+   something similar! But exactly before V1.0.0!" — the non-goal of §4 is amended
+   accordingly (`BL-25`); the slot is named when the search milestone opens.
 
 ## 11. Glossary
 

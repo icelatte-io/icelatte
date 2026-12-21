@@ -26,6 +26,14 @@ and, where a contract decision is involved, its DEC.
   the site's corrected title and its caption of `guard`, and their sources no
   longer name a letter of the correspondence.
 
+### Changed
+
+- **The bundle of the documentation site's `next` channel is kept on a branch
+  (T-430.12.1).** Every push to `main` publishes the documentation bundle built with the
+  channel `next`, with its checksum, on the orphan branch `docs-next`. A documentation
+  site takes `next` from it, as it takes a release, instead of from the repository
+  archive — which declares no files, so the site served none of the diagrams.
+
 ### Fixed
 
 - **In the shell, Down walks the history toward the newer entry (T-430.13).** Down

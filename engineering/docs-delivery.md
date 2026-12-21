@@ -112,6 +112,14 @@ icelatte-docs-v<version>.tar.gz
 the bundle in `files` (section 5): a site serves what `files` names and
 nothing else, so that no link can lead to a file nothing vouched for.
 
+**The bundle of `main`.** Every push to `main` builds the same file with the channel
+`next` — `icelatte-docs-next.tar.gz`, with `icelatte-docs-next.tar.gz.sha256` beside
+it — and keeps it on the orphan branch `docs-next` of the repository, as two files at
+its root: one commit replacing the last, written by the documentation job after the
+gate. A site takes `next` from it (section 6.3), and `next` is then the equal of a
+release in what it holds: the files declared and served, the diagrams inlined, the
+examples at their paths, the grammar, the features, the `llms` texts.
+
 **Reproducible.** Entries are sorted by name, owned by uid and gid 0, with
 mtime 0, in a gzip stream without a time or a name: two builds of one tree are
 one file. A site may therefore key a cached bundle by its digest alone.
@@ -267,8 +275,9 @@ Three transports, in the order the reference sync tries them:
 
 | Transport | When | Cost |
 |---|---|---|
+| **The bundle of `next`** `icelatte-docs-next.tar.gz` (+ `.sha256`), at `https://raw.githubusercontent.com/icelatte-io/icelatte/docs-next/icelatte-docs-next.tar.gz` | Always for `next` (section 4) | One download, anonymous; reproducible; the gate passed before it was built |
 | **The release asset** `icelatte-docs-<tag>.tar.gz` (+ `.sha256`) | The version's release has it — every tag cut after this contract | One download; reproducible; the gate passed before it was built |
-| **The tag's archive** `https://codeload.github.com/icelatte-io/icelatte/tar.gz/refs/tags/<tag>` | A tag without an asset; always for `next` (`…/tar.gz/refs/heads/main`) | One download of the whole repository; `docs/` and the manifest's `include` are taken from under the archive's one top-level directory |
+| **The tag's archive** `https://codeload.github.com/icelatte-io/icelatte/tar.gz/refs/tags/<tag>` | A tag without an asset; a branch whose bundle is not found (`…/tar.gz/refs/heads/main`) — a fallback and a degradation: the tree, not the bundle, so no file is served from it (section 8) | One download of the whole repository; `docs/` and the manifest's `include` are taken from under the archive's one top-level directory |
 | **Git** — a sparse, partial clone (`git clone --filter=blob:none --sparse --branch <tag>`, then `git sparse-checkout set docs`) | A site that builds in an environment with git | No API at all; the same tree as the archive |
 
 Download rules: verify the asset against its `.sha256` before extracting;
@@ -342,7 +351,7 @@ The site serves the documentation at these addresses, and no others; the
 | `/docs/next`, `/docs/next/<slug>` | The unreleased channel | `public, s-maxage=60, stale-while-revalidate=300` |
 | `/docs/v<version>`, `/docs/v<version>/<slug>` | A published release only — the address of a citation | `public, max-age=31536000, immutable` |
 | `/docs/CHANGELOG`, and the same under `/docs/next` and `/docs/v<version>` | A Markdown file the bundle includes, served as a page | as its channel |
-| `/docs/<channel>/examples/<path>`, `/docs/<channel>/assets/<file>` | A file of the bundle that is not a page, from the day the bundle carries one | as its channel |
+| `/docs/<channel>/examples/<path>`, `/docs/<channel>/assets/<file>` | A file of the bundle that is not a page, from the day the bundle carries one — `next` carries one from the bundle of `main` (section 4); a snapshot of a branch taken from the archive is the degradation of section 6.3 and serves pages and the changelog alone | as its channel |
 | `/docs/versions.json` (the site's own list) | — | `public, s-maxage=60` |
 | `/docs/search.json`, and the same under `/docs/next` and `/docs/v<version>` (the site's own file of words, for its search) | — | as its channel |
 
@@ -462,7 +471,10 @@ an archive that leaves its directory, refused by that member and by name, a
 draft release that is no source, a bundle that does not match its checksum, a
 manifest that does not parse, a page the manifest names and the bundle lacks.
 `docs.py selftest` holds the gate to every refusal on changed copies of the
-tree, the convention of notices among them, and to what it lets through.
+tree, the convention of notices among them, and to what it lets through. The sync's
+selftest also holds `next` to its first road — the bundle of `main` at its address,
+checked against its `.sha256`, the fallback to the archive when the address answers
+`404`, and the refusal of a bundle that does not match, with nothing written.
 
 ## 11. What was verified, and what waits for the first tag
 

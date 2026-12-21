@@ -63,13 +63,27 @@ class SyncError(Exception):
     """A refusal: the answer was not what the contract says."""
 
 
+class NotFound(SyncError):
+    """The address answered 404: a road that is not there, and another may be
+    tried — a bundle of `main` not published yet, a tag without an asset."""
+
+
+# The bundle of `main` — `next` by its first road (`docs-delivery.md` §6.3): the
+# documentation job keeps it on an orphan branch of the repository, with its
+# checksum beside it, and the site takes it as it takes a release's.
+RAW = "https://raw.githubusercontent.com"
+NEXT_BRANCH = "docs-next"
+NEXT_BUNDLE = "icelatte-docs-next.tar.gz"
+
+
 # ---- the transport -------------------------------------------------------------
 
 
 class Client:
-    def __init__(self, api=API, codeload=CODELOAD, repo=REPO, token=None):
+    def __init__(self, api=API, codeload=CODELOAD, repo=REPO, token=None, raw=RAW):
         self.api = api.rstrip("/")
         self.codeload = codeload.rstrip("/")
+        self.raw = raw.rstrip("/")
         self.owner, _, self.name = repo.partition("/")
         if not self.name:
             raise SyncError(f"the repository is `{repo}`, not `owner/name`")
@@ -93,7 +107,7 @@ class Client:
             if e.code == 304:
                 return e
             if e.code == 404:
-                raise SyncError(f"not found: {url}") from e
+                raise NotFound(f"not found: {url}") from e
             if e.code in (403, 429):
                 reset = e.headers.get("X-RateLimit-Reset", "")
                 raise SyncError(f"rate limited (resets at {reset}): set GITHUB_TOKEN") from e
@@ -140,6 +154,10 @@ class Client:
 
     def archive_url(self, ref):
         return f"{self.codeload}/{self.owner}/{self.name}/tar.gz/{ref}"
+
+    def next_bundle_url(self):
+        """Where the bundle of `main` is kept: the orphan branch, as raw files."""
+        return f"{self.raw}/{self.owner}/{self.name}/{NEXT_BRANCH}/{NEXT_BUNDLE}"
 
 
 def _next_page(link):
@@ -271,14 +289,21 @@ def fetch(client, target, dest, archive_only=False):
         tag = latest_tag(client)
     if target == "next":
         tag = None
+        if not archive_only:
+            # The first road of `next`: the bundle of `main` at its address. The
+            # archive is the fallback — the tree, not the bundle (§6.3).
+            got = _from_next_bundle(client, dest)
+            if got:
+                return got
+        ref = "refs/heads/main"
+    else:
+        ref = f"refs/tags/{tag}"
     if tag:
         if not archive_only:
             got = _from_release(client, tag, dest)
             if got:
                 return got
         ref = f"refs/tags/{tag}"
-    else:
-        ref = "refs/heads/main"
     archive = client.download(client.archive_url(ref))
     _from_archive(archive, dest)
     return f"{tag or 'main'}: taken from the repository archive of `{ref}`"
@@ -302,6 +327,26 @@ def _from_release(client, tag, dest):
     for name, data in _members(bundle).items():
         _write(dest, name, data)
     return f"{tag}: taken from the release asset {wanted}" + (" (checked against its .sha256)" if sidecar else " (no .sha256 asset)")
+
+
+def _from_next_bundle(client, dest):
+    """`next` from the bundle of `main` at its address, checked against its
+    `.sha256` before anything is written. Empty when the address answers 404 —
+    the archive is the road then; a bundle that does not match its checksum, or
+    an address that fails in any other way, is refused: the caller keeps what it
+    has (§8, failure isolation)."""
+    url = client.next_bundle_url()
+    try:
+        bundle = client.download(url)
+        sidecar = client.download(f"{url}.sha256")
+    except NotFound:
+        return ""
+    expected = sidecar.decode().split()[0]
+    if hashlib.sha256(bundle).hexdigest() != expected:
+        raise SyncError(f"{NEXT_BUNDLE} does not match its .sha256 — not extracted")
+    for name, data in _members(bundle).items():
+        _write(dest, name, data)
+    return f"main: taken from the bundle of the branch `{NEXT_BRANCH}`, {NEXT_BUNDLE} (checked against its .sha256)"
 
 
 def _asset_bytes(client, asset):
@@ -402,6 +447,11 @@ def selftest():
     good = bundle.read_bytes()
     digest = hashlib.sha256(good).hexdigest()
     (work / "bundle.tar.gz.sha256").write_text(f"{digest}  bundle.tar.gz\n")
+    # The bundle of `main`: the channel `next`, as the documentation job builds it.
+    next_bundle = work / "next-bundle.tar.gz"
+    subprocess.run([sys.executable, str(root / "tools" / "docs" / "docs.py"), "bundle", "--out", str(next_bundle), "--channel", "next", "--commit", "e" * 40], check=True, capture_output=True)
+    next_good = next_bundle.read_bytes()
+    (work / "next-bundle.tar.gz.sha256").write_text(f"{hashlib.sha256(next_good).hexdigest()}  {NEXT_BUNDLE}\n")
     # An archive of a tag: the repository's layout under one prefix.
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w:gz") as tar:
@@ -479,6 +529,10 @@ def selftest():
                 self._send(200, bundle.read_bytes(), "application/octet-stream")
             elif path in ("/api/repos/o/r/releases/assets/8", "/files/bundle.tar.gz.sha256"):
                 self._send(200, (work / "bundle.tar.gz.sha256").read_bytes(), "application/octet-stream")
+            elif path == "/raw/o/r/docs-next/icelatte-docs-next.tar.gz":
+                self._send(200, next_good, "application/gzip")
+            elif path == "/raw/o/r/docs-next/icelatte-docs-next.tar.gz.sha256":
+                self._send(200, (work / "next-bundle.tar.gz.sha256").read_bytes(), "text/plain")
             elif path == "/codeload/o/r/tar.gz/refs/tags/v0.1.0-alpha.1":
                 self._send(200, archive_bytes, "application/gzip")
             elif path == "/codeload/o/r/tar.gz/refs/heads/main":
@@ -491,7 +545,7 @@ def selftest():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
-    client = Client(api=f"{base}/api", codeload=f"{base}/codeload", repo="o/r", token="")
+    client = Client(api=f"{base}/api", codeload=f"{base}/codeload", repo="o/r", token="", raw=f"{base}/raw")
     try:
         found = versions(client)
         ok([v["tag"] for v in found] == ["v0.2.0", "v0.1.0-alpha.3", "v0.1.0-alpha.1", "v0.1.0-alpha.0"], "versions are the v… tags of every page, newest first, without the task tags")
@@ -530,8 +584,26 @@ def selftest():
 
         dest = work / "next"
         how = fetch(client, "next", dest)
-        ok("main" in how, f"next is the branch's archive ({how})")
+        ok("bundle of the branch" in how and ".sha256" in how, f"next is taken from the bundle of `main` at its address, checked against its .sha256 ({how})")
         verify(dest)
+        ok(json.loads((dest / "docs-bundle.json").read_text())["channel"] == "next", "the bundle of `main` is the channel next")
+        manifest = json.loads((dest / "docs" / "manifest.json").read_text())
+        ok("files" in manifest and (dest / "llms.txt").is_file() and any(name.startswith("examples/") for name in manifest["files"]), "it declares its files and carries the examples and the llms texts — what the archive never did")
+        ok(client.next_bundle_url() == f"{base}/raw/o/r/{NEXT_BRANCH}/{NEXT_BUNDLE}", "the address of the bundle is the orphan branch's, as raw files")
+
+        dest = work / "next-archive"
+        no_bundle = Client(api=f"{base}/api", codeload=f"{base}/codeload", repo="o/r", token="", raw=f"{base}/nothing")
+        how = fetch(no_bundle, "next", dest)
+        ok("archive" in how, f"when the address answers 404, next falls back to the archive ({how})")
+        dest = work / "next-archive-only"
+        how = fetch(client, "next", dest, archive_only=True)
+        ok("archive" in how, f"and when only the archive is asked for ({how})")
+
+        (work / "next-bundle.tar.gz.sha256").write_text("0" * 64 + f"  {NEXT_BUNDLE}\n")
+        refuses(lambda: fetch(client, "next", work / "next-corrupt"), "the bundle of `main` that does not match its checksum: refused, and the archive is not looked for")
+        ok(not (work / "next-corrupt").exists() or not any((work / "next-corrupt").iterdir()), "and nothing of it is written")
+        dead = Client(api=f"{base}/api", codeload=f"{base}/codeload", repo="o/r", token="", raw="http://127.0.0.1:9")
+        refuses(lambda: fetch(dead, "next", work / "next-dead"), "an address of the bundle that fails in any way but 404: refused, not fallen back from")
 
         def message(callable_):
             try:
