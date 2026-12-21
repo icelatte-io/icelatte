@@ -306,15 +306,18 @@
 
 ## Immediate Next Actions
 
-0. **`T-430.13` on the owner's word — then `T-430.14` to `T-430.22` in order
-   (the third audit's fixes, `DEC-68`).** The owner reviews two things first: the
-   design `engineering/TERMINAL-PRESENTATION.md` (it becomes *In force* with
-   `T-430.14`) and `SQ-92` (`DEC-69`: `HISTORY` and `BLOCKERS` of a node that is
-   not there — `NOT_FOUND`), approved and recorded the same day as `DEC-69`. Then
-   the cut of `v0.1.0-alpha.3` with its kit (`T-430.22`), then `M4.3`. **Waits on
-   the owner's discussion of 2026-12-20** (features and concerns; the grammar of a
-   session) — see *The owner's direction on the shell* above, and the proposal on
-   node addressing (`BL-21`) — decided since as `DEC-70`.
+0. **The queue (2026-12-21).** Done: `T-430.13` — the shell's history walks forward
+   (Down), 7 of 7 mutants, workspace 1079 green. **Next: `T-430.14` — the terminal
+   presentation layer** (the design `engineering/TERMINAL-PRESENTATION.md` passes to
+   *In force* with it; `schema plan` at the widths 160, 100 and 60), then in order:
+   the shell's help and refusals (`T-430.15`), a read of a node that is not there
+   (`T-430.16`), `--version` (`T-430.17`), removing the binaries (`T-430.18`), the
+   image's tags (`T-430.19`), the kit's counts (`T-430.20`), the lock file
+   (`T-430.21`), the next kit with the cut (`T-430.22`). **First of the queue but
+   waiting on the owner: `T-430.12.1` — a bundle of `main` at a stable address**
+   (the site's letter `10`; the address A or B, `SQ-101`): every push to `main` takes
+   the three diagrams of the site's `next` down until it lands. Then node addressing
+   (`T-430.23`–`T-430.29`).
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
