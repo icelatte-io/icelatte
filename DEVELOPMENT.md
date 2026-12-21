@@ -28,6 +28,7 @@ A client of IcelatteDB is written against three of these documents: the wire pro
 | [`engineering/INSTALLATION.md`](engineering/INSTALLATION.md) | Where IcelatteDB lives on a file system — the survey of how established databases install, and the layout decided from it |
 | [`engineering/SHARDING.md`](engineering/SHARDING.md) | Sharding and replication: the analysis, the prior art, the phases, the readiness seams |
 | [`engineering/VERSIONING.md`](engineering/VERSIONING.md) | Versioning and releases: stages, what each version axis promises, the release procedure, the 1.0 gates |
+| [`engineering/NODE-ADDRESSING.md`](engineering/NODE-ADDRESSING.md) | A proposal analysed (2026-12-20): the reference of a node as a 128-bit UUID, the name, the alias and the path, the sentence grammar of the commands, unique values — with what each touches and the questions left to the owner |
 | [`engineering/TERMINAL-PRESENTATION.md`](engineering/TERMINAL-PRESENTATION.md) | The design the tool's terminal output follows: the width, the three layouts of a record list, the card, the rules that make one family of every answer |
 | [`engineering/TEST-EVIDENCE.md`](engineering/TEST-EVIDENCE.md) | Test evidence: how every test is run, how a launch of the product is paired with its own log, how a report is produced |
 | [`engineering/docs-delivery.md`](engineering/docs-delivery.md) | How the product documentation reaches the documentation site: the bundle, the channels, the fetch-and-cache contract |

@@ -248,6 +248,14 @@
   words, no dashes (R14 — proposed, for the owner's word). **`T-430.13` waits:** the
   owner discusses features and concerns first; the grammar of a session is settled
   there, and `T-430.15` is re-worded after it.
+- **Analysed, not scheduled — the owner's proposal on node addressing (`BL-21`,
+  2026-12-20):** the reference of a node as a 128-bit UUID; a name, an alias and a path;
+  the commands as sentences; `unique` on attributes. Two surveys
+  (`engineering/research/node-identity-survey.md`,
+  `engineering/research/command-grammar-survey.md`), the analysis and the eight
+  questions in `engineering/NODE-ADDRESSING.md`, the contract's as `SQ-93`–`SQ-96`.
+  Nothing scheduled: the owner decides first, then brings the SDK proposals. No page
+  of the product documentation changed.
 - **Scheduled — the third audit's fixes, `T-430.13`–`T-430.22` (2026-12-20,
   `DEC-68`: every finding of both reports fixed in `0.1.0-alpha.3`, before the
   SDK stage):** H2 the shell's history; H1 the terminal presentation — the
@@ -272,7 +280,8 @@
    not there — `NOT_FOUND`), approved and recorded the same day as `DEC-69`. Then
    the cut of `v0.1.0-alpha.3` with its kit (`T-430.22`), then `M4.3`. **Waits on
    the owner's discussion of 2026-12-20** (features and concerns; the grammar of a
-   session) — see *The owner's direction on the shell* above.
+   session) — see *The owner's direction on the shell* above, and the proposal on
+   node addressing (`BL-21`), whose eight questions wait with it.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
