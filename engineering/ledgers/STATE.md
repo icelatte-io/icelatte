@@ -315,9 +315,11 @@
    image's tags (`T-430.19`), the kit's counts (`T-430.20`), the lock file
    (`T-430.21`), the next kit with the cut (`T-430.22`). **First of the queue but
    waiting on the owner: `T-430.12.1` — a bundle of `main` at a stable address**
-   (the site's letter `10`; the address A or B, `SQ-101`): every push to `main` takes
-   the three diagrams of the site's `next` down until it lands. Then node addressing
-   (`T-430.23`–`T-430.29`).
+   (the site's letter `10`) — **done 2026-12-21** (address A, `DEC-72`): the branch
+   `docs-next` carries the bundle of `main`; verified on the real GitHub. Then node
+   addressing (`T-430.23`–`T-430.29`). The owner's direction of 2026-12-21: work
+   through the queue on my own, decide the minor on the fly, and defer the major
+   decisions to the end.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
