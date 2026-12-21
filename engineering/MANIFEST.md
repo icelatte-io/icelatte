@@ -512,8 +512,9 @@ compliance time-travel (epoch reads + audit).
    nowhere — a grant, a `node_ref` cell, an edge and a cursor's scope hold the reference;
    so `grant … on @alias` is accepted, and moving the alias afterwards moves no right.
    A path is derived from names, `/graph/root/…/name`. (4) *The session context* holds
-   the base of relative paths — the root when unset — and the session's other values; one
-   explicit command, `context`, changes it; the prompt shows it; nothing stored or
+   the base of relative paths — its key `root`, the database's root when unset — and the
+   session's other values; `context` shows it, `context <key> <value>` sets one and
+   `context <key>` shows one (`DEC-71`); the prompt shows it; nothing stored or
    checked depends on it; a script sets it by the same command, on a line of its own.
    (5) *The sentence.* The commands read as sentences: a verb and its noun; every slot
    introduced by a required word (`of type`, `under`, `in graph`, `with alias`, `set`);
@@ -537,6 +538,20 @@ compliance time-travel (epoch reads + audit).
    cent of the features exist, and node addressing, the indices (`engineering/INDICES.md`)
    and the select (`engineering/QUERYING.md`) are of that 80 per cent — scheduled before
    `M4.3` on the owner's word; the cut after the third audit's fixes is `0.1.0-alpha.3`.
+   `DEC-71` (2026-12-20, the owner's decisions on the questions put with `DEC-70`'s
+   amendments): (1) *The context command* follows the rule of every setting of the
+   session — `context` shows the whole, `context <key> <value>` sets one, `context <key>`
+   shows one; the base of relative paths is the value `root`. (2) *The select sentence*
+   is adopted as a first edition (`engineering/QUERYING.md` §1) — a scope, the conditions
+   in their written order, order, limit, the fields shown, `explain`; with pagination:
+   `offset <m>` and `with ties`, which needs `order by`. (3) *A checkpoint may carry a
+   view* — an index that grows with the data is not rebuilt from the whole journal at
+   every open (`ED-32` answered). (4) *Scheduled*: the indices of the first SDK — the
+   value, the ordered, the name and the trigram — as `T-430.28`, and the select with its
+   wire as `T-430.29`, after `T-430.27` (the unique values and `none`) and before
+   `M4.3`. Open, for the owner's confirmation: the unit of work of the SDK
+   (`QUERYING.md` §2.1 — fetch, change, commit; `@Transactional` as an integration) and
+   the exact set of the first SDK's indices.
 
 ## 11. Glossary
 

@@ -3,9 +3,12 @@
 > **Status:** Proposal (2026-12-20), from the owner's direction: a select beside the
 > commands that create, change and read by address; and the first SDK's way with queries
 > — a query built as an object. It rests on `engineering/research/query-surface-survey.md`
-> and on `engineering/INDICES.md`; it is recorded as `BL-22`, `BL-23` and `SQ-98`–`SQ-100`,
-> and is scheduled as `T-430.28`–`T-430.29` on the owner's word. It changes no
-> specification and no page of the product documentation.
+> and on `engineering/INDICES.md`; it is recorded as `BL-22`, `BL-23` and `SQ-98`–`SQ-100`.
+> Decided the same day (`DEC-71`): the sentence as a first edition with pagination, a
+> checkpoint may carry a view, and the two tasks are scheduled — `T-430.28` (the
+> indices) and `T-430.29` (the select) after `T-430.27` (the unique values and `none`),
+> before `M4.3`. Open: the unit of work of §2.1 and the set of indices, for the owner's
+> confirmation. It changes no specification and no page of the product documentation.
 
 ## 1. The select sentence
 
@@ -20,9 +23,15 @@ USAGE
          [ under <address> ]
        [ where <condition> { and <condition>} ]
        [ order by <attr> [descending] ]
-       [ limit <n> ]
+       [ limit <n> [offset <m>] [with ties] ]
        [ showing <attr> {, <attr>} ]
        [ explain ]
+
+PAGE
+  limit <n>                                 the first n nodes
+  offset <m>                                skip m nodes of the order first
+  with ties                                 also every node that ties with the last one on
+                                            the order — needs order by
 
 CONDITION
   <attr> = <value>                          equal to
@@ -44,6 +53,8 @@ EXAMPLES
   select nodes of type task where owner in (@bob, @carol)
   select nodes of type task where owner of (select nodes of type person where name = 'bob') showing title, owner
   select nodes of type task where amount above 5 explain
+  select nodes of type task order by amount descending limit 10 offset 20
+  select nodes of type task order by amount limit 10 with ties
 ```
 
 The rules, each a conclusion of the survey:
@@ -62,7 +73,15 @@ The rules, each a conclusion of the survey:
    query, not traversal by shape.
 6. **The cells of vectors are the `shared_key` cursor's**; a select of series is a scope
    plus that cursor, designed with `T-430.29`.
-7. **JSON Lines** carries a record per node with the fields shown; a **pipe** carries the
+7. **Pagination** is of the first edition (the owner, 2026-12-20): `offset <m>` skips
+   `m` nodes of the order; `with ties` returns also the nodes that tie with the last one
+   on the order — as SQL's `FETCH FIRST … WITH TIES`, which "is used to return any
+   additional rows that tie for the last place in the result set according to the ORDER
+   BY clause; ORDER BY is mandatory in this case" (PostgreSQL, `SELECT`, *LIMIT Clause*)
+   — so `with ties` without `order by` is refused, naming the rule. On the wire a select
+   is a cursor, as every read is: a page is fetched with its budget, and `offset` is the
+   order's rank to continue from.
+8. **JSON Lines** carries a record per node with the fields shown; a **pipe** carries the
    compact table, one line per node; a **terminal** lays it out by the presentation design.
 
 ## 2. The query as an object — the first SDK
@@ -100,13 +119,58 @@ val open = pm.search(Task.query { state = "open"; amount = 1..10; owner = bob })
 | `setOwner(otherProto)` | a prototype as a reference condition | inner first; the one composition | no planner: a semi-join by construction |
 | beside `@Query` methods | both | — | a bound method for the fixed query; the prototype for the rest |
 
+### 2.1 A unit of work — fetch, change, commit
+
+The owner's question on the first draft (2026-12-20): why not take a `Task` from the
+list, change an attribute, append to a vector, and commit — with `@Transactional` for
+the transaction. The answer is that this is right, and the first draft was wrong to
+forbid it: what the pillars forbid is not editing a fetched object but **writing
+around the commands** — a node's state set directly (P2), structure declared inline
+(P3), a cell of the vector axis rewritten (SPEC-01 §6). A unit of work keeps every rule,
+because at commit it emits the commands and the kernel judges them:
+
+```java
+try (Work w = pm.work()) {                              // TXN_BEGIN
+    Task t = w.find(taskRef);                           // a working copy of the node
+    t.setTitle("Fixed");                                // → set node … title 'Fixed'
+    t.measurements().append(20.4);                      // → append cells to …
+    t.fire("complete");                                 // → fire complete on …  (the state moves only so)
+    w.create(Task.of("task_9").under(t).title("Nine")); // a new node; its reference is assigned at commit
+    w.remove(old);                                      // → delete node …
+    w.commit();                                         // TXN_COMMIT: the commands, in order, one unit
+}
+```
+
+The rules:
+
+1. **A fetched object is a working copy**; nothing reaches the database until `commit`.
+   No implicit flush, no lazy loading by default — a reference is a reference until
+   `load()` or `with(Task::owner)` asks for it.
+2. **The state of a node moves only by `fire`**; a generated class has no setter for it.
+   An attribute locked in the current state is refused by the kernel at commit, and the
+   refusal names the state and the set.
+3. **Vectors take appends**, never an edit of a cell that exists — the append-only axis
+   is the kernel's rule before it is the SDK's.
+4. **Commit is one unit.** A refused command ends the transaction and nothing is written
+   — the kernel's rule (SPEC-02 §5; WPT-5.2: "TXN of 3 commands, middle invalid → none of
+   the 3 applied"). The SDK surfaces the refusal; it does not retry or half-apply.
+5. **A conflict is reported, not hidden.** If another session moved the database between
+   the fetch and the commit, the commit is `ORDER_CONFLICT` (the conflict clock of
+   `DEC-55`): the working copy is stale, and the application decides.
+6. **New nodes and references are ordered at commit**: a parent before its child, a
+   referenced node before the node that references it; a reference to a node created in
+   the same unit takes the reference the kernel assigns.
+7. **`@Transactional`** is an integration, not the core: the transaction of the wire is
+   one session's (`TXN_BEGIN`, `TXN_COMMIT`, `TXN_ROLLBACK`), and an optional module
+   supplies Spring's `PlatformTransactionManager` over it, so that a method annotated
+   `@Transactional` runs inside one unit of work. Without Spring the form is
+   `pm.work()` or `client.transaction(w -> { … })` — begin, commit, roll back on an
+   exception.
+
 **What is not**, and why:
 
-- **Not a live object mapper.** No dirty tracking, no session, no lazy loading by default:
-  the pillars forbid writing state directly (P2) and inline schema (P3), and the vector
-  axis is append-only (SPEC-01 §6). What comes back is an immutable snapshot; a write is
-  an explicit command — `pm.create(…)`, `pm.set(task).attr(…).to(…)`,
-  `pm.fire("complete").on(task)`.
+- **Not a mapper that hides the commands.** Every write above is a command the kernel
+  judges; the object form is convenience before it and an answer after it.
 - **Not secure by itself.** The kernel checks every select against the subject's grants;
   what may not be read is filtered or refused, whatever the prototype asks.
 - **Not typed beyond its epoch.** The classes are generated from the catalog; at connect
@@ -134,14 +198,12 @@ Most of it exists: `CURSOR_OPEN` with a selector, a filter and a kernel; batches
 
 Both before `M4.3`: `T-431`, the first SDK, takes the object form of §2 as its design.
 
-## 5. For the owner to decide
+## 5. Decided and open — 2026-12-20 (`DEC-71`)
 
-1. **The select sentence** of §1 — the verb `select`, the conditions and their words,
-   `explain` inside it.
-2. **The object form** of §2 — `Task.query()`, the operator objects, `graph.search(p)`
-   with `selecting(…)`, a snapshot and never a live object.
-3. **The indices of the first SDK** — `INDICES.md` §5: the value, the ordered, the name and
-   the trigram index; the compound index after; a word index only by a decision on the
-   non-goal.
-4. **A view carried by a checkpoint** — reopened for the indices that need it.
-5. **The scheduling** of `T-430.28`–`T-430.29` after `T-430.27`, before `M4.3`.
+| # | The question | The state |
+|---|---|---|
+| 1 | The select sentence | **Decided**, as the first edition: the verb `select`, the conditions and their words, `explain` inside it — and pagination: `limit <n> [offset <m>] [with ties]` |
+| 2 | The object form | `Task.query()`, the operator objects, `graph.search(p)` with `selecting(…)` — **and the unit of work** of §2.1 (fetch, change, commit; `@Transactional` as an integration): **proposed on the owner's question, for confirmation** |
+| 3 | The indices of the first SDK | `INDICES.md` §5 — the value, the ordered, the name and the trigram index; the compound after; a word index only by a decision on the non-goal — **for confirmation** |
+| 4 | A view carried by a checkpoint | **Decided**: yes — a checkpoint may carry an index (`ED-32` reopened and answered) |
+| 5 | The scheduling | **Decided**: the indices (`T-430.28`) and the select (`T-430.29`) after the unique values and `none` (`T-430.27`), before the SDK milestone |

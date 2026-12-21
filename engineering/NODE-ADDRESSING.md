@@ -1,6 +1,6 @@
 # How a node is named and found — a proposal analysed
 
-> **Status:** Decided (2026-12-20, `DEC-70`). The proposal is the owner's; the analysis,
+> **Status:** Decided (2026-12-20, `DEC-70`; the context command by `DEC-71`). The proposal is the owner's; the analysis,
 > the surveys it rests on and the recommendations are this document's. Recorded as `BL-21`
 > with the specification questions `SQ-93`–`SQ-97`, all decided;
 > **Decided (2026-12-20, `DEC-70`):** the owner approved every recommendation of §9;
@@ -121,15 +121,18 @@ nothing is to be read from it: it is compared, stored and printed.
   node's structure.
 - **The session context holds the base.** Every session has a *context* — a small set
   of named values that belongs to the session and to nothing else. Its first value is
-  `base`: the node relative paths are read from, the root when none was set; the current
-  subgraph is the subtree of the base. The context is changed by one explicit command,
-  `context`, is shown at the prompt, and is read by nothing else: no stored value, no
-  grant and no check depends on it. A script sets it by the same command on a line of
-  its own, so that a script means the same thing wherever it is replayed; it is not a
-  variable — it is named, visible and changed only by a command (a script has no
-  variables, SPEC-02 §12.16). A one-shot command begins with the base at the root. `..`
-  and `.` resolve as everywhere (`path_resolution(7)`); walking above a root stays at
-  the root.
+  `root`: the node relative paths are read from — the base — the database's root when
+  none was set; the current subgraph is the subtree of the root. The command is
+  `context`, by the rule of every setting of the session (decided 2026-12-20,
+  `DEC-71`): named alone it shows the whole context; `context <key> <value>` sets one
+  value; `context <key>` shows one. So `context root /pm/projects` sets the root and
+  `context root /` returns to the database's root. The context is shown at the prompt
+  and is read by nothing else: no stored value, no grant and no check depends on it. A
+  script sets it by the same command on a line of its own, so that a script means the
+  same thing wherever it is replayed; it is not a variable — it is named, visible and
+  changed only by a command (a script has no variables, SPEC-02 §12.16). A one-shot
+  command begins with the root at the database's root. `..` and `.` resolve as
+  everywhere (`path_resolution(7)`); walking above a root stays at the root.
 - **The indexes are derived views.** From parent and name to node, from alias to node,
   from reference to node: rebuilt from the journal, never persisted, as every view is.
 
@@ -259,7 +262,16 @@ context — the session's context
 
 USAGE
   context                     show the context
-  context base <address>      set the base of relative paths; `context base /` is the root
+  context <key> <value>       set one value
+  context <key>               show one value
+
+VALUES
+  root          the node relative paths are read from — the base; the root of the
+                database when none was set
+
+EXAMPLES
+  context root /pm/projects
+  context root /
 ```
 
 ### 5.3 The rest of the verb set — a sketch, to be settled by the task
@@ -337,7 +349,7 @@ written — follows from them.
 | 1 | The reference | A 128-bit UUID in version 4's layout, random, drawn by the kernel through an option, suppliable by the caller; the slot stays inside; the entry on D4 |
 | 2 | The name | The key grammar; unique among the children of one parent; renamable — a rename re-addresses the subtree |
 | 3 | The alias | At most one to a node; movable; it lives in the address book — a lookup table of references — and nowhere else |
-| 4 | Relative paths | The *session context* holds the base — the root when unset — and the session's other values; one explicit command, `context`, changes it |
+| 4 | Relative paths | The *session context* holds the base — its key is `root`, the database's root when unset — and the session's other values; `context` shows it, `context <key> <value>` sets, `context <key>` shows one (`DEC-71`) |
 | 5 | The sentence | Required words, a fixed order, `set` last, the comma alone, an address is `@…`, `/…` or a UUID |
 | 6 | Vectors | `set <vector> for keys ( … ) values ( … )`; `append rows|cells to <address>` |
 | 7 | Vector uniqueness | `none | node | shared_key`, as the scalar's `none | parent | graph` |
