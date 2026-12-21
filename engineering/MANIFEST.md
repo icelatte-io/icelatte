@@ -555,6 +555,24 @@ compliance time-travel (epoch reads + audit).
    `M4.3`. Open, for the owner's confirmation: the unit of work of the SDK
    (`QUERYING.md` §2.1 — fetch, change, commit; `@Transactional` as an integration) and
    the exact set of the first SDK's indices.
+   `DEC-72` (2026-12-20, the owner's decisions on the SDK, on text search, and on the
+   site's letter `10`): (1) *The first SDK targets the Spring framework* — the owner's
+   words: "this is actually the target framework to work with": a starter, `@Transactional`,
+   a transaction manager over the wire's transaction, repositories per graph and subgraph;
+   the unit of work of `engineering/QUERYING.md` §2.1 is adopted — fetch, change, commit —
+   with the Spring integration first-class and not optional; the prototype of a query
+   offered through Spring's repository abstractions; the core client stays usable without
+   Spring. (2) *`on conflict`* — instructions for a commit that meets a conflict — is
+   deferred to the next alpha (`BL-24`); the first edition reports the conflict. (3) *A
+   ranked full-text index is of the 1.0.0 scope*: the non-goal "no ANN/BM25 in core v1" is
+   amended (§4) — *v1* is the 1.0.0 scope; BM25 enters it through the index-module seam,
+   after the first SDK and before the gate, in a slot the owner names (`BL-25`); ANN
+   stays deferred until the owner says otherwise. (4) *The site's letter `10`*: the ruling
+   is the site's second way — a bundle of `main` kept where a site can take it
+   (`.local-research/site-architect/11-…md`, never tracked); the address is the owner's
+   word (`SQ-101`): A, an orphan branch `docs-next` (needs `contents: write` for the
+   documentation job) — recommended; B, the artifact of the run through the API by the
+   receiver's read token. Scheduled as `T-430.12.1`, first of the queue.
 
 ## 11. Glossary
 

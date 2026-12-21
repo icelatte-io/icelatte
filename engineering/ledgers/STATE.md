@@ -277,6 +277,18 @@
   (`T-430.28`) and the select with its wire (`T-430.29`). **For the owner's
   confirmation:** the SDK's unit of work — fetch, change, commit, `@Transactional` as an
   integration (`engineering/QUERYING.md` §2.1) — and the exact set of the indices.
+  **Decided since — `DEC-72` (2026-12-20, evening):** the unit of work adopted; Spring
+  is the target framework of the first SDK (a starter, `@Transactional`, a transaction
+  manager, repositories per graph); `on conflict` deferred to the next alpha (`BL-24`);
+  *v1* is the 1.0.0 scope — a ranked full-text index is of it (`BL-25`; the non-goal
+  amended), its slot the owner's; the ruling on the site's letter `10` is the second
+  way, the address the owner's (`SQ-101`).
+- **The site's letter `10` (2026-12-21) and the reply `11`:** a `next` taken from the
+  archive declares no files — the site answers `404` for the three diagrams of `next`;
+  ruled: a bundle of `main` at a stable address (`T-430.12.1`, first of the queue);
+  recommended the orphan branch `docs-next` (needs `contents: write` for the
+  documentation job — the owner's word), else the artifact through the API. The site
+  took the new name (its `DEC-28`); the three sources and the ground's row are aligned.
 - **Scheduled — the third audit's fixes, `T-430.13`–`T-430.22` (2026-12-20,
   `DEC-68`: every finding of both reports fixed in `0.1.0-alpha.3`, before the
   SDK stage):** H2 the shell's history; H1 the terminal presentation — the

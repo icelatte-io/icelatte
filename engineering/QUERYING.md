@@ -7,8 +7,10 @@
 > Decided the same day (`DEC-71`): the sentence as a first edition with pagination, a
 > checkpoint may carry a view, and the two tasks are scheduled — `T-430.28` (the
 > indices) and `T-430.29` (the select) after `T-430.27` (the unique values and `none`),
-> before `M4.3`. Open: the unit of work of §2.1 and the set of indices, for the owner's
-> confirmation. It changes no specification and no page of the product documentation.
+> before `M4.3`. Decided since (`DEC-72`): the unit of work of §2.1 is adopted, Spring is the target
+> framework, `on conflict` is deferred to the next alpha (`BL-24`), and a ranked
+> full-text index is of the 1.0.0 scope (`BL-25`). It changes no specification and no
+> page of the product documentation.
 
 ## 1. The select sentence
 
@@ -156,16 +158,19 @@ The rules:
    the 3 applied"). The SDK surfaces the refusal; it does not retry or half-apply.
 5. **A conflict is reported, not hidden.** If another session moved the database between
    the fetch and the commit, the commit is `ORDER_CONFLICT` (the conflict clock of
-   `DEC-55`): the working copy is stale, and the application decides.
+   `DEC-55`): the working copy is stale, and the application decides. An `on conflict`
+   instruction on the commit — refetch and apply again, keep the local or take the remote
+   per attribute, overwrite — is deferred to the next alpha (`BL-24`, `DEC-72`).
 6. **New nodes and references are ordered at commit**: a parent before its child, a
    referenced node before the node that references it; a reference to a node created in
    the same unit takes the reference the kernel assigns.
-7. **`@Transactional`** is an integration, not the core: the transaction of the wire is
-   one session's (`TXN_BEGIN`, `TXN_COMMIT`, `TXN_ROLLBACK`), and an optional module
-   supplies Spring's `PlatformTransactionManager` over it, so that a method annotated
-   `@Transactional` runs inside one unit of work. Without Spring the form is
-   `pm.work()` or `client.transaction(w -> { … })` — begin, commit, roll back on an
-   exception.
+7. **Spring is the target framework** (`DEC-72`, the owner: "this is actually the target
+   framework to work with"): the transaction of the wire is one session's (`TXN_BEGIN`,
+   `TXN_COMMIT`, `TXN_ROLLBACK`), and the SDK supplies Spring's `PlatformTransactionManager`
+   over it as a first-class part — a starter, a method annotated `@Transactional` running
+   inside one unit of work, repositories per graph and subgraph. The core client stays
+   usable without Spring: `pm.work()` or `client.transaction(w -> { … })` — begin, commit,
+   roll back on an exception.
 
 **What is not**, and why:
 

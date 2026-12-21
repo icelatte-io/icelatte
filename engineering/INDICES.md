@@ -74,7 +74,7 @@ other index resolves through them.
 
 | # | Index | Why not now |
 |---|---|---|
-| F1 | A word index — tokenized text, boolean retrieval | the non-goal "no ANN/BM25 in core v1" (MANIFEST §4) forbids ranked retrieval in v1; retrieval without ranking is a decision (`SQ-99`); E4 serves substring and pattern meanwhile |
+| F1 | A word index — tokenized text, ranked retrieval (BM25) | **of the 1.0.0 scope** (`DEC-72`: the non-goal is amended — *v1* is the 1.0.0 scope, not `0.1`), built through the index-module seam after the first SDK and before the gate (`BL-25`); E4 serves substring and pattern meanwhile |
 | F2 | A vector-similarity index (ANN) | the same non-goal; after V1 |
 | F3 | A geospatial index | nothing in the model is a point |
 | F4 | A graph-pattern index (paths as first-class matches) | the non-goal "no query planner": a path is resolved, never searched for by shape |
