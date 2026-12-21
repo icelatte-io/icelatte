@@ -17,7 +17,7 @@ use icelatte::serve::{ServeHandle, ServeOptions, os_session_secret, serve};
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
 use icelatte_tests::piped;
-use icelatte_tests::pty::{self, BACKSPACE, DELETE, END, HOME, LEFT, Pty, RIGHT, TAB, UP};
+use icelatte_tests::pty::{self, BACKSPACE, DELETE, DOWN, END, HOME, LEFT, Pty, RIGHT, TAB, UP};
 use icelatte_tx::Kernel;
 use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 
@@ -972,6 +972,93 @@ fn on_a_terminal_the_shell_edits_the_line_and_keeps_what_was_entered() {
         std::fs::read_to_string(home.join(".local/state/icelatte/shell_history"))
             .expect("the history under HOME"),
         "status\n"
+    );
+}
+
+/// T-430.13 (the third audit's human gate, H2): Down walks the history toward
+/// the newer entry and gives the draft back at the newest. The audit's probe,
+/// replayed: seven entries, Up five times, then Down — each press a newer
+/// entry, and the draft at the end; never the older entry, never a cleared
+/// line in the middle of the walk.
+#[test]
+fn on_a_terminal_the_history_walks_forward_and_the_draft_comes_back() {
+    let _g = alone();
+    let base = scratch("tty-history-forward");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+    let state = base.path().join("state");
+    let history = state.join("icelatte/shell_history");
+    std::fs::create_dir_all(history.parent().expect("the state's directory")).expect("mkdir");
+    // The audit's ground truth, oldest first.
+    std::fs::write(
+        &history,
+        "status\nschema bundle list\nschema plan /tmp/schema.txt\nstatus fd fgdfg\nhelp\n--help\nstatus --help\n",
+    )
+    .expect("the history file");
+    let args = shell_args(&host_dir, "json", &[]);
+    let shell = TtyShell::spawn(
+        &args,
+        &[("XDG_STATE_HOME", state.display().to_string().as_str())],
+        false,
+    );
+    shell.pty.expect(PROMPT);
+    let row = |shell: &TtyShell| {
+        shell.pty.settle();
+        shell.pty.row()
+    };
+
+    // Down at a fresh prompt clears nothing that was typed.
+    shell.pty.type_text("dra");
+    shell.pty.expect("icelatte(pm)> dra");
+    let before = row(&shell);
+    shell.pty.press(DOWN);
+    assert_eq!(row(&shell), before, "Down with nothing being viewed");
+
+    // Up five times: the newest five, newest first.
+    for shown in [
+        "icelatte(pm)> status --help",
+        "icelatte(pm)> --help",
+        "icelatte(pm)> help",
+        "icelatte(pm)> status fd fgdfg",
+        "icelatte(pm)> schema plan /tmp/schema.txt",
+    ] {
+        shell.pty.press(UP);
+        assert_eq!(row(&shell), shown, "Up");
+    }
+    // Down five times: back toward the newer — the audit's table, corrected —
+    // and the draft at the end.
+    for shown in [
+        "icelatte(pm)> status fd fgdfg",
+        "icelatte(pm)> help",
+        "icelatte(pm)> --help",
+        "icelatte(pm)> status --help",
+        "icelatte(pm)> dra",
+    ] {
+        shell.pty.press(DOWN);
+        assert_eq!(row(&shell), shown, "Down");
+    }
+    // Past the newest, Down changes nothing; Up is the newest again.
+    let before = row(&shell);
+    shell.pty.press(DOWN);
+    assert_eq!(row(&shell), before, "past the newest");
+    shell.pty.press(UP);
+    assert_eq!(
+        row(&shell),
+        "icelatte(pm)> status --help",
+        "the newest again"
+    );
+
+    // Left by the draft, which is not history.
+    shell.pty.press(&pty::control('c'));
+    shell.pty.expect_line("^C");
+    shell.pty.expect(PROMPT);
+    shell.pty.press(&pty::control('d'));
+    assert_eq!(shell.end(), 0, "Ctrl-D on an empty line leaves");
+    assert_eq!(
+        std::fs::read_to_string(&history).expect("the history file"),
+        "status\nschema bundle list\nschema plan /tmp/schema.txt\nstatus fd fgdfg\nhelp\n--help\nstatus --help\n",
+        "a walk writes nothing to the history"
     );
 }
 

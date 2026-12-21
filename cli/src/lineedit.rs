@@ -321,21 +321,22 @@ impl History {
     }
 
     /// A later line, or the draft once the newest is passed; `false` when
-    /// nothing newer is being viewed.
+    /// nothing newer is being viewed — at a fresh prompt nothing is cleared.
+    /// The entries are kept oldest first, and `view` is the one being shown.
     pub fn forward(&mut self, line: &mut Line) -> bool {
-        match self.view {
-            None => false,
-            Some(0) => {
-                self.view = None;
-                line.replace(&std::mem::take(&mut self.draft));
-                true
-            }
-            Some(at) => {
-                self.view = Some(at - 1);
-                line.replace(&self.entries[at - 1]);
-                true
-            }
+        let at = match self.view {
+            None => return false,
+            Some(at) => at,
+        };
+        let next = at + 1;
+        if next < self.entries.len() {
+            self.view = Some(next);
+            line.replace(&self.entries[next]);
+        } else {
+            self.view = None;
+            line.replace(&std::mem::take(&mut self.draft));
         }
+        true
     }
 
     /// A line as it was entered; `false` when it is empty or the same as
@@ -1129,8 +1130,18 @@ mod tests {
         assert_eq!(line.text(), "status", "the oldest");
         assert!(!history.back(&mut line));
         assert_eq!(line.text(), "status");
+        // From the oldest, forward is the next newer entry — the draft only
+        // past the newest (T-430.13: the test once said the draft came at once).
         assert!(history.forward(&mut line));
-        assert_eq!(line.text(), "dra", "from the oldest, forward is the draft");
+        assert_eq!(
+            line.text(),
+            "read-node 1",
+            "from the oldest, forward is newer"
+        );
+        assert!(history.forward(&mut line));
+        assert_eq!(line.text(), "status", "the newest");
+        assert!(history.forward(&mut line));
+        assert_eq!(line.text(), "dra", "past the newest, the draft");
         assert!(!history.forward(&mut line));
         assert!(history.back(&mut line));
         assert_eq!(line.text(), "status", "from the draft, back is the newest");
@@ -1158,6 +1169,68 @@ mod tests {
             lines.len(),
             "a short list is kept whole"
         );
+    }
+
+    /// T-430.13 (the third audit's human gate, H2): Down walks toward the newer
+    /// entry and gives the draft back at the newest; it never walks older and
+    /// never clears a line at a fresh prompt.
+    #[test]
+    fn history_walks_back_and_forward_and_gives_the_draft_back() {
+        let entries = [
+            "status",
+            "schema bundle list",
+            "schema plan /tmp/schema.txt",
+        ];
+        let mut history = History::default();
+        for entry in entries {
+            history.push(entry);
+        }
+        let mut line = Line::default();
+
+        // Down with nothing being viewed changes nothing.
+        line.replace("dra");
+        assert!(!history.forward(&mut line), "nothing is being viewed");
+        assert_eq!(line.text(), "dra");
+
+        // Up to the oldest, then Down: each entry in turn, the draft at the end.
+        assert!(history.back(&mut line), "the first Up takes the draft");
+        assert_eq!(line.text(), "schema plan /tmp/schema.txt");
+        assert!(history.back(&mut line));
+        assert_eq!(line.text(), "schema bundle list");
+        assert!(history.back(&mut line));
+        assert_eq!(line.text(), "status");
+        assert!(!history.back(&mut line), "the oldest is the end");
+        assert!(history.forward(&mut line));
+        assert_eq!(line.text(), "schema bundle list", "newer, not older");
+        assert!(history.forward(&mut line));
+        assert_eq!(line.text(), "schema plan /tmp/schema.txt");
+        assert!(history.forward(&mut line));
+        assert_eq!(line.text(), "dra", "the draft written before the first Up");
+        assert!(
+            !history.forward(&mut line),
+            "past the newest nothing is viewed"
+        );
+        assert_eq!(line.text(), "dra", "and nothing is cleared");
+
+        // From the newest, one Down gives the draft straight back.
+        assert!(history.back(&mut line));
+        assert_eq!(line.text(), "schema plan /tmp/schema.txt");
+        assert!(history.forward(&mut line));
+        assert_eq!(line.text(), "dra");
+
+        // A new entry resets the view, and the walk is whole again.
+        history.push("status --help");
+        assert!(!history.forward(&mut line));
+        assert!(history.back(&mut line));
+        assert_eq!(line.text(), "status --help");
+
+        // An empty history: neither key does anything.
+        let mut empty = History::default();
+        let mut line = Line::default();
+        line.replace("kept");
+        assert!(!empty.back(&mut line));
+        assert!(!empty.forward(&mut line));
+        assert_eq!(line.text(), "kept");
     }
 
     #[test]

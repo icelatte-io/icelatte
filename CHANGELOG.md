@@ -28,6 +28,11 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **In the shell, Down walks the history toward the newer entry (T-430.13).** Down
+  used to step to the older entry, as Up does, and to clear the line once the walk
+  passed the oldest entry. It now goes toward the newer entry, and gives back the
+  line that was being typed once the newest is passed; at a fresh prompt it
+  changes nothing.
 - **The refusal of the catalog is journaled (T-430.12, ED-140).** A session
   that holds no grant at all is refused the schema, by name, as before — and
   that refusal now leaves its record in the database's journal, as every
