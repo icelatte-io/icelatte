@@ -236,6 +236,18 @@
   180 s; the page lost *in this version all but one*. Found on the way:
   `ED-141` (the conflict clock is not carried by a checkpoint — harmless,
   recorded).
+- **Decided — `DEC-69` (2026-12-20, `SQ-92`; SPEC-02 §12.63):** `HISTORY` and
+  `BLOCKERS` of a node that is not there are `NOT_FOUND`, as `NODE_READ`'s are;
+  `T-430.16` implements it.
+- **The owner's direction on the shell (2026-12-20):** the native shell is the simple
+  tool at the Host — a basic interface, reading, writing, recovery; a fully featured
+  TUI is an *external* solution connecting by the connection string, remote as well
+  (`BL-08`); a switch may keep the native shell to the Host itself (`BL-20`). The
+  design took three additions: the resize signal is handled (`T-430.14.1`), a long
+  description is several lines by design (R13), and the commands of a session are
+  words, no dashes (R14 — proposed, for the owner's word). **`T-430.13` waits:** the
+  owner discusses features and concerns first; the grammar of a session is settled
+  there, and `T-430.15` is re-worded after it.
 - **Scheduled — the third audit's fixes, `T-430.13`–`T-430.22` (2026-12-20,
   `DEC-68`: every finding of both reports fixed in `0.1.0-alpha.3`, before the
   SDK stage):** H2 the shell's history; H1 the terminal presentation — the
@@ -257,8 +269,10 @@
    (the third audit's fixes, `DEC-68`).** The owner reviews two things first: the
    design `engineering/TERMINAL-PRESENTATION.md` (it becomes *In force* with
    `T-430.14`) and `SQ-92` (`DEC-69`: `HISTORY` and `BLOCKERS` of a node that is
-   not there — `NOT_FOUND`, proposed). Then the cut of `v0.1.0-alpha.3` with its
-   kit (`T-430.22`), then `M4.3`.
+   not there — `NOT_FOUND`), approved and recorded the same day as `DEC-69`. Then
+   the cut of `v0.1.0-alpha.3` with its kit (`T-430.22`), then `M4.3`. **Waits on
+   the owner's discussion of 2026-12-20** (features and concerns; the grammar of a
+   session) — see *The owner's direction on the shell* above.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the

@@ -3,9 +3,21 @@
 > **Status:** Proposed (2026-12-20). Written from
 > `engineering/research/terminal-presentation-survey.md` at the human gate of the third
 > external audit (H1), whose recommendation was that the fix be a designed presentation
-> layer, researched before it is coded. It becomes *In force* when the task that builds the
-> layer is reviewed. It governs what `icelatte-cli` prints for a person at a terminal; the
-> streams a program reads are named here only to say that they do not change.
+> layer, researched before it is coded. Amended the same day at the owner's discussion:
+> the resize signal is handled (W3), a long description is several lines by design (R13),
+> and the commands of a session are words (§6, R14) — the last proposed for the owner's
+> word. It becomes *In force* when the task that builds the layer is reviewed. It governs
+> what `icelatte-cli` prints for a person at a terminal; the streams a program reads are
+> named here only to say that they do not change.
+
+## 0. What the shell is
+
+The shell of `icelatte-cli` is the native tool at the Host: simple, basic in its
+interface, for reading and writing a database and for recovering one. A fully featured
+terminal interface is an external solution that connects by the connection string, from
+another machine as well as on the Host. So the shell takes no feature of a full
+interface — no panes, no pickers, no live screens — and what it prints follows this
+design because a person reads it, not because it is rich.
 
 ## 1. The seam
 
@@ -26,9 +38,11 @@ written; it is never stored and is never a second source of what happened.
 - **W1.** The width is `COLUMNS` when it is set to a positive whole number; else the size
   of the terminal on the standard output, when that stream is a terminal; else none.
 - **W2.** None means never wrap: the compact table's lines, a refusal on one line.
-- **W3.** A session reads the width before each answer. A resize while one answer is being
-  written is not re-flowed: an answer is computed as a whole, and the signal of a resize
-  is not handled.
+- **W3.** A session reads the width before each answer, and again when the terminal is
+  resized — the session handles the signal of a resize (`SIGWINCH`): the line editor draws
+  again at the new width at once, and the next answer is laid out for it. An answer being
+  written when the resize comes is not re-flowed: an answer is computed as a whole.
+  Nothing is written from the handler; it only marks the width as stale.
 
 ## 3. A record list: three layouts, chosen by fit
 
@@ -81,6 +95,10 @@ net effect: +1 graph, +1 attribute, +1 attribute set, +1 state model — 3 of 4 
 - The first line begins at the first column with the ordinal or the mark, two spaces, the
   artifact. The status stands at the end of the first line when it fits after the
   artifact; else on its own line at the artifact's column.
+- **A long description is several lines by design, before any wrapping**: one fact to a
+  line — each thing an operation uses on its own line, a long content on lines of its
+  own beneath what it belongs to. Wrapping (§3, §7) is for a single line that is still
+  too long for the width; it is not the way a description is made readable.
 - A description line (`uses: …`) and a continuation of the artifact begin at the
   artifact's column; a continuation of a description line begins two columns further in.
 - The suggestion begins with `→` at the artifact's column.
@@ -110,8 +128,20 @@ columns and wrapped under itself. **The words do not change; where the line brea
   after it — and in a session as well as at the host's prompt.
 - The help of one verb is a card: the usage line; the flags in two aligned columns, a
   name and a sentence wrapped under the sentence; then examples.
-- In the shell, `help` is `.help`; `.help <verb>` is the help of one verb; the banner
-  names `.help`.
+- **In the shell, the commands of the session are words, and no flag carries a dash.**
+  `help` prints the help of the session; `help <verb>` the help of one verb; `format
+  json`, `timing on`, `headers off`, `theme plain`, `watches` and `quit` are the session's
+  own commands; `exit` and `quit` both leave. A dash is the convention of the host's
+  command line, where another program — the shell that launched the tool — parses the
+  line; inside the tool's own session the tool defines the grammar, and plain words are
+  the simpler one. The dotted forms (`.help`, `.format`, …) stay as aliases, so that a
+  hand trained on other database shells is not unlearned; the help and every refusal
+  name the plain words. A line that begins with `-` in a session is refused by name:
+  *in the shell, help is a word — `help`*.
+- **The data verbs keep the grammar they share with the one-shot and the script** — flags
+  and all (`create-node --graph pm --type project`): one command table serves the three
+  (SPEC-02 §12.16), and a line that works in a script works in the shell. The session's
+  own words are the ones that exist only in a session.
 
 ## 7. Prose
 
@@ -139,6 +169,10 @@ wrapped with a hanging indent under its first word after the label, as the last 
 11. **Nothing is cut without a mark**: an elision ends in `…` and names where the whole is.
 12. **No tunable hides in the layer.** The three layouts are chosen by their conditions of
     fit and by nothing else.
+13. **A long description is several lines by design** — one fact to a line — before any
+    wrapping (§4).
+14. **In a session the commands are words**; a dash belongs to the host's command line
+    (§6).
 
 ## 9. What each surface renders
 
@@ -167,6 +201,7 @@ The gate asks for transcripts of one plan at three widths. The suite holds the l
 
 ## 11. What the design does not do
 
-It does not re-flow an answer on a resize while the answer is being written (W3); it does
-not cut a cell to make a table fit, other than by the explicit layouts of §3; it does not
-page, scroll, or draw a screen.
+It does not re-flow an answer that is being written when the terminal is resized (W3); it
+does not cut a cell to make a table fit, other than by the explicit layouts of §3; it does
+not page, scroll, or draw a screen; and it gives the shell nothing of a full terminal
+interface (§0).
