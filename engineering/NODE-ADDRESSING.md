@@ -4,8 +4,10 @@
 > the surveys it rests on and the recommendations are this document's. Recorded as `BL-21`
 > with the specification questions `SQ-93`–`SQ-96`; nothing is scheduled until the owner
 > decides. The surveys: `engineering/research/node-identity-survey.md`,
-> `engineering/research/command-grammar-survey.md`. It changes no specification and no
-> page of the product documentation: those change with the tasks that implement it.
+> `engineering/research/command-grammar-survey.md`. Amended the same day on the owner's
+> clarification: an alias and a path are an address book, resolved to a reference at the
+> boundary and stored nowhere (§4.1). It changes no specification and no page of the
+> product documentation: those change with the tasks that implement it.
 
 ## 1. The proposal, as received
 
@@ -92,21 +94,60 @@ or the clock.
 - **An alias is one-to-one and may move.** Its value over a path is that it can be
   pointed at another node — `latest`, `current_sprint` — so moving it is the operation,
   not an exception. To set or move an alias the subject must be allowed to write the
-  node's structure; an alias is never the target of a grant, for a grant bound to a name
-  that can be moved is a right that can be moved.
+  node's structure.
 - **A relative path has a base the reader can see.** In the shell the base is the
   session's — set by a command of the session, shown at the prompt, `..` and `.`
   resolved as everywhere (`path_resolution(7)`). In a script and in a one-shot command
   the base is named on the line, so that a line means the same thing wherever it is
   replayed; a script has no variables (SPEC-02 §12.16), and a hidden base would be one.
   Walking above a root stays at the root.
-- **An address is resolved before the command is checked or run.** `/…` a path, `@…` an
-  alias, `#…` a reference, a bare UUID a reference; one function, at the boundary, and
-  the kernel sees references alone. What cannot be resolved is `NOT_FOUND`, naming the
-  address; what resolves to a node the subject may not read is `FORBIDDEN`, by name —
-  never an empty answer (the rule of SPEC-02 §12.18).
 - **The indexes are derived views.** From parent and name to node, from alias to node,
   from reference to node: rebuilt from the journal, never persisted, as every view is.
+
+### 4.1 Two processes: resolving an address, presenting a reference
+
+**Resolving an address — at input.** An alias and a path are an address book: they exist
+to find a reference and for nothing else. `/…` a path, `@…` an alias, `#…` a reference, a
+bare UUID a reference — one function, at the boundary of every command, and the kernel
+sees references alone. Nothing stored holds an alias or a path: a grant, a `node_ref`
+cell, an edge and a cursor's scope are stored and checked by reference. So `grant reader
+to alice on @backlog` is accepted and stores the reference; moving the alias afterwards
+moves no right. What cannot be resolved is `NOT_FOUND`, naming the address; what
+resolves to a node the subject may not read is `FORBIDDEN`, by name — never an empty
+answer (the rule of SPEC-02 §12.18).
+
+**Presenting a reference — at output.** The inverse: a reference is shown with what it
+names. On a terminal a `node_ref` value is printed as the path and the alias, where they
+exist, beside the reference — `@bob /staff/bob #0195…f9e`. In JSON Lines and in a pipe
+the reference alone is printed, stable through every rename; the path and the alias are a
+separate read for a program that wants them. The path is computed when it is shown — a
+walk of parents and names, kept for the one answer — and nothing is cached across
+commands. **No event is needed when a node is renamed or moved**, for no stored byte
+holds a path or an alias: the reference in every cell, edge and grant stays as it was,
+and the next answer computes the new path.
+
+**Deleting a node that others reference.** The contract refuses it today: "deleting a
+referenced node MUST be rejected `HAS_DEPENDENTS`" (SPEC-01 §3; SGT-3.3). The
+recommendation keeps that as the one rule and makes the refusal say the way out:
+
+- it names how many nodes hold a reference, the first few by path and reference, and
+  the command that removes one;
+- that command does not exist today (`ED-41`, "explicit cell-clearing data command",
+  deferred past V1) and is brought forward with this work: `set node <address> <attr>
+  none` on a `node_ref` attribute that is not required — a journaled fact that clears
+  the cell; the model already has "no value": an absent cell;
+- a special *dangling* value is recommended against: it would let a reference name no
+  node, and break the rule every read, every guard and every presentation leans on;
+- an explicit setting-to-none of every reference on the delete is a possible later
+  option — a word on the command, never a schema default. PostgreSQL's reasoning is the
+  precedent: "If the two tables represent independent objects, then RESTRICT or NO
+  ACTION is more appropriate; an application that actually wants to delete both objects
+  would then have to be explicit about this and run two delete commands"
+  (`ddl-constraints`, *Foreign Keys*).
+
+**Vectors.** A reference inside an append-only vector cannot be cleared. Either
+`vector<node_ref>` is not offered in v1, or a node referenced from a vector cannot be
+deleted until that vector's node is — a question for the owner (§9).
 
 ## 5. The command grammar — recommendation
 
@@ -240,3 +281,11 @@ price of documentation written twice.
    whether the vector's uniqueness holds at each `k` or over the whole group.
 8. **Where it is scheduled**: all four before `M4.3`, as one segment; or the first two
    before it and the rest after the first SDK.
+9. **A node that others reference**: the deletion refused, naming the holders and the way
+   out; `set node <address> <attr> none` clears a reference (`ED-41` brought forward);
+   no dangling value; an explicit setting-to-none on the delete left for later.
+10. **`node_ref` in vectors**: not in v1, or a node referenced from a vector not
+    deletable until the vector's node is.
+11. **A reference in output**: path and alias beside the reference on a terminal; the
+    reference alone in a pipe and in JSON Lines; the path and the alias as a separate
+    read.
