@@ -764,6 +764,10 @@ checkpoint makes a stream seek again.
   commit). `ADVANCE_TIME`'s `fired` holds its deadline firings and then the
   guard firings its own quiesce produced. The ledger's growth is the input
   of the scale research `T-500.1` (SQ-89), not its answer.
+- **[S] A read that names a node that is not there is `NOT_FOUND`** (§8,
+  §12.63, DEC-69): `NODE_READ`, `BLOCKERS` and `HISTORY` alike — one rule for
+  every read that names a node; a node that is there and has no row in the range
+  answers an empty list. Implemented by `T-430.16`.
 - **[S] A missing secrets file is refused and `AUTH_FAILED` carries a uniform
   hint** (§12.62, DEC-61; T-422): preserving DEC-49 D4's config-relative path
   rule, an absent `auth.verifier_path` is refused by name in `icelatte serve`,

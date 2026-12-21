@@ -486,8 +486,12 @@ compliance time-travel (epoch reads + audit).
    `v0.1.0-alpha.3` follows them. Of the same day, before: `T-430.11` (the site's letters
    `07` and `08` answered; the ruling on the decision records) and `T-430.12` (the one
    refusal that wrote nothing, `ED-140`, journaled). Open, the owner's: `SQ-92` — whether
-   `HISTORY` and `BLOCKERS` of a node that is not there are `NOT_FOUND` (`DEC-69`,
-   proposed); `T-430.16` waits on it.
+   `HISTORY` and `BLOCKERS` of a node that is not there are `NOT_FOUND`.
+   Decided the same day as `DEC-69`.
+   `DEC-69` (2026-12-20, the owner's decision on `SQ-92`; the entry is SPEC-02 §12.63):
+   `HISTORY` and `BLOCKERS` of a node that does not exist answer `NOT_FOUND`, naming the
+   node, as `NODE_READ` does — one rule for every read that names a node. A clarification
+   of §8: no tag moves, no code is added. `T-430.16` implements it.
 
 ## 11. Glossary
 
