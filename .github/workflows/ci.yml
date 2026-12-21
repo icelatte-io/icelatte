@@ -68,6 +68,9 @@ jobs:
       # request's run builds nothing there.
       - name: the bundle of main, kept for the site
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          # The token is not in a step's environment unless it is put there.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 tools/docs/docs.py bundle --out icelatte-docs-next.tar.gz --channel next --commit "$GITHUB_SHA"
           sha256sum icelatte-docs-next.tar.gz > icelatte-docs-next.tar.gz.sha256

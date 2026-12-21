@@ -154,6 +154,12 @@ fn the_docs_job_keeps_the_bundle_of_main_on_its_branch() {
                 == Some("github.event_name == 'push' && github.ref == 'refs/heads/main'")
         })
         .expect("the step that keeps the bundle runs on a push to main alone");
+    assert_eq!(
+        step["env"]["GITHUB_TOKEN"].as_str(),
+        Some("${{ secrets.GITHUB_TOKEN }}"),
+        "the token reaches the step's environment — a push without it is refused as an \
+         invalid username (the first run of the branch, 2026-12-21)"
+    );
     let script = step["run"].as_str().expect("a shell step");
     for wanted in [
         "bundle --out icelatte-docs-next.tar.gz --channel next --commit",
