@@ -492,6 +492,48 @@ compliance time-travel (epoch reads + audit).
    `HISTORY` and `BLOCKERS` of a node that does not exist answer `NOT_FOUND`, naming the
    node, as `NODE_READ` does — one rule for every read that names a node. A clarification
    of §8: no tag moves, no code is added. `T-430.16` implements it.
+   `DEC-70` (2026-12-20, the owner's decisions on the proposal of node addressing —
+   `BL-21`, `SQ-93`–`SQ-97`; analysed in `engineering/NODE-ADDRESSING.md`, researched in
+   `engineering/research/node-identity-survey.md` and
+   `engineering/research/command-grammar-survey.md`; before the SDK stage, so that no SDK
+   is rewritten). (1) *The reference.* A node is identified by a 128-bit UUID in version
+   4's layout — random, drawn by the kernel from the operating system's secure source
+   through an option and suppliable by the caller in `CREATE_NODE`; 16 bytes on the wire
+   and in the files, the text form of RFC 9562; the dense 32-bit slot stays inside the
+   kernel and the files, carried by no frame; unique in the database by the contract and
+   across every host in practice, so no allocator is designed before `M6` (`SQ-51`
+   loses its dependence on the identifier); an entry on `SPEC-03` §1 D4 says that a
+   reference — the caller's or the kernel's — is a journaled fact field. (2) *The
+   name.* The key grammar of `SPEC-01` §2, unique among the children of one parent,
+   renamable by `rename node`; a rename re-addresses the paths of the subtree and no
+   stored value. (3) *The alias and the path — the address book.* An alias (at most one
+   to a node, movable by `alias`) lives in a lookup table of references alone; an alias
+   and a path are resolved to a reference at the boundary of every command and stored
+   nowhere — a grant, a `node_ref` cell, an edge and a cursor's scope hold the reference;
+   so `grant … on @alias` is accepted, and moving the alias afterwards moves no right.
+   A path is derived from names, `/graph/root/…/name`. (4) *The session context* holds
+   the base of relative paths — the root when unset — and the session's other values; one
+   explicit command, `context`, changes it; the prompt shows it; nothing stored or
+   checked depends on it; a script sets it by the same command, on a line of its own.
+   (5) *The sentence.* The commands read as sentences: a verb and its noun; every slot
+   introduced by a required word (`of type`, `under`, `in graph`, `with alias`, `set`);
+   no optional words; a fixed order with `set` last; the comma the one separator; a value
+   one token; an address by its first character — `#` a reference, `@` an alias, `/` a
+   path. The hyphenated verbs and the flags retire; the DEC of `SPEC-02` §12.16 that
+   pins today's verb set is superseded by the entry `T-430.23` writes. (6) *Vectors in
+   the sentence*: `set <vector> for keys ( … ) values ( … )` at creation, and `append
+   rows|cells to <address>` after it. (7) *Unique values*: `unique` on `AttributeDef` —
+   `none | parent | graph` for a scalar, `none | node | shared_key` for a vector —
+   enforced through derived views, refused `ALREADY_EXISTS` naming the holder; adding it
+   to an attribute with duplicates is a tightening and refuses. (8) *Before `M4.3`*: all
+   of it; scheduled as `M4.2.1`, `T-430.23`–`T-430.27`. (9) *A node that others
+   reference* is not deleted — the contract's `HAS_DEPENDENTS` — and the refusal names
+   the holders and the way out: `set node <address> <attr> none` clears a reference (`ED-41`
+   brought forward in part); no dangling value; an explicit setting-to-none on the delete
+   is left for later. (10) *`vector<node_ref>`* is not offered in v1; references between
+   nodes are researched before the contract is amended (`T-430.23`). (11) *A reference in
+   output*: its path and alias beside it on a terminal; alone in a pipe and in JSON
+   Lines.
 
 ## 11. Glossary
 

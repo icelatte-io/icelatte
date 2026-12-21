@@ -1,9 +1,11 @@
 # How a node is named and found — a proposal analysed
 
-> **Status:** Proposal, analysed (2026-12-20). The proposal is the owner's; the analysis,
+> **Status:** Decided (2026-12-20, `DEC-70`). The proposal is the owner's; the analysis,
 > the surveys it rests on and the recommendations are this document's. Recorded as `BL-21`
-> with the specification questions `SQ-93`–`SQ-96`; nothing is scheduled until the owner
-> decides. The surveys: `engineering/research/node-identity-survey.md`,
+> with the specification questions `SQ-93`–`SQ-97`, all decided;
+> **Decided (2026-12-20, `DEC-70`):** the owner approved every recommendation of §9;
+> scheduled as `M4.2.1`, `T-430.23`–`T-430.27`. The surveys:
+> `engineering/research/node-identity-survey.md`,
 > `engineering/research/command-grammar-survey.md`. Amended the same day on the owner's
 > clarification: an alias and a path are an address book, resolved to a reference at the
 > boundary and stored nowhere (§4.1). It changes no specification and no page of the
@@ -75,6 +77,28 @@ reference recorded at creation satisfies it. The entry says so: a reference, the
 or the kernel's, is a journaled fact field; no engine-derived byte depends on randomness
 or the clock.
 
+### 3.1 An example of the reference
+
+```text
+text       #06c92459-307a-4a60-92e0-35877d28b227
+binary     06 c9 24 59 30 7a 4a 60 92 e0 35 87 7d 28 b2 27      (16 bytes)
+on the wire and in the files: the 16 bytes; `#` and the hyphens are the text form's alone
+```
+
+Three nodes of one database, as three commands would name them:
+
+```text
+create node projects of type project in graph pm with alias backlog set title 'Projects'
+   → #06c92459-307a-4a60-92e0-35877d28b227
+create node task_42 of type task under @backlog set title 'Fix the tap', owner @bob
+   → #60fef41d-bacb-4831-b86e-9f452b4b3ce7
+read node #60fef41d-bacb-4831-b86e-9f452b4b3ce7
+```
+
+The `4` of the third group is the version and the `b` of the fourth the variant, fixed by
+RFC 9562; the other 122 bits are random. Nothing in it tells the time or the host, and
+nothing is to be read from it: it is compared, stored and printed.
+
 ## 4. The names of a node — recommendation
 
 | The name | What it is | Unique in | May change |
@@ -95,12 +119,17 @@ or the clock.
   pointed at another node — `latest`, `current_sprint` — so moving it is the operation,
   not an exception. To set or move an alias the subject must be allowed to write the
   node's structure.
-- **A relative path has a base the reader can see.** In the shell the base is the
-  session's — set by a command of the session, shown at the prompt, `..` and `.`
-  resolved as everywhere (`path_resolution(7)`). In a script and in a one-shot command
-  the base is named on the line, so that a line means the same thing wherever it is
-  replayed; a script has no variables (SPEC-02 §12.16), and a hidden base would be one.
-  Walking above a root stays at the root.
+- **The session context holds the base.** Every session has a *context* — a small set
+  of named values that belongs to the session and to nothing else. Its first value is
+  `base`: the node relative paths are read from, the root when none was set; the current
+  subgraph is the subtree of the base. The context is changed by one explicit command,
+  `context`, is shown at the prompt, and is read by nothing else: no stored value, no
+  grant and no check depends on it. A script sets it by the same command on a line of
+  its own, so that a script means the same thing wherever it is replayed; it is not a
+  variable — it is named, visible and changed only by a command (a script has no
+  variables, SPEC-02 §12.16). A one-shot command begins with the base at the root. `..`
+  and `.` resolve as everywhere (`path_resolution(7)`); walking above a root stays at
+  the root.
 - **The indexes are derived views.** From parent and name to node, from alias to node,
   from reference to node: rebuilt from the journal, never persisted, as every view is.
 
@@ -170,27 +199,68 @@ The optional words of the proposal become required; nothing else is optional.
    reserved word. The reserved set is the introducers alone, it is published, and only
    names and aliases — new today — must stand outside it.
 
-### 5.2 The sentence
+### 5.2 The sentence — as `help create node` would print it
 
 ```text
-create node <name>
-       of type <type-key>
-     [ under <address> ]              a root when absent
-     [ in graph <graph-key> ]         the parent's graph when absent
-     [ with alias <alias> ]
-     [ set <attr> <value> {, <attr> <value>} ]
-     [ set <vector-attr> for keys ( <k> {, <k>} ) values ( <value> {, <value>} ) ]
+create node — make a node
+
+USAGE
+  create node <name> of type <type>
+         [ under <address> ]
+         [ in graph <graph> ]
+         [ with alias <alias> ]
+         [ set <scalar> <value> {, <scalar> <value>} ]
+         [ set <vector> for keys ( <k> {, <k>} ) values ( <value> {, <value>} )
+              {, <vector> for keys ( … ) values ( … )} ]
+
+SLOTS
+  <name>               the node's name — the key grammar; unlike the name of any sibling
+  of type <type>       the node type, a key of the catalog
+  under <address>      the parent; absent makes the node a root
+  in graph <graph>     the graph, a key of the catalog; absent takes the parent's graph,
+                       and is required for a root
+  with alias <alias>   a handle in the database's address book; unlike any alias; at most
+                       one to a node
+  set <scalar> <value> a scalar, enum or record attribute of the node's type, and its
+                       value; a node reference is written by address — #…, @…, /… — or
+                       `none`
+  set <vector> for keys ( … ) values ( … )
+                       cells of a vector attribute: as many values as keys, in order
+
+ADDRESS
+  #<reference>        16 bytes as a UUID        #06c92459-307a-4a60-92e0-35877d28b227
+  @<alias>            an alias of the database  @backlog
+  /<path>             from the root             /pm/projects/alpha
+  .  ..  <name>  <name>/…                      from the context's base: ../beta, ./task_1
+
+VALUE
+  number              12   12.5   -3
+  boolean             true   false
+  string              'text'      ('' is a quote inside)
+  enum, record        the literal grammar of the attribute's type
+  node reference      an address, or none
+
+EXAMPLES
+  create node projects of type project in graph pm set title 'Projects'
+  create node task_42 of type task under /pm/projects/alpha set title 'Fix the tap', amount 12, done false, owner @bob
+  create node task_43 of type task under ../beta with alias t43 set title 'X'
+  create node sensor_7 of type sensor in graph plant set temperature for keys (0, 1, 2) values (20.1, 20.2, 20.9)
+  create node note_1 of type note under @backlog set title 'x', owner none
+
+REFUSED
+  ALREADY_EXISTS   a sibling holds the name; the alias is taken; a unique value is held
+  NOT_FOUND        the type, the graph or an address is not there — the address is named
+  SCHEMA           an attribute the type does not hold; a value against its type
+  FORBIDDEN        a node the subject may not read or write, by name
 ```
 
 ```text
-create node task_42 of type task under /pm/projects/alpha set title 'Fix the tap', amount 12, done false, owner @bob
-create node projects of type project in graph pm with alias backlog set title 'Projects'
-create node sensor_7 of type sensor in graph plant set temperature for keys (0, 1, 2) values (20.1, 20.2, 20.9)
-```
+context — the session's context
 
-The same words with the flags of today: `create-node --graph pm --type task --parent 4
-title="Fix the tap",amount=12,done=false`. The sentence is longer by its prepositions and
-shorter by what it does not need the reader to remember.
+USAGE
+  context                     show the context
+  context base <address>      set the base of relative paths; `context base /` is the root
+```
 
 ### 5.3 The rest of the verb set — a sketch, to be settled by the task
 
@@ -247,45 +317,31 @@ examples under `examples/` and the kit are rewritten once.
 | The tool | the parser module; the three readers; the help; `docs/reference/cli.md`, the guides, the tutorials, `examples/` |
 | `M6` | `SQ-51` loses its dependence on the identifier |
 
-## 8. If approved — the order
+## 8. The order — scheduled as `M4.2.1`
 
-Unnumbered until scheduled (`BACKLOG.md`, `BL-21`).
+| Task | What |
+|---|---|
+| `T-430.23` | The contract: a decision entry on each specification, the model, the test rows — and the research on references between nodes (edges and `node_ref` cells: what a reference may name, integrity, deletion, presentation, the shape an SDK sees) |
+| `T-430.24` | The reference: the kernel, the records, the wire, the files, the source as an option |
+| `T-430.25` | The names: the name, the alias, the path, the context, the resolution of an address, the presentation of a reference; `rename node`, `move node`, `alias`, `context` |
+| `T-430.26` | The sentence: the parser and its golden test, the verb set, the three readers, the pages and the examples |
+| `T-430.27` | Unique values; `none`; the refusal that names the holders |
 
-1. **The reference.** The contract entries first (DEC on each spec), then the kernel, the
-   wire, the files, the tool — one task, the largest: everything that names a node.
-2. **The names.** The name, the alias, the path and the address; their views; `rename`,
-   `move`, `alias`.
-3. **The sentence.** The parser and its golden test; the verb set; the three readers; the
-   pages and the examples.
-4. **Unique values.** The qualifier, its views, its refusals.
+All five before `M4.3` (`DEC-70`): the shape of an SDK — what names a node, how a value is
+written — follows from them.
 
-All four before `M4.3`, because the shape of an SDK — what names a node, and how a value
-is written — follows from them. To split them: the first two must precede the SDKs; the
-sentence and the unique values may follow the first SDK if the wire is settled, at the
-price of documentation written twice.
+## 9. Decided — 2026-12-20 (`DEC-70`)
 
-## 9. For the owner to decide
-
-1. **The reference**: 128-bit UUID, version 4's layout, random, kernel-drawn through an
-   option, suppliable by the caller — and the entry on D4.
-2. **The name**: the key grammar; mutable by `rename node`, which re-addresses the
-   subtree.
-3. **The alias**: one to a node, movable, never a grant's target.
-4. **Relative paths**: a base of the session in the shell, shown at the prompt; a base
-   named on the line in a script.
-5. **The sentence**: required words, a fixed order, `set` last, the comma alone, the
-   addresses by `/`, `@`, `#` — replacing every hyphenated verb and flag.
-6. **Vectors in the sentence**: `set <attr> for keys ( … ) values ( … )` at creation, and
-   `append rows|cells to <address> …` after it.
-7. **Unique values**: `parent | graph` for scalars, `node | shared_key` for vectors; and
-   whether the vector's uniqueness holds at each `k` or over the whole group.
-8. **Where it is scheduled**: all four before `M4.3`, as one segment; or the first two
-   before it and the rest after the first SDK.
-9. **A node that others reference**: the deletion refused, naming the holders and the way
-   out; `set node <address> <attr> none` clears a reference (`ED-41` brought forward);
-   no dangling value; an explicit setting-to-none on the delete left for later.
-10. **`node_ref` in vectors**: not in v1, or a node referenced from a vector not
-    deletable until the vector's node is.
-11. **A reference in output**: path and alias beside the reference on a terminal; the
-    reference alone in a pipe and in JSON Lines; the path and the alias as a separate
-    read.
+| # | The question | The decision |
+|---|---|---|
+| 1 | The reference | A 128-bit UUID in version 4's layout, random, drawn by the kernel through an option, suppliable by the caller; the slot stays inside; the entry on D4 |
+| 2 | The name | The key grammar; unique among the children of one parent; renamable — a rename re-addresses the subtree |
+| 3 | The alias | At most one to a node; movable; it lives in the address book — a lookup table of references — and nowhere else |
+| 4 | Relative paths | The *session context* holds the base — the root when unset — and the session's other values; one explicit command, `context`, changes it |
+| 5 | The sentence | Required words, a fixed order, `set` last, the comma alone, the addresses by `#`, `@`, `/` |
+| 6 | Vectors | `set <vector> for keys ( … ) values ( … )`; `append rows|cells to <address>` |
+| 7 | Vector uniqueness | `none | node | shared_key`, as the scalar's `none | parent | graph` |
+| 8 | Scheduling | All of it before `M4.3` |
+| 9 | A node others reference | Not deleted: the refusal names the holders and the way out; `set node <address> <attr> none` clears a reference; no dangling value |
+| 10 | `node_ref` in vectors | Not in v1; references are researched before the contract is amended |
+| 11 | A reference in output | Path and alias beside it on a terminal; alone in a pipe and in JSON Lines |

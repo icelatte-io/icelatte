@@ -248,14 +248,19 @@
   words, no dashes (R14 — proposed, for the owner's word). **`T-430.13` waits:** the
   owner discusses features and concerns first; the grammar of a session is settled
   there, and `T-430.15` is re-worded after it.
-- **Analysed, not scheduled — the owner's proposal on node addressing (`BL-21`,
-  2026-12-20):** the reference of a node as a 128-bit UUID; a name, an alias and a path;
-  the commands as sentences; `unique` on attributes. Two surveys
-  (`engineering/research/node-identity-survey.md`,
-  `engineering/research/command-grammar-survey.md`), the analysis and the eight
-  questions in `engineering/NODE-ADDRESSING.md`, the contract's as `SQ-93`–`SQ-96`.
-  Nothing scheduled: the owner decides first, then brings the SDK proposals. No page
-  of the product documentation changed.
+- **Decided and scheduled — node addressing (`DEC-70`, `BL-21`, `M4.2.1`;
+  2026-12-20):** the owner approved all eleven questions of
+  `engineering/NODE-ADDRESSING.md` §9: a node is identified by a 128-bit UUID (random,
+  version 4's layout; the slot stays inside; the kernel draws it through an option); a
+  name, an alias and a path are an address book — resolved to the reference at the
+  boundary of every command, stored nowhere; the *session context* holds the base of
+  relative paths and is changed by `context` alone; the commands read as sentences with
+  every word required; `unique` on attributes (`parent | graph`, `node | shared_key`);
+  a node others reference is not deleted and `none` clears a reference; no
+  `vector<node_ref>` in v1; a reference shown with its path and alias on a terminal.
+  Two surveys under `engineering/research/`. Scheduled `T-430.23`–`T-430.27`, all
+  before `M4.3`: the contract and the research on references, the reference, the names
+  and the context, the sentence, the unique values and `none`.
 - **Scheduled — the third audit's fixes, `T-430.13`–`T-430.22` (2026-12-20,
   `DEC-68`: every finding of both reports fixed in `0.1.0-alpha.3`, before the
   SDK stage):** H2 the shell's history; H1 the terminal presentation — the
@@ -269,7 +274,7 @@
   F7 (the legacy commit Status is `pending` with no statuses): nothing to do —
   the repository reports through check-runs.
 - **Aligned execution sequence (AGENTS rule 16):**
-   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.12 complete, in review) → T-430.13..T-430.22 (scheduled — the third audit's fixes, for `0.1.0-alpha.3`) → the cut of `v0.1.0-alpha.3` (on the owner's word) → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.12 complete, in review) → T-430.13..T-430.22 (scheduled — the third audit's fixes, for `0.1.0-alpha.3`) → the cut of `v0.1.0-alpha.3` (on the owner's word) → M4.2.1 (T-430.23..T-430.27 — node addressing and the sentence grammar, `DEC-70`) → the cut that follows it → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
@@ -281,7 +286,7 @@
    the cut of `v0.1.0-alpha.3` with its kit (`T-430.22`), then `M4.3`. **Waits on
    the owner's discussion of 2026-12-20** (features and concerns; the grammar of a
    session) — see *The owner's direction on the shell* above, and the proposal on
-   node addressing (`BL-21`), whose eight questions wait with it.
+   node addressing (`BL-21`) — decided since as `DEC-70`.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
