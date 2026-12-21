@@ -269,9 +269,14 @@
   `T-430.28`–`T-430.29`, after `T-430.27` and before `M4.3`. **The owner's direction:**
   the first SDK begins when at least 80 per cent of the features exist, and node
   addressing, the indices and the select are of them; the cut after the audit's fixes is
-  `0.1.0-alpha.3`. **Under discussion:** the `context` command's shape — `root` for the
-  base, `context set <key> <value>` / `context <key>` proposed by the owner; the
-  options and a recommendation are put.
+  `0.1.0-alpha.3`. **Decided — `DEC-71` (the same day):** the `context` command by the
+  rule of every session setting (`context`, `context <key> <value>`, `context <key>`;
+  the base's key is `root`); the select sentence as a first edition with pagination
+  (`offset`, `with ties`); a checkpoint may carry an index; and scheduled after the
+  unique values and `none` and before `M4.3`: the indices of the first SDK
+  (`T-430.28`) and the select with its wire (`T-430.29`). **For the owner's
+  confirmation:** the SDK's unit of work — fetch, change, commit, `@Transactional` as an
+  integration (`engineering/QUERYING.md` §2.1) — and the exact set of the indices.
 - **Scheduled — the third audit's fixes, `T-430.13`–`T-430.22` (2026-12-20,
   `DEC-68`: every finding of both reports fixed in `0.1.0-alpha.3`, before the
   SDK stage):** H2 the shell's history; H1 the terminal presentation — the
@@ -466,6 +471,9 @@
   tools (`mutsync.sh` first). `.reports/` and the mailbox are intact. The local
   `target/` was not re-verified after the cut.
 
+- **The owner's direction of 2026-12-20 on reports:** every task number in a report
+  carries a few words of what the task is — never a naked `T-NNN`; the owner reads the
+  report as a human, not as the ledger.
 - **Working agreement with the owner:** commit each finished task with its task id,
    push to `origin/main` (admin bypass of the PR ruleset is intended for this flow),
    report in short plain lines (the terminal drops long bold lines), then continue
