@@ -134,7 +134,10 @@ the former product domain is withdrawn and is not redirected). GitHub: org `icel
 - No arbitrary user code — whitelisted monotone predicate forms only.
 - No wall-clock predicates; no timers outside the engine's timer wheel.
 - No in-kernel backfill state machines; no shadow-table migrations; no migration DSL.
-- No ANN / BM25 in core (deferred pluggable index modules, post-beta).
+- No ANN in core v1 (a deferred pluggable index module, post-beta). A ranked full-text
+  index (BM25 over a word index) **is** of the 1.0.0 scope — `DEC-72` (2026-12-20), the
+  owner's correction: *v1* is the 1.0.0 scope, a far target, not `0.1`; it is built through
+  the pluggable index-module seam before the gate, and not before the first SDK.
 - No shared-memory IPC until a measured, money-relevant latency requirement exists.
 - No L7 anything in the data path.
 - No distributed multi-master in v1 (per-graph sharding seam documented, no work).
@@ -284,7 +287,7 @@ compliance time-travel (epoch reads + audit).
   sample-as-node only when samples require identity/states.
 - **Grand Index storage layout (2026-11-26, D-10.1–D-10.8):** catalog→namespace→node-table
   model; attribute-major columnar parts + codecs + zone maps + closed kernel set; Arrow
-  payloads; pluggable index-module seam (ANN/BM25 deferred); no query planner.
+  payloads; pluggable index-module seam (ANN deferred; BM25 in the 1.0.0 scope by `DEC-72`); no query planner.
 - **Composed writes (2026-11-26):** subtree-locked writers + single sequencer; node-local
   validation; confluence guarantees.
 - **Event taxonomy (2026-11-26):** commands / derivations / watches; single emission point.
