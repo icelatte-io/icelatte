@@ -261,6 +261,17 @@
   Two surveys under `engineering/research/`. Scheduled `T-430.23`–`T-430.27`, all
   before `M4.3`: the contract and the research on references, the reference, the names
   and the context, the sentence, the unique values and `none`.
+  **Amended the same day:** a reference is written bare — no `#`; its UUID's shape tells
+  it. **Proposed, waiting for the owner's go:** the inventory of indices
+  (`engineering/INDICES.md`) and the select sentence with the first SDK's query as an
+  object (`engineering/QUERYING.md`; the survey
+  `engineering/research/query-surface-survey.md`) — `BL-22`, `BL-23`, `SQ-98`–`SQ-100`,
+  `T-430.28`–`T-430.29`, after `T-430.27` and before `M4.3`. **The owner's direction:**
+  the first SDK begins when at least 80 per cent of the features exist, and node
+  addressing, the indices and the select are of them; the cut after the audit's fixes is
+  `0.1.0-alpha.3`. **Under discussion:** the `context` command's shape — `root` for the
+  base, `context set <key> <value>` / `context <key>` proposed by the owner; the
+  options and a recommendation are put.
 - **Scheduled — the third audit's fixes, `T-430.13`–`T-430.22` (2026-12-20,
   `DEC-68`: every finding of both reports fixed in `0.1.0-alpha.3`, before the
   SDK stage):** H2 the shell's history; H1 the terminal presentation — the

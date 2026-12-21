@@ -518,8 +518,8 @@ compliance time-travel (epoch reads + audit).
    (5) *The sentence.* The commands read as sentences: a verb and its noun; every slot
    introduced by a required word (`of type`, `under`, `in graph`, `with alias`, `set`);
    no optional words; a fixed order with `set` last; the comma the one separator; a value
-   one token; an address by its first character — `#` a reference, `@` an alias, `/` a
-   path. The hyphenated verbs and the flags retire; the DEC of `SPEC-02` §12.16 that
+   one token; an address by its first character — `@` an alias, `/` a path — or by its
+   shape, a UUID (amended the same day: no sign before a reference). The hyphenated verbs and the flags retire; the DEC of `SPEC-02` §12.16 that
    pins today's verb set is superseded by the entry `T-430.23` writes. (6) *Vectors in
    the sentence*: `set <vector> for keys ( … ) values ( … )` at creation, and `append
    rows|cells to <address>` after it. (7) *Unique values*: `unique` on `AttributeDef` —
@@ -533,7 +533,10 @@ compliance time-travel (epoch reads + audit).
    is left for later. (10) *`vector<node_ref>`* is not offered in v1; references between
    nodes are researched before the contract is amended (`T-430.23`). (11) *A reference in
    output*: its path and alias beside it on a terminal; alone in a pipe and in JSON
-   Lines.
+   Lines. **Amended later the same day (the owner):** the first SDK begins when at least 80 per
+   cent of the features exist, and node addressing, the indices (`engineering/INDICES.md`)
+   and the select (`engineering/QUERYING.md`) are of that 80 per cent — scheduled before
+   `M4.3` on the owner's word; the cut after the third audit's fixes is `0.1.0-alpha.3`.
 
 ## 11. Glossary
 

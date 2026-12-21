@@ -80,19 +80,19 @@ or the clock.
 ### 3.1 An example of the reference
 
 ```text
-text       #06c92459-307a-4a60-92e0-35877d28b227
+text       06c92459-307a-4a60-92e0-35877d28b227
 binary     06 c9 24 59 30 7a 4a 60 92 e0 35 87 7d 28 b2 27      (16 bytes)
-on the wire and in the files: the 16 bytes; `#` and the hyphens are the text form's alone
+on the wire and in the files: the 16 bytes; the hyphens are the text form's alone, and no sign precedes it — a UUID's shape tells it (the owner, 2026-12-20)
 ```
 
 Three nodes of one database, as three commands would name them:
 
 ```text
 create node projects of type project in graph pm with alias backlog set title 'Projects'
-   → #06c92459-307a-4a60-92e0-35877d28b227
+   → 06c92459-307a-4a60-92e0-35877d28b227
 create node task_42 of type task under @backlog set title 'Fix the tap', owner @bob
-   → #60fef41d-bacb-4831-b86e-9f452b4b3ce7
-read node #60fef41d-bacb-4831-b86e-9f452b4b3ce7
+   → 60fef41d-bacb-4831-b86e-9f452b4b3ce7
+read node 60fef41d-bacb-4831-b86e-9f452b4b3ce7
 ```
 
 The `4` of the third group is the version and the `b` of the fourth the variant, fixed by
@@ -136,7 +136,7 @@ nothing is to be read from it: it is compared, stored and printed.
 ### 4.1 Two processes: resolving an address, presenting a reference
 
 **Resolving an address — at input.** An alias and a path are an address book: they exist
-to find a reference and for nothing else. `/…` a path, `@…` an alias, `#…` a reference, a
+to find a reference and for nothing else. `/…` a path, `@…` an alias, a reference by its UUID's shape, a
 bare UUID a reference — one function, at the boundary of every command, and the kernel
 sees references alone. Nothing stored holds an alias or a path: a grant, a `node_ref`
 cell, an edge and a cursor's scope are stored and checked by reference. So `grant reader
@@ -147,7 +147,7 @@ answer (the rule of SPEC-02 §12.18).
 
 **Presenting a reference — at output.** The inverse: a reference is shown with what it
 names. On a terminal a `node_ref` value is printed as the path and the alias, where they
-exist, beside the reference — `@bob /staff/bob #0195…f9e`. In JSON Lines and in a pipe
+exist, beside the reference — `@bob /staff/bob 0195…f9e`. In JSON Lines and in a pipe
 the reference alone is printed, stable through every rename; the path and the alias are a
 separate read for a program that wants them. The path is computed when it is shown — a
 walk of parents and names, kept for the one answer — and nothing is cached across
@@ -194,7 +194,7 @@ The optional words of the proposal become required; nothing else is optional.
 4. **The order is fixed**, as the order of a sentence is; `set` comes last.
 5. **One separator**: the comma, between the items of a list. No `and`.
 6. **A value is one token**: a number or a boolean bare, a string in single quotes, a
-   node by its address — `/` a path, `@` an alias, `#` a reference.
+   node by its address — `/` a path, `@` an alias — or by its shape, a UUID.
 7. **The attribute list is pairs to the end of the line**, so an attribute key meets no
    reserved word. The reserved set is the introducers alone, it is published, and only
    names and aliases — new today — must stand outside it.
@@ -222,13 +222,13 @@ SLOTS
   with alias <alias>   a handle in the database's address book; unlike any alias; at most
                        one to a node
   set <scalar> <value> a scalar, enum or record attribute of the node's type, and its
-                       value; a node reference is written by address — #…, @…, /… — or
+                       value; a node reference is written by address — a UUID, @…, /… — or
                        `none`
   set <vector> for keys ( … ) values ( … )
                        cells of a vector attribute: as many values as keys, in order
 
 ADDRESS
-  #<reference>        16 bytes as a UUID        #06c92459-307a-4a60-92e0-35877d28b227
+  <reference>         16 bytes as a UUID        06c92459-307a-4a60-92e0-35877d28b227
   @<alias>            an alias of the database  @backlog
   /<path>             from the root             /pm/projects/alpha
   .  ..  <name>  <name>/…                      from the context's base: ../beta, ./task_1
@@ -271,7 +271,7 @@ USAGE
 | `set-attr <id> <attr> <value>` | `set node <address> <attr> <value> {, …}` |
 | `append-rows`, `append-cells` | `append rows to <address> …`, `append cells to <address> …` |
 | `action <id> <transition>` | `fire <transition> on <address>` |
-| `grant --role r --subject s --target node:42` | `grant <role> to <subject> on #<reference>` |
+| `grant --role r --subject s --target node:42` | `grant <role> to <subject> on <reference>` |
 | `advance-time <to_us>` | `advance time to <µs>` |
 | — | `rename node <address> to <name>`, `move node <address> under <address>`, `alias <alias> <address>` |
 
@@ -338,7 +338,7 @@ written — follows from them.
 | 2 | The name | The key grammar; unique among the children of one parent; renamable — a rename re-addresses the subtree |
 | 3 | The alias | At most one to a node; movable; it lives in the address book — a lookup table of references — and nowhere else |
 | 4 | Relative paths | The *session context* holds the base — the root when unset — and the session's other values; one explicit command, `context`, changes it |
-| 5 | The sentence | Required words, a fixed order, `set` last, the comma alone, the addresses by `#`, `@`, `/` |
+| 5 | The sentence | Required words, a fixed order, `set` last, the comma alone, an address is `@…`, `/…` or a UUID |
 | 6 | Vectors | `set <vector> for keys ( … ) values ( … )`; `append rows|cells to <address>` |
 | 7 | Vector uniqueness | `none | node | shared_key`, as the scalar's `none | parent | graph` |
 | 8 | Scheduling | All of it before `M4.3` |
