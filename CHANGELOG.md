@@ -57,6 +57,13 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **The audit kit counts its sessions from the records by a written rule
+  (T-430.20).** The kit's summary said that 55 of the recorded launches were
+  `shell` or `script -` sessions, and an auditor counted 34: both were right,
+  by two rules nobody had written. The builder now reads every process record
+  and says both numbers with their rule — a launch whose command line names
+  `shell` or `script` is a session; among them, the typed ones end with `shell`
+  or with `script -`.
 - **The tags the image answers to are documented (T-430.19).** The
   Installation page names them: the version and the tag's own name on a
   release, the two unreleased tags of every push to `main` — `edge` and

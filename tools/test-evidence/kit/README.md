@@ -46,7 +46,7 @@ From there the documentation is the guide. The quickstart walks through a first 
 | `tests/<set>/SUMMARY.md` | One set: every test with its result and its time |
 | `tests/<set>/tests/` | A log per test: what the test printed, and how it ended |
 | `tests/<set>/evidence/<test>/test.jsonl` | For every process the test started: the exact command line, when it started and ended, and its exit status |
-| `tests/<set>/evidence/<test>/app/` | For every such process: what the product wrote to its error stream and to its output; a `shell` or `script -` session keeps its whole output, the transcript |
+| `tests/<set>/evidence/<test>/app/` | For every such process: what the product wrote to its error stream and to its output; a session — a launch whose command line names `shell` or `script` — keeps its whole output, the transcript |
 | `SHA256SUMS` | The digest of every file: `sha256sum -c SHA256SUMS` before use |
 
 {{TESTS}} tests across {{SETS}} sets, and all of them passed. Between them they started {{LAUNCHES}} processes of the release's binaries, and each has its command line beside its own log and output. Every launch is paired, no log holds a value shaped like a secret, and every session keeps its transcript: the builder of this package refuses one where any of the three fails.

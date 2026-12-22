@@ -153,6 +153,52 @@ def checked_sets(found, slug):
     return pairs, sessions
 
 
+def kit_sets(report):
+    """The report's directory of each set the kit copies, in the kit's order."""
+    found_sets = []
+    for slug, _ in SETS:
+        found = [p for p in sorted((report / "sets").iterdir()) if p.name.endswith(slug)]
+        if not found:
+            sys.exit(f"the report has no set for `{slug}`")
+        found_sets.append(found[0])
+    return found_sets
+
+
+def session_counts(found_sets):
+    """The sessions among the launches of the kit's sets, read from the process
+    records by one written rule (T-430.20; the third audit's F1 — the kit said
+    55 `shell` or `script -` sessions and the auditor counted 34): a launch
+    whose command line names `shell` or `script` is a session, and keeps its
+    whole output as a transcript; among them, the typed sessions are those that
+    end with `shell` or with `script -`. `(launches, sessions, typed)`."""
+    launches = sessions = typed = 0
+    for found in found_sets:
+        for record_file in sorted((found / "evidence").glob("*/test.jsonl")):
+            for raw in record_file.read_text().splitlines():
+                try:
+                    argv = json.loads(raw).get("argv", [])
+                except ValueError:
+                    continue
+                launches += 1
+                if "shell" in argv[1:] or "script" in argv[1:]:
+                    sessions += 1
+                    if argv[-1:] == ["shell"] or argv[-2:] == ["script", "-"]:
+                        typed += 1
+    return launches, sessions, typed
+
+
+def sessions_sentence(launches, sessions, typed):
+    """What the summary says of the sessions: the counts, and the rule of each."""
+    return (
+        f"In all, {launches} processes of the release binaries were started by these tests; "
+        "each has its command line paired beside its own log and output. "
+        f"{sessions} of them were sessions — a launch whose command line names `shell` or "
+        f"`script` — and each keeps its whole output as a transcript; {typed} of those were "
+        "typed sessions, ending with `shell` or with `script -`; the rest read a script "
+        "from a file."
+    )
+
+
 def test_table(set_dir):
     """(name, result, seconds) per test, from the set README's table."""
     rows = []
@@ -166,7 +212,6 @@ def test_table(set_dir):
 def copy_tests(report, kit_dir):
     total = 0
     launches = 0
-    sessions = 0
     lines = [
         "# The tests we ran against this release build",
         "",
@@ -176,17 +221,12 @@ def copy_tests(report, kit_dir):
         "| Folder | What it covers | Tests | Passed |",
         "|---|---|---|---|",
     ]
-    for slug, covers in SETS:
-        found = [p for p in sorted((report / "sets").iterdir()) if p.name.endswith(slug)]
-        if not found:
-            sys.exit(f"the report has no set for `{slug}`")
-        found = found[0]
+    for (slug, covers), found in zip(SETS, kit_sets(report), strict=True):
         rows = test_table(found)
         passed = sum(1 for _, result, _ in rows if result == "ok")
         if passed != len(rows):
             sys.exit(f"set `{slug}` had failing tests ({passed}/{len(rows)})")
-        pairs, sessions_of_set = checked_sets(found, slug)
-        sessions += len(sessions_of_set)
+        checked_sets(found, slug)
         total += len(rows)
         target = kit_dir / "tests" / slug
         shutil.copytree(found / "tests", target / "tests")
@@ -210,16 +250,18 @@ def copy_tests(report, kit_dir):
             "- `evidence/<test>/test.jsonl` — for every process the test started: the exact "
             "command line, when it started and ended, and its exit status.\n"
             "- `evidence/<test>/app/` — for every such process: what the binary wrote to its "
-            "error stream (`NNNN.stderr.log`) and to its output (`NNNN.stdout` — for a `shell` or "
-            "`script -` session, its whole output, the transcript).\n"
+            "error stream (`NNNN.stderr.log`) and to its output (`NNNN.stdout` — for a session, "
+            "a launch whose command line names `shell` or `script`, its whole output, the "
+            "transcript).\n"
         )
+    # The counts are read from the records, once, by the written rule.
+    counted, sessions, typed = session_counts(kit_sets(report))
+    if counted != launches:
+        sys.exit(f"the records hold {counted} launches and the summary counted {launches}")
     lines += [
         f"| **total** | | **{total}** | **{total}** |",
         "",
-        f"In all, {launches} processes of the release binaries were started by these tests; "
-        "each has its command line paired beside its own log and output. "
-        f"{sessions} of them were `shell` or `script -` sessions, and each keeps its whole "
-        "output as a transcript.",
+        sessions_sentence(counted, sessions, typed),
     ]
     (kit_dir / "tests").mkdir(parents=True, exist_ok=True)
     (kit_dir / "tests" / "SUMMARY.md").write_text("\n".join(lines) + "\n")
