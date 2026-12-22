@@ -40,7 +40,7 @@ for binary in icelatte icelatte-cli icelatte-pooler; do
     fi
 done
 # The version is the release's: the first two words of the first line.
-for binary in icelatte icelatte-cli; do
+for binary in icelatte icelatte-cli icelatte-pooler; do
     first="$("$BIN/$binary" --version)"
     first="${first%%$'\n'*}"
     # shellcheck disable=SC2086

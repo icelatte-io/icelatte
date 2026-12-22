@@ -39,6 +39,11 @@ fn run() -> Result<(), PoolerError> {
     let args: Vec<String> = std::env::args().collect();
     let config = match (args.get(1).map(String::as_str), args.get(2)) {
         (Some("--config"), Some(path)) if args.len() == 3 => Config::load(Path::new(path))?,
+        (Some("--version") | Some("-V"), None) => {
+            // T-430.17: the version alone, as the server and the tool print it.
+            println!("icelatte-pooler {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
         (Some("--help") | Some("-h"), None) => {
             eprintln!("usage: icelatte-pooler --config <file.toml>");
             return Err(PoolerError::Config(String::new()));

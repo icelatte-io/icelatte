@@ -33,6 +33,12 @@ fn main() -> ExitCode {
         args
     };
     match args.as_slice() {
+        // T-430.17 (the third audit's F2): the version alone, as the tool and
+        // the pooler print it — one line, the name and the number.
+        ["--version"] | ["-V"] => {
+            println!("icelatte {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
         ["config", "validate", path] => match fs::read_to_string(path)
             .map_err(|e| e.to_string())
             .and_then(|t| parse_config(&t).map_err(|e| e.message))

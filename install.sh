@@ -309,13 +309,15 @@ printf '%s' "$FOUND" | while IFS= read -r binary; do
     [ -x "$binary" ] || refuse "$binary is not executable"
     install -m 0755 -- "$binary" "$PREFIX/bin/$(basename "$binary")"
 done
-# Installed is what runs: the server and the tool are asked their version (the
-# pooler answers none).
+# Installed is what runs: every binary is asked its version — one line each.
 INSTALLED=""
 for binary in icelatte icelatte-cli icelatte-pooler; do
     [ -x "$PREFIX/bin/$binary" ] && INSTALLED="$INSTALLED $PREFIX/bin/$binary,"
 done
-for binary in icelatte icelatte-cli; do
+# Asked in an order that leaves the tool's line in hand for the report; a
+# binary the archive did not hold is not asked.
+for binary in icelatte icelatte-pooler icelatte-cli; do
+    [ -x "$PREFIX/bin/$binary" ] || continue
     version="$("$PREFIX/bin/$binary" --version)" || refuse "$PREFIX/bin/$binary does not run here"
 done
 say "installed:${INSTALLED%,} ($version)"

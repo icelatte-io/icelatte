@@ -57,6 +57,13 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **`icelatte --version` prints the version alone (T-430.17).** The server
+  printed its version followed by the whole usage; the pooler refused the flag.
+  All three binaries now answer `--version` with one line — the name and the
+  number — and exit 0; the server and the pooler take `-V` as well. The
+  bootstrap asks all three after an install, and the release's archive check
+  holds the pooler's line too. The server with no arguments or with `--help`
+  prints its usage, as before.
 - **`history` of a node that is not there is refused by name (T-430.16,
   DEC-69).** `history <id>` answered nothing for a node that does not exist —
   the same silence as an empty history. It now answers `NOT_FOUND` naming the
