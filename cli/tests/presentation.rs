@@ -254,6 +254,90 @@ fn the_same_plan_is_read_at_three_widths_and_the_pipe_is_unchanged() {
     }
 }
 
+/// T-430.16 (DEC-69; the presentation design, §3): `history` of a node that
+/// is not there is refused by name in the shell, one-shot; a node that is
+/// there with no row in the range is an empty list — on a terminal its
+/// columns and `no rows`, on a pipe nothing.
+#[test]
+fn an_empty_history_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the workspace")
+        .to_path_buf();
+    let schema = root.join("examples/quickstart/schema.txt");
+    let (_base, host_dir) = host("empty-history");
+    let mut apply = plan_args(&host_dir, &schema, &[]);
+    let last = apply.len() - 2;
+    apply[last] = "apply".into();
+    let (code, _, err) = run_piped(&apply);
+    assert_eq!(code, 0, "the schema: {err}");
+    let base = plan_args(&host_dir, &schema, &[]);
+    let mut create: Vec<String> = base[..base.len() - 3].to_vec();
+    create.extend([
+        "create-node".to_string(),
+        "--graph".to_string(),
+        "pm".to_string(),
+        "--type".to_string(),
+        "project".to_string(),
+        "title=P".to_string(),
+    ]);
+    let (code, out, err) = run_piped(&create);
+    assert_eq!(
+        (code, out.as_str()),
+        (0, "node  0\n"),
+        "a node to have a history: {err}"
+    );
+    let history = |args: &[&str]| -> Vec<String> {
+        let mut argv: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+        argv.extend([
+            "--dir".to_string(),
+            host_dir.display().to_string(),
+            "--profile".to_string(),
+            "dev".to_string(),
+            "--db".to_string(),
+            KEY.to_string(),
+            "--format".to_string(),
+            "text".to_string(),
+            "history".to_string(),
+            "0".to_string(),
+            "--from".to_string(),
+            "1000000".to_string(),
+        ]);
+        argv
+    };
+    let (code, out, err) = run_piped(&history(&[]));
+    assert_eq!(
+        (code, out.as_str()),
+        (0, ""),
+        "an empty history on a pipe: {err}"
+    );
+    let raw = on_terminal(&history(&[]), 60, &[]);
+    let shown = lines(&raw);
+    assert!(
+        shown.iter().any(|line| line.starts_with("lsn  kind"))
+            && shown.iter().any(|line| line == "no rows"),
+        "an empty history on a terminal names its columns and says `no rows`:\n{raw}"
+    );
+    let (code, out, err) = run_piped(&history(&[])); // the node is there
+    assert_eq!(code, 0, "{err}");
+    assert!(out.is_empty());
+    // A node that is not there: refused by name, on a pipe and on a terminal.
+    let mut missing = history(&[]);
+    let at = missing.len() - 3;
+    missing[at] = "999".into();
+    let (code, out, err) = run_piped(&missing);
+    assert_eq!((code, out.as_str()), (1, ""), "{err}");
+    assert!(
+        err.contains("NOT_FOUND: node must exist — node 999 not found"),
+        "{err}"
+    );
+    let raw = on_terminal(&missing, 60, &[]);
+    assert!(
+        raw.contains("node 999 not found") && raw.contains("NOT_FOUND"),
+        "{raw}"
+    );
+}
+
 /// A terminal that reports no width — zero columns — is never wrapped: the
 /// width is none, and the answer is laid out as a pipe's (W2).
 #[test]

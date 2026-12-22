@@ -2130,3 +2130,71 @@ fn t425_bounded_history_index_caps_capacity_and_invalidates() {
     assert!(idx.is_empty());
     assert_eq!(idx.lookup(NodeId(1), r), None);
 }
+
+// -- T-430.16 -------------------------------------------------------------------
+
+/// T-430.16 (DEC-69, SPEC-02 §12.63): a read that names a node that is not
+/// there is `NOT_FOUND`, naming the node — `HISTORY` as `NODE_READ` and
+/// `BLOCKERS` already did — one rule for every read that names a node; the
+/// refusal journals nothing. A node that is there and has no row in the
+/// range answers an empty list.
+#[test]
+fn a_read_that_names_a_node_that_is_not_there_is_not_found() {
+    let (_dir, mut kernel, project, tasks) = populated("dec69-missing-node", 2);
+    let missing = NodeId(999);
+    let lsn = kernel.last_lsn();
+    for (said, read) in [
+        ("NODE_READ", Read::NodeRead { node: missing }),
+        ("BLOCKERS", Read::Blockers { node: missing }),
+        (
+            "HISTORY",
+            Read::History {
+                node: missing,
+                range: None,
+            },
+        ),
+        (
+            "HISTORY",
+            Read::History {
+                node: missing,
+                range: Some((1, 1_000)),
+            },
+        ),
+    ] {
+        let err = kernel.read(0, &read).expect_err(said);
+        assert_eq!(err.code, codes::NOT_FOUND, "{said}: {err}");
+        assert_eq!(
+            (err.hint.as_str(), err.detail.as_str()),
+            ("node must exist", "node 999 not found"),
+            "{said} names the node"
+        );
+    }
+    assert_eq!(kernel.last_lsn(), lsn, "a refusal journals nothing");
+
+    // A node that is there: its rows, and an empty list where none stand.
+    let ReadReply::History(events) = read(
+        &mut kernel,
+        &Read::History {
+            node: tasks[0],
+            range: None,
+        },
+    ) else {
+        panic!("history")
+    };
+    assert!(!events.is_empty(), "a created node has its history");
+    let ReadReply::History(empty) = read(
+        &mut kernel,
+        &Read::History {
+            node: tasks[0],
+            range: Some((1_000_000, 1_000_000)),
+        },
+    ) else {
+        panic!("history of an empty range")
+    };
+    assert!(empty.is_empty());
+    // The project itself is there: `BLOCKERS` answers it, not a refusal.
+    assert!(matches!(
+        read(&mut kernel, &Read::Blockers { node: project }),
+        ReadReply::Blockers(_)
+    ));
+}

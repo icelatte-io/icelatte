@@ -2408,10 +2408,22 @@ impl Kernel {
                 self.read_state(session),
                 *node,
             )?)),
-            Read::History { node, range } => match self.history(*node, *range) {
-                Ok(events) => Ok(ReadReply::History(events)),
-                Err(e) => Err(self.fatal(e)),
-            },
+            Read::History { node, range } => {
+                // DEC-69 (SPEC-02 §12.63): a node that is not there is
+                // `NOT_FOUND`, as `NODE_READ` and `BLOCKERS` answer it — one
+                // rule for every read that names a node; nothing is journaled.
+                if !self.state.arrays().is_alive(*node) {
+                    return Err(KernelError::new(
+                        codes::NOT_FOUND,
+                        "node must exist",
+                        format!("node {} not found", node.0),
+                    ));
+                }
+                match self.history(*node, *range) {
+                    Ok(events) => Ok(ReadReply::History(events)),
+                    Err(e) => Err(self.fatal(e)),
+                }
+            }
             Read::SchemaRead { at_epoch } => {
                 // As of one epoch — the live one, or the one `at_epoch`
                 // names; the tables are narrowed to the readable graphs.

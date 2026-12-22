@@ -57,6 +57,13 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **`history` of a node that is not there is refused by name (T-430.16,
+  DEC-69).** `history <id>` answered nothing for a node that does not exist —
+  the same silence as an empty history. It now answers `NOT_FOUND` naming the
+  node, as `read-node` and `blockers` do: one rule for every read that names a
+  node. An empty result — a node that is there with no row in the range —
+  names its columns and says `no rows` on a terminal, and prints nothing on a
+  pipe.
 - **In the shell, Down walks the history toward the newer entry (T-430.13).** Down
   used to step to the older entry, as Up does, and to clear the line once the walk
   passed the oldest entry. It now goes toward the newer entry, and gives back the

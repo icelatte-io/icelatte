@@ -567,6 +567,16 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     );
     lab.same_ok("text", &["blockers", "1"]);
     lab.same_ok("json", &["blockers", "1"]);
+    // T-430.16 (DEC-69): a node that is not there is `NOT_FOUND` by name in
+    // both modes — `history` as `read-node` and `blockers` already were.
+    for args in [
+        ["history", "999"],
+        ["blockers", "999"],
+        ["read-node", "999"],
+    ] {
+        lab.same_err("text", 1, &args, &["NOT_FOUND", "node 999 not found"]);
+        lab.same_err("json", 1, &args, &["NOT_FOUND", "node 999 not found"]);
+    }
     lab.same_ok("text", &["set-attr", "1", "title", "First"]);
     lab.same_ok("json", &["set-attr", "1", "amount", "15"]);
     // Valid record payload crosses the wire (tag 0x0052) and succeeds identically!

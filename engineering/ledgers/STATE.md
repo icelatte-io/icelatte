@@ -316,10 +316,19 @@
    (`T-430.21`), the next kit with the cut (`T-430.22`). **First of the queue but
    waiting on the owner: `T-430.12.1` — a bundle of `main` at a stable address**
    (the site's letter `10`) — **done 2026-12-21** (address A, `DEC-72`): the branch
-   `docs-next` carries the bundle of `main`; verified on the real GitHub. Then node
-   addressing (`T-430.23`–`T-430.29`). The owner's direction of 2026-12-21: work
-   through the queue on my own, decide the minor on the fly, and defer the major
-   decisions to the end.
+   `docs-next` carries the bundle of `main`; verified on the real GitHub.
+   **Done 2026-12-21, in order:** `T-430.13` (the shell's history walks forward),
+   `T-430.12.1` (the bundle of `main` on `docs-next`), `T-430.14` (the terminal
+   presentation layer; the design *In force*), `T-430.14.1` (the resize),
+   `T-430.15` (the session's words and its refusals), `T-430.16` (`HISTORY` of a
+   node that is not there is `NOT_FOUND`). Workspace 1099 green. **Next:**
+   `T-430.17` (`--version` of the server and the pooler), then `T-430.18`
+   (removing the binaries, documented), `T-430.19` (the image's tags),
+   `T-430.20` (the kit's counts), `T-430.21` (the lock file), `T-430.22` (the
+   next kit, with the cut of `0.1.0-alpha.3` — the cut is the owner's word);
+   then node addressing (`T-430.23`–`T-430.29`). The owner's direction of
+   2026-12-21: work through the queue on my own, decide the minor on the fly,
+   and defer the major decisions to the end.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
