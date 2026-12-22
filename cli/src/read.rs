@@ -109,7 +109,9 @@ pub fn dispatch(
             Ok(())
         }
         "watch" => watch(session, mode, words, out),
-        other => Err(usage(format!("unknown command `{other}`; try --help"))),
+        other => Err(usage(format!(
+            "unknown command `{other}`; `icelatte-cli --help` lists the commands"
+        ))),
     }
 }
 

@@ -59,7 +59,9 @@ pub fn dispatch(
                 .map_err(arg)?;
             status(session, out)
         }
-        other => Err(usage(format!("unknown command `{other}`; try --help"))),
+        other => Err(usage(format!(
+            "unknown command `{other}`; `icelatte-cli --help` lists the commands"
+        ))),
     }
 }
 

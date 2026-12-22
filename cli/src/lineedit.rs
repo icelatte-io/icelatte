@@ -520,6 +520,8 @@ pub struct LineEditor {
     /// and where its cursor was drawn.
     drawn: usize,
     drawn_at: usize,
+    /// The terminal's width the last drawing was made at.
+    drawn_columns: usize,
     /// Whether the input ended: nothing more will be read.
     ended: bool,
     /// Whether the line submitted last was new to the history — and so is
@@ -543,9 +545,21 @@ impl LineEditor {
             committed: String::new(),
             drawn: 0,
             drawn_at: 0,
+            drawn_columns: columns(),
             ended: false,
             fresh: false,
         }
+    }
+
+    /// Draw the line again if the terminal was resized since it was drawn:
+    /// whether it was. The drawing is taken off the screen at the width it
+    /// was made at, and made again at the new one.
+    pub fn redraw_resized(&mut self) -> io::Result<bool> {
+        if !RESIZED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            return Ok(false);
+        }
+        self.draw()?;
+        Ok(true)
     }
 
     /// Begin a line under `prompt` and draw it.
@@ -765,7 +779,8 @@ impl LineEditor {
     /// The prompt and the line in progress, hidden: taken off the screen,
     /// from the row it was drawn on — the one it had when it was drawn.
     fn hide(&mut self) -> io::Result<()> {
-        let (row, _) = self.place(self.drawn_at);
+        // At the width it was drawn at: a resize since then moves the rows.
+        let (row, _) = self.place_at(self.drawn_at, self.drawn_columns);
         let mut text = String::from("\r");
         if row > 0 {
             let _ = write!(text, "\x1b[{row}A");
@@ -791,14 +806,19 @@ impl LineEditor {
         let _ = write!(shown, "\x1b[{}G", col + 1);
         self.drawn = text.chars().count();
         self.drawn_at = self.line.cursor();
+        self.drawn_columns = columns();
         self.write(shown)
     }
 
     /// The cursor's row (from the prompt's) and column for `chars`
     /// characters of line: the prompt's width counted in.
     fn place(&self, chars: usize) -> (usize, usize) {
+        self.place_at(chars, columns())
+    }
+
+    /// `place` at a given width — the width a drawing was made at.
+    fn place_at(&self, chars: usize, columns: usize) -> (usize, usize) {
         let width = self.prompt.chars().count() + chars;
-        let columns = columns();
         (width / columns, width % columns)
     }
 
@@ -862,6 +882,35 @@ impl ExternalPrinter<'_> {
 /// The words before the one being typed.
 pub fn words_before(before: &str) -> Vec<String> {
     before.split_whitespace().map(str::to_string).collect()
+}
+
+/// The terminal was resized: set by the handler of the signal, read by the
+/// editor, which draws the line again at the new width (W3 of
+/// `engineering/TERMINAL-PRESENTATION.md`). Nothing is written from the
+/// handler — it only marks the drawing stale.
+static RESIZED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+extern "C" fn on_resize(_signal: libc::c_int) {
+    RESIZED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Watch the terminal's resizes: the signal of a resize interrupts the wait
+/// for a key, and the editor draws the line again. Once for a process — the
+/// handler stays until it ends.
+pub fn watch_resize() -> io::Result<()> {
+    // SAFETY: `sigaction` reads the action given; no SA_RESTART, so the wait
+    // for a key is interrupted and the loop sees the flag.
+    let action = libc::sigaction {
+        sa_sigaction: on_resize as *const () as usize,
+        sa_mask: unsafe { std::mem::zeroed() },
+        sa_flags: 0,
+        sa_restorer: None,
+    };
+    // SAFETY: as above; the former action is not asked for.
+    if unsafe { libc::sigaction(libc::SIGWINCH, &action, std::ptr::null_mut()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// The terminal's columns, from the terminal itself; none means no wrapping.

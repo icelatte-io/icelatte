@@ -352,7 +352,7 @@ Without a checkpoint, every epoch of the journal is readable.
 
 | Command | Does |
 |---|---|
-| `schema plan <file>` | the dry run: one verdict per planned op; exit 1 when any is rejected. On a terminal every op is worded — what it does, what it uses and where that is, the way out of every refusal, the net effect and the advisories; through a pipe the compact table |
+| `schema plan <file>` | the dry run: one verdict per planned op; exit 1 when any is rejected. On a terminal every op is worded — what it does, what it uses and where that is, the way out of every refusal, the net effect and the advisories — one card per op where the rows would not fit the terminal's width; through a pipe the compact table |
 | `schema plan <file> --explain` | a sentence per op, from the same verdicts: `Op 3 creates the enum … Accepted.` |
 | `schema plan <file> --format compact\|verbose` | one of the two outputs whatever the output is |
 | `schema apply <file>` | ONE schema txn — atomic: a rejected op applies nothing |

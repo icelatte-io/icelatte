@@ -212,6 +212,10 @@ pub struct Out {
     colour_allowed: bool,
     /// Whether stdout is a terminal: a person is reading.
     terminal: bool,
+    /// The terminal's width, when a person reads on a terminal (W1 of
+    /// `engineering/TERMINAL-PRESENTATION.md`); none otherwise — a pipe, a
+    /// file and JSON are never wrapped (W2).
+    width: Option<usize>,
 }
 
 impl Default for Out {
@@ -223,6 +227,7 @@ impl Default for Out {
             headers: true,
             colour_allowed: false,
             terminal: false,
+            width: None,
         }
     }
 }
@@ -240,12 +245,35 @@ impl Out {
     /// is a terminal and `no_color` did not refuse it.
     pub fn for_process(format: Format, no_color: bool) -> Self {
         let theme = Theme::detect(no_color);
+        let terminal = Theme::stdout_is_terminal();
         Self {
             format: Some(format),
             theme,
             colour_allowed: theme == Theme::Colour,
-            terminal: Theme::stdout_is_terminal(),
+            terminal,
+            width: terminal
+                .then(|| crate::present::width(libc::STDOUT_FILENO))
+                .flatten(),
             ..Self::default()
+        }
+    }
+
+    /// The terminal's width as this stream reads it: none when nobody reads
+    /// on a terminal, and then nothing is wrapped.
+    pub fn width(&self) -> Option<usize> {
+        self.width
+    }
+
+    /// Read the width again — a session does before each answer (W3).
+    pub fn set_width(&mut self, width: Option<usize>) {
+        self.width = width;
+    }
+
+    /// The rule under a table's header, on a terminal — and nowhere else.
+    fn push_rule(&mut self, widths: &[usize]) {
+        if let Some(rule) = self.theme.rule(widths) {
+            self.text.push_str(&self.theme.dim(&rule));
+            self.text.push('\n');
         }
     }
 
@@ -320,11 +348,27 @@ impl Out {
         }
     }
 
-    /// Many records of one shape: object lines, or an aligned table whose
-    /// header is the field names. Each cell's machine face is its value,
-    /// its human face its text.
+    /// Many records of one shape: object lines, or a table. A table is
+    /// aligned when it fits the width, wrapped when the headers fit and a cell
+    /// does not, and one block per record when even the headers do not fit
+    /// (`engineering/TERMINAL-PRESENTATION.md` §3); without a width it is
+    /// aligned, as ever. On a terminal an empty list names its columns and
+    /// says `no rows`; a pipe prints nothing.
     pub fn table(&mut self, columns: &[&str], rows: &[Vec<Dual>]) {
         if rows.is_empty() {
+            if !self.is_json() && self.terminal && self.headers {
+                let widths: Vec<usize> = columns
+                    .iter()
+                    .map(|column| crate::present::columns(column))
+                    .collect();
+                let text = self.theme.bold(&columns.join("  "));
+                self.text.push_str(&text);
+                self.text.push('\n');
+                self.push_rule(&widths);
+                let text = self.theme.dim("no rows");
+                self.text.push_str(&text);
+                self.text.push('\n');
+            }
             return;
         }
         match self.format {
@@ -340,48 +384,175 @@ impl Out {
                 }
             }
             _ => {
-                let cells: Vec<Vec<String>> =
-                    std::iter::once(columns.iter().map(|c| c.to_string()).collect::<Vec<_>>())
-                        .chain(
-                            rows.iter()
-                                .map(|row| row.iter().map(|c| c.1.clone()).collect::<Vec<_>>()),
-                        )
-                        .collect();
-                let width = columns.len();
-                let mut widths = vec![0usize; width];
-                for row in &cells {
-                    for (col, text) in row.iter().enumerate() {
-                        widths[col] = widths[col].max(text.chars().count());
+                let data: Vec<Vec<String>> = rows
+                    .iter()
+                    .map(|row| row.iter().map(|cell| cell.1.clone()).collect())
+                    .collect();
+                let (layout, natural) = crate::present::fit(columns, &data, self.width);
+                let widths = match &layout {
+                    crate::present::Layout::Wrapped(widths) => widths.clone(),
+                    _ => natural,
+                };
+                let names = self.headers.then(|| {
+                    columns
+                        .iter()
+                        .map(|column| column.to_string())
+                        .collect::<Vec<_>>()
+                });
+                let padded = |line: &mut String, text: &str, col: usize, last: bool| {
+                    if col > 0 {
+                        line.push_str("  ");
                     }
-                }
-                let mut rows = cells.iter();
-                // The first row names the columns; it is shown only with them.
-                let names = rows.next().filter(|_| self.headers);
-                for row in names.into_iter().chain(rows) {
-                    let mut line = String::new();
-                    for (col, text) in row.iter().enumerate() {
-                        if col > 0 {
-                            line.push_str("  ");
+                    line.push_str(text);
+                    if !last {
+                        let pad = widths[col].saturating_sub(crate::present::columns(text));
+                        line.extend(std::iter::repeat_n(' ', pad));
+                    }
+                };
+                match (layout, self.width) {
+                    (crate::present::Layout::Wrapped(_), Some(_)) => {
+                        if let Some(names) = &names {
+                            let mut line = String::new();
+                            for (col, text) in names.iter().enumerate() {
+                                padded(&mut line, text, col, col + 1 == widths.len());
+                            }
+                            let text = self.theme.bold(&line);
+                            self.text.push_str(&text);
+                            self.text.push('\n');
+                            self.push_rule(&widths);
                         }
-                        let pad = widths[col].saturating_sub(text.chars().count());
-                        line.push_str(text);
-                        if col + 1 < width {
-                            line.extend(std::iter::repeat_n(' ', pad));
+                        for row in &data {
+                            let wrapped: Vec<Vec<String>> = row
+                                .iter()
+                                .enumerate()
+                                .map(|(col, cell)| crate::present::wrap(cell, widths[col], 2))
+                                .collect();
+                            let count = wrapped.iter().map(Vec::len).max().unwrap_or(0);
+                            for n in 0..count {
+                                let mut line = String::new();
+                                for (col, parts) in wrapped.iter().enumerate() {
+                                    let text = parts.get(n).map(String::as_str).unwrap_or("");
+                                    padded(&mut line, text, col, col + 1 == widths.len());
+                                }
+                                self.text.push_str(&line);
+                                self.text.push('\n');
+                            }
                         }
                     }
-                    // The header in bold, a rule under it — on a terminal.
-                    let named = names.is_some_and(|name| std::ptr::eq(row, name));
-                    if named {
-                        line = self.theme.bold(&line);
+                    (crate::present::Layout::Cards, Some(width)) => {
+                        // The first column names the record, in bold; the others
+                        // follow as `name  value`, the value wrapped under itself.
+                        let name_width = columns
+                            .iter()
+                            .skip(1)
+                            .map(|column| crate::present::columns(column))
+                            .max()
+                            .unwrap_or(0);
+                        for (n, row) in data.iter().enumerate() {
+                            if n > 0 {
+                                self.text.push('\n');
+                            }
+                            let text = self
+                                .theme
+                                .bold(row.first().map(String::as_str).unwrap_or(""));
+                            self.text.push_str(&text);
+                            self.text.push('\n');
+                            let lead = name_width + 2;
+                            // A name that leaves less than eight columns beside it
+                            // stands on a line of its own, the value under it.
+                            let apart = width.saturating_sub(lead) < 8;
+                            for (name, value) in columns.iter().skip(1).zip(row.iter().skip(1)) {
+                                if apart {
+                                    let text = self.theme.dim(name);
+                                    self.text.push_str(&text);
+                                    self.text.push('\n');
+                                    let room = width.saturating_sub(2).max(1);
+                                    for (k, part) in
+                                        crate::present::wrap(value, room, 0).into_iter().enumerate()
+                                    {
+                                        let line = if k == 0 {
+                                            format!("  {part}")
+                                        } else {
+                                            format!("    {part}")
+                                        };
+                                        self.text.push_str(&line);
+                                        self.text.push('\n');
+                                    }
+                                    continue;
+                                }
+                                let room = width.saturating_sub(lead).max(1);
+                                for (k, part) in
+                                    crate::present::wrap(value, room, 0).into_iter().enumerate()
+                                {
+                                    let line = if k == 0 {
+                                        format!("{name:>name_width$}  {part}")
+                                    } else {
+                                        format!("{}{part}", " ".repeat(lead))
+                                    };
+                                    self.text.push_str(&line);
+                                    self.text.push('\n');
+                                }
+                            }
+                        }
                     }
-                    self.text.push_str(&line);
-                    self.text.push('\n');
-                    if named && let Some(rule) = self.theme.rule(&widths) {
-                        self.text.push_str(&self.theme.dim(&rule));
-                        self.text.push('\n');
+                    _ => {
+                        let mut all: Vec<Vec<String>> = Vec::new();
+                        let mut header_at = None;
+                        if let Some(names) = &names {
+                            header_at = Some(all.len());
+                            all.push(names.clone());
+                        }
+                        all.extend(data.iter().cloned());
+                        for (at, row) in all.iter().enumerate() {
+                            let header = Some(at) == header_at;
+                            let mut line = String::new();
+                            for (col, text) in row.iter().enumerate() {
+                                padded(&mut line, text, col, col + 1 == widths.len());
+                            }
+                            let text = if header { self.theme.bold(&line) } else { line };
+                            self.text.push_str(&text);
+                            self.text.push('\n');
+                            if header {
+                                self.push_rule(&widths);
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+
+    /// Text for humans, wrapped for the width when there is one: a note that
+    /// begins `label: …` hangs under its first word after the label (§7);
+    /// without a width it is the note as it is.
+    pub fn note_wrapped(&mut self, text: &str) {
+        let Some(width) = self.width else {
+            self.note(text);
+            return;
+        };
+        if self.is_json() {
+            return;
+        }
+        let (lead, rest) = match text.find(": ") {
+            Some(at) if at <= 40 => (&text[..at + 2], &text[at + 2..]),
+            _ => ("", text),
+        };
+        let first = rest.split(' ').find(|word| !word.is_empty()).unwrap_or("");
+        let hang = crate::present::columns(first) + 1;
+        let room = width.saturating_sub(crate::present::columns(lead)).max(1);
+        for (n, line) in crate::present::wrap(rest, room, hang)
+            .into_iter()
+            .enumerate()
+        {
+            // A wrapped line after the first carries its hanging indent already.
+            if n == 0 {
+                self.text.push_str(lead);
+            } else {
+                self.text
+                    .extend(std::iter::repeat_n(' ', crate::present::columns(lead)));
+            }
+            self.text.push_str(&line);
+            self.text.push('\n');
         }
     }
 
@@ -434,6 +605,32 @@ fn cell_text(value: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_list_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
+        // T-430.14 (the presentation design, §3): an empty list on a terminal
+        // says `no rows` under its header; a pipe prints nothing, as ever.
+        let mut pipe = Out::new(Format::Text);
+        pipe.table(&["node", "title"], &[]);
+        assert_eq!(pipe.finish(), "", "a pipe prints nothing for an empty list");
+
+        let mut terminal = Out::new(Format::Text);
+        terminal.terminal = true;
+        terminal.set_width(Some(40));
+        terminal.table(&["node", "title"], &[]);
+        assert_eq!(terminal.finish(), "node  title\nno rows\n");
+
+        let mut hidden = Out::new(Format::Text);
+        hidden.terminal = true;
+        hidden.set_headers(false);
+        hidden.table(&["node", "title"], &[]);
+        assert_eq!(hidden.finish(), "", "no header asked for: nothing");
+
+        let mut json = Out::new(Format::Json);
+        json.terminal = true;
+        json.table(&["node", "title"], &[]);
+        assert_eq!(json.finish(), "", "JSON Lines: nothing");
+    }
 
     fn themed(mut out: Out) -> String {
         out.table(

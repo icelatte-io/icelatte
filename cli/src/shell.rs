@@ -39,8 +39,13 @@ const POLL_SLICE: Duration = Duration::from_millis(25);
 const POLL_PUSH: Duration = Duration::from_millis(1);
 
 pub const SHELL_HELP: &str = "\
-SHELL COMMANDS
-    .help                                   this list
+THE SESSION — its commands are words, and no flag carries a dash
+    help | ? | --help                        this list
+    help <command> | <command> --help        the usage of one command
+    exit | quit                             close the session and leave
+
+SHELL COMMANDS — the dotted forms are the same commands
+    .help                                   this list; `.help <command>` — the usage of one command
     .format [text|json]                     show or switch output format
     .timing on|off                          show how long each command took
     .headers on|off                         name the columns of the tables
@@ -240,6 +245,8 @@ fn terminal_loop(
 ) -> Result<(), CliError> {
     let (fatal, on_prompt) = {
         let raw = RawMode::enter().map_err(terminal)?;
+        // W3: the terminal's resizes reach the editor.
+        lineedit::watch_resize().map_err(terminal)?;
         let (file, history) = load_history();
         let mut editor = LineEditor::new(file, history);
         let mut settings = Settings {
@@ -305,6 +312,16 @@ fn terminal_loop(
     session.close()
 }
 
+/// The width for the next answer (W1, W3 of the presentation design): read
+/// again before each command and after a resize, for a terminal may have
+/// changed; nothing is read where nobody reads on a terminal.
+fn measure(out: &mut Out) {
+    if out.on_terminal() {
+        let width = icelatte_cli::present::width(libc::STDOUT_FILENO);
+        out.set_width(width);
+    }
+}
+
 /// One line from the terminal: keys applied until Enter, the wire polled
 /// after every key and whenever none arrived.
 fn read_edited(
@@ -315,6 +332,11 @@ fn read_edited(
 ) -> Result<Input, CliError> {
     loop {
         let key = editor.next_key(POLL_SLICE).map_err(terminal)?;
+        // W3: the terminal was resized — the line is drawn again at the new
+        // width, and the next answer is laid out for it.
+        if editor.redraw_resized().map_err(terminal)? {
+            measure(out);
+        }
         if let Some(key) = key {
             match editor
                 .apply(key, &|word, before| completions(session, word, before))
@@ -424,6 +446,27 @@ fn handle_line(
         return Ok(Control::Continue);
     }
 
+    // The commands of the session are words (T-430.15; the human gate's H3):
+    // `help` is `.help`, and `exit` and `quit` leave — no dead end of one-shot
+    // prose inside a session.
+    match words[0].as_str() {
+        "help" | "?" | "-h" | "--help" => {
+            if let [_, verb, extra @ ..] = words.as_slice() {
+                if !extra.is_empty() {
+                    eprintln!("icelatte-cli: `help` takes one command at most: `help <command>`");
+                    return Ok(Control::Continue);
+                }
+                return help_of(verb, out, sink);
+            }
+            sink.write_all(SHELL_HELP.as_bytes())
+                .and_then(|()| sink.flush())
+                .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
+            return Ok(Control::Continue);
+        }
+        "exit" | "quit" if words.len() == 1 => return Ok(Control::Quit),
+        _ => {}
+    }
+
     if words[0].starts_with('.') {
         return handle_dot(session, &words, out, sink, settings);
     }
@@ -436,6 +479,9 @@ fn handle_line(
         return Ok(Control::Continue);
     }
 
+    // The width is read again before each answer (W3 of the presentation
+    // design): a terminal resized between two commands is laid out for as it is.
+    measure(out);
     let outcome = command::dispatch(session, Mode::Shell, &words, out);
     out.flush_to(sink)
         .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
@@ -459,6 +505,20 @@ fn handle_line(
     Ok(Control::Continue)
 }
 
+/// The usage of one command — `help <command>` and `.help <command>` — the
+/// same lines `<command> --help` prints; a command nobody knows is refused
+/// with the nearest, as an unknown line is.
+fn help_of(verb: &str, out: &mut Out, sink: &mut dyn Write) -> Result<Control, CliError> {
+    if let Some(usage) = command::usage_of(verb) {
+        out.note(usage);
+        out.flush_to(sink)
+            .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
+        return Ok(Control::Continue);
+    }
+    eprintln!("icelatte-cli: {}", command::unknown_in_session(verb));
+    Ok(Control::Continue)
+}
+
 fn handle_dot(
     session: &Session,
     words: &[String],
@@ -469,16 +529,19 @@ fn handle_dot(
     let cmd = words[0].as_str();
     let rest = &words[1..];
     match cmd {
-        ".help" => {
-            if !rest.is_empty() {
-                eprintln!("icelatte-cli: `.help` takes no argument");
-                return Ok(Control::Continue);
+        ".help" => match rest {
+            [] => {
+                sink.write_all(SHELL_HELP.as_bytes())
+                    .and_then(|()| sink.flush())
+                    .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
+                Ok(Control::Continue)
             }
-            sink.write_all(SHELL_HELP.as_bytes())
-                .and_then(|()| sink.flush())
-                .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
-            Ok(Control::Continue)
-        }
+            [verb] => help_of(verb, out, sink),
+            _ => {
+                eprintln!("icelatte-cli: `.help` takes one command at most: `.help <command>`");
+                Ok(Control::Continue)
+            }
+        },
         ".quit" | ".exit" => {
             if !rest.is_empty() {
                 eprintln!("icelatte-cli: `{cmd}` takes no argument");
@@ -670,6 +733,8 @@ fn completions(session: &Session, word: &str, before: &[String]) -> Vec<String> 
 /// What the first word of a line may be: every verb, and the dot-commands.
 fn offered_first() -> Vec<String> {
     let mut all: Vec<String> = command::VERBS.iter().map(|v| v.to_string()).collect();
+    // The session's own words, offered apart from the verbs of the data.
+    all.extend(command::SESSION_WORDS.iter().map(|w| w.to_string()));
     all.extend(
         [
             ".help", ".format", ".timing", ".headers", ".theme", ".watches", ".quit", ".exit",
@@ -677,6 +742,27 @@ fn offered_first() -> Vec<String> {
         .map(String::from),
     );
     all
+}
+
+#[cfg(test)]
+mod session_words {
+    #[test]
+    fn the_first_words_offered_are_the_verbs_and_the_sessions_words() {
+        let offered = super::offered_first();
+        for word in crate::command::SESSION_WORDS {
+            assert!(
+                offered.contains(&word.to_string()),
+                "{word} is offered: {offered:?}"
+            );
+        }
+        for verb in crate::command::VERBS {
+            assert!(offered.contains(&verb.to_string()), "{verb}");
+        }
+        assert!(offered.contains(&".help".to_string()) && offered.contains(&".quit".to_string()));
+        // A verb and the session's words share a start: `he` offers `help`.
+        let shared: Vec<&String> = offered.iter().filter(|w| w.starts_with("he")).collect();
+        assert_eq!(shared, vec!["help"], "{offered:?}");
+    }
 }
 
 /// The candidates for the last value of a comma-separated list.

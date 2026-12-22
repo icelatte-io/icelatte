@@ -1,12 +1,12 @@
 # The terminal presentation — the design the tool's output follows
 
-> **Status:** Proposed (2026-12-20). Written from
+> **Status:** In force (2026-12-21, `T-430.14`). Written from
 > `engineering/research/terminal-presentation-survey.md` at the human gate of the third
 > external audit (H1), whose recommendation was that the fix be a designed presentation
 > layer, researched before it is coded. Amended the same day at the owner's discussion:
 > the resize signal is handled (W3), a long description is several lines by design (R13),
 > and the commands of a session are words (§6, R14) — the last proposed for the owner's
-> word. It becomes *In force* when the task that builds the layer is reviewed. It governs
+> word. Built by `T-430.14` (2026-12-21); the resize signal (W3) is `T-430.14.1`. It governs
 > what `icelatte-cli` prints for a person at a terminal; the streams a program reads are
 > named here only to say that they do not change.
 

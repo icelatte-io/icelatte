@@ -486,7 +486,12 @@ fn a_plan_read_on_a_terminal_is_verbose_unless_a_script_says_otherwise() {
         screen.contains("net effect: +1 graph"),
         "verbose for a person: {screen}"
     );
-    assert!(screen.contains("op  what"), "{screen}");
+    // T-430.14: on the test's terminal of 80 columns the plan is one card per
+    // op — no header; an op says what it uses.
+    assert!(
+        !screen.contains("op  what") && screen.contains("uses: attribute `title`"),
+        "verbose for a person, a card per op: {screen}"
+    );
 
     argv.extend(["--format".to_string(), "compact".to_string()]);
     let (pty, slave) = Pty::open().expect("a terminal");

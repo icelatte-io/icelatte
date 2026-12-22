@@ -1065,20 +1065,66 @@ pub fn show(
                     ]
                 })
                 .collect();
-            out.table(&["op", "what", "uses", "verdict"], &rows);
-            for narration in narrations.iter().filter(|n| !n.verdict.accepted()) {
-                out.note(&format!(
-                    "op {}: {}",
-                    narration.op_index + 1,
-                    narration.verdict.reason().unwrap_or_default()
-                ));
-                out.note(&format!(
-                    "    the way out: {}",
-                    narration.verdict.fix().unwrap_or_default()
-                ));
+            // Rows where they fit the width; cards where they do not
+            // (`engineering/TERMINAL-PRESENTATION.md` §9). Without a width — a
+            // pipe, a file — the rows stand as ever.
+            let data: Vec<Vec<String>> = rows
+                .iter()
+                .map(|row| row.iter().map(|cell| cell.1.clone()).collect())
+                .collect();
+            let (layout, _) =
+                crate::present::fit(&["op", "what", "uses", "verdict"], &data, out.width());
+            if let (Some(width), false) = (out.width(), layout == crate::present::Layout::Aligned) {
+                let numbers: Vec<String> = narrations
+                    .iter()
+                    .map(|narration| (narration.op_index + 1).to_string())
+                    .collect();
+                let number_width = numbers.last().map(|n| n.len()).unwrap_or(1);
+                for ((narration, number), row) in narrations.iter().zip(&numbers).zip(&data) {
+                    let status = if narration.verdict.accepted() {
+                        "accepted".to_string()
+                    } else {
+                        format!(
+                            "refused — {}",
+                            narration.verdict.reason().unwrap_or_default()
+                        )
+                    };
+                    let description: Vec<(&str, String)> = if narration.uses.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![("uses", row[2].clone())]
+                    };
+                    let way_out = (!narration.verdict.accepted())
+                        .then(|| narration.verdict.fix().unwrap_or_default())
+                        .filter(|fix| !fix.is_empty());
+                    for line in crate::present::card(
+                        number,
+                        number_width,
+                        &row[1],
+                        &status,
+                        &description,
+                        way_out,
+                        width,
+                    ) {
+                        out.note(&line);
+                    }
+                }
+            } else {
+                out.table(&["op", "what", "uses", "verdict"], &rows);
+                for narration in narrations.iter().filter(|n| !n.verdict.accepted()) {
+                    out.note(&format!(
+                        "op {}: {}",
+                        narration.op_index + 1,
+                        narration.verdict.reason().unwrap_or_default()
+                    ));
+                    out.note(&format!(
+                        "    the way out: {}",
+                        narration.verdict.fix().unwrap_or_default()
+                    ));
+                }
             }
             out.note("");
-            out.note(&format!(
+            out.note_wrapped(&format!(
                 "net effect: {} — {} of {} op(s) accepted{}",
                 net.text(),
                 net.accepted,
@@ -1093,14 +1139,14 @@ pub fn show(
                 out.note("");
                 out.note("advisories — they never block:");
                 for advisory in advisories {
-                    out.note(&format!(
+                    out.note_wrapped(&format!(
                         "{}  {}  `{}`",
                         advisory.id.name(),
                         advisory.severity,
                         advisory.key
                     ));
-                    out.note(&format!("    {}", advisory.reason));
-                    out.note(&format!("    the fix: {}", advisory.fix));
+                    out.note_wrapped(&format!("    {}", advisory.reason));
+                    out.note_wrapped(&format!("    the fix: {}", advisory.fix));
                 }
             }
         }

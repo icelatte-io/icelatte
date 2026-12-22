@@ -47,11 +47,22 @@ pub struct Pty {
     seen: Arc<Mutex<u64>>,
     stop: Arc<AtomicBool>,
     reader: Option<thread::JoinHandle<()>>,
+    /// Every byte the process wrote, as it wrote it — before the screen
+    /// model folds a long line at the terminal's edge.
+    raw: Arc<Mutex<Vec<u8>>>,
+    /// The process's side of the terminal, kept for a resize.
+    slave: OwnedFd,
 }
 
 impl Pty {
     /// The terminal, and its slave side for a process's three standard streams.
     pub fn open() -> io::Result<(Self, OwnedFd)> {
+        Self::open_with(COLUMNS, ROWS)
+    }
+
+    /// The terminal of a given width, in columns, and height, in rows — a
+    /// test of a layout reads the same answer at several widths.
+    pub fn open_with(columns: usize, rows: u16) -> io::Result<(Self, OwnedFd)> {
         let mut master: RawFd = 0;
         let mut slave: RawFd = 0;
         // SAFETY: `openpty` fills the two descriptors given and reads no
@@ -70,9 +81,10 @@ impl Pty {
         }
         // SAFETY: `openpty` gave the descriptor, and nothing else owns it.
         let slave = unsafe { OwnedFd::from_raw_fd(slave) };
+        let kept = slave.try_clone()?;
         let size = libc::winsize {
-            ws_row: ROWS,
-            ws_col: COLUMNS as u16,
+            ws_row: rows,
+            ws_col: columns as u16,
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
@@ -83,12 +95,18 @@ impl Pty {
         // SAFETY: `openpty` gave the descriptor, and nothing else owns it.
         let write = File::from(unsafe { OwnedFd::from_raw_fd(master) });
         let read = write.try_clone()?;
-        let screen = Arc::new(Mutex::new(Screen::new(COLUMNS)));
+        let screen = Arc::new(Mutex::new(Screen::new(columns)));
         let seen = Arc::new(Mutex::new(0u64));
         let stop = Arc::new(AtomicBool::new(false));
+        let raw = Arc::new(Mutex::new(Vec::new()));
         let reader = {
-            let (screen, seen, stop) = (Arc::clone(&screen), Arc::clone(&seen), Arc::clone(&stop));
-            thread::spawn(move || watch(read, screen, seen, stop))
+            let (screen, seen, stop, raw) = (
+                Arc::clone(&screen),
+                Arc::clone(&seen),
+                Arc::clone(&stop),
+                Arc::clone(&raw),
+            );
+            thread::spawn(move || watch(read, screen, seen, stop, raw))
         };
         Ok((
             Self {
@@ -97,9 +115,46 @@ impl Pty {
                 seen,
                 stop,
                 reader: Some(reader),
+                raw,
+                slave: kept,
             },
             slave,
         ))
+    }
+
+    /// How many bytes the process wrote so far.
+    pub fn written(&self) -> u64 {
+        self.seen()
+    }
+
+    /// Every byte the process wrote so far, as text.
+    pub fn raw(&self) -> String {
+        String::from_utf8_lossy(
+            &self
+                .raw
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
+        .into_owned()
+    }
+
+    /// Resize the terminal: the size is set and the process is told, as a
+    /// real terminal tells it (the signal of a resize).
+    pub fn resize(&self, columns: usize, rows: u16) {
+        let size = libc::winsize {
+            ws_row: rows,
+            ws_col: columns as u16,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        // SAFETY: `TIOCSWINSZ` sets the terminal's size from the struct given.
+        unsafe {
+            libc::ioctl(self.slave.as_raw_fd(), libc::TIOCSWINSZ, &size);
+        }
+        self.screen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .resize(columns);
     }
 
     /// Send keys to the process.
@@ -243,7 +298,13 @@ impl Drop for Pty {
 }
 
 /// Read the terminal's other side until told to stop, applying what comes.
-fn watch(mut read: File, screen: Arc<Mutex<Screen>>, seen: Arc<Mutex<u64>>, stop: Arc<AtomicBool>) {
+fn watch(
+    mut read: File,
+    screen: Arc<Mutex<Screen>>,
+    seen: Arc<Mutex<u64>>,
+    stop: Arc<AtomicBool>,
+    raw: Arc<Mutex<Vec<u8>>>,
+) {
     let mut bytes = [0u8; 4096];
     while !stop.load(Ordering::Acquire) {
         if !readable(read.as_raw_fd()) {
@@ -254,6 +315,9 @@ fn watch(mut read: File, screen: Arc<Mutex<Screen>>, seen: Arc<Mutex<u64>>, stop
             Ok(taken) => taken,
         };
         *seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) += taken as u64;
+        raw.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .extend_from_slice(&bytes[..taken]);
         screen
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -306,6 +370,11 @@ impl Screen {
             escape: Escape::None,
             pending: Vec::new(),
         }
+    }
+
+    /// The terminal was resized: the model folds at the new width.
+    pub fn resize(&mut self, columns: usize) {
+        self.columns = columns;
     }
 
     /// Apply what the terminal wrote.

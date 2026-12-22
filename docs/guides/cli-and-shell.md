@@ -63,18 +63,22 @@ printf 'txn begin\ncreate-node --graph pm --type project title="Atomic"\ntxn com
 
 ## The shell
 
-`icelatte-cli shell` holds one session open until `.quit` or the end of input. On a terminal it prints a prompt, `icelatte(<db>)> `, and names the transaction in it: `icelatte(<db>) (txn)> ` while one is open, `icelatte(<db>) (aborted)> ` while a failed one waits for `txn rollback` or `txn commit`. Its dot-commands:
+`icelatte-cli shell` holds one session open until `exit` or the end of input. On a terminal it prints a prompt, `icelatte(<db>)> `, and names the transaction in it: `icelatte(<db>) (txn)> ` while one is open, `icelatte(<db>) (aborted)> ` while a failed one waits for `txn rollback` or `txn commit`. The commands of the session are words:
+
+| Command | Does |
+|---|---|
+| `help` | Lists the commands of the session; `help <command>` prints the usage of one command — the same lines `<command> --help` prints, in the shell, in a script and at the Host's prompt |
+| `exit`, `quit` | Closes the session |
+| `format [text\|json]` | Shows, or switches, the output format |
+| `timing on\|off` | Shows `Time: …` after each command, on a terminal |
+| `headers on\|off` | Shows, or hides, the column names of the tables |
+| `theme [plain\|color]` | Shows, or switches, how a terminal presents a table: the column names in bold over a rule |
+| `watches` | Lists the active live watches |
+
+The same commands are spelled with a leading dot — `.help`, `.format`, `.timing`, `.headers`, `.theme`, `.watches`, `.quit`, `.exit` — for a hand used to other database shells. Every refusal inside the session names the way out in the session's own words: an unknown command names the nearest one, a word that begins with a dash is said to be a flag of the one-shot tool, and a command that works on the Host's files says where to run it.
 
 | Dot-command | Does |
 |---|---|
-| `.help` | Lists the shell commands and the session verbs |
-| `.format [text\|json]` | Shows, or switches, the output format |
-| `.timing on\|off` | Shows `Time: …` after each command, on a terminal |
-| `.headers on\|off` | Shows, or hides, the column names of the tables |
-| `.theme [plain\|color]` | Shows, or switches, how a terminal presents a table: the column names in bold over a rule |
-| `.watches` | Lists the active live watches |
-| `.quit`, `.exit` | Closes the session |
-
 **On a terminal the line is edited.** The arrows, Home and End move; Backspace and Delete edit; Ctrl-W deletes the word before the cursor, Ctrl-U the line before it, Ctrl-K the rest of it; Ctrl-A and Ctrl-E go to the start and the end; Ctrl-L clears the screen; Ctrl-C drops the line and starts one; Ctrl-D on an empty line leaves. Up and Down (Ctrl-P and Ctrl-N) walk the history, which is kept from one session to the next in `$XDG_STATE_HOME/icelatte/shell_history` (`~/.local/state/icelatte/shell_history` by default) — one line per command, a command that repeats the one before it not kept twice. Tab completes the verbs, the dot-commands and, after the flag that names them, the keys of the database's catalog (`--graph`, `--type`, `--set`, `--attr`, `--model`, `--role`), the transitions of an `action` and the kinds of a `watch`; where several match, the part they share is completed and the matches are listed above the line. A line that ends in a backslash (outside a quote) continues on the next line, under `…> `. A watch event that arrives while a line is being typed prints above the line, and the line is still there to finish.
 
 Through a pipe nothing of this is written: no prompt, no editing, and stdout carries the text or the JSON Lines alone, as before. On a terminal a table names its columns in bold over a rule; `--no-color`, or `NO_COLOR` in the environment, keeps every output plain there too, and `.theme color` then answers that colour is off.
@@ -106,5 +110,7 @@ Every cursor is one ascending sequence of `(node, key)`. A cursor narrows its ro
 ## Output and values
 
 Data goes to standard output, diagnostics to standard error. A value is parsed against its attribute's declared type — `true`, `42`, `1.5`, `12.34`, text as written, `0x…` bytes, an RFC 3339 timestamp, `1h30m`, `node:<id>`, an enum value, or `{ f0 = 1, f1 = "x" }` for a record — so the same word means what its attribute says.
+
+**On a terminal, an answer is laid out for the terminal's width** — `COLUMNS` when it is set, else the terminal's own size. A table wider than the terminal is wrapped column by column, its headers never broken; one whose headers do not fit becomes one block per record. `schema plan` is one card per operation: what it does, its verdict, what it uses and the way out of a refusal. A refusal prints what is wrong on the first line and the detail on the next. The shell reads the width again before each answer, and draws the line being edited again when the terminal is resized. In a pipe, in a file and in JSON nothing is ever wrapped or rearranged: those answers are what a script reads, and they do not change.
 
 The complete grammar, every command and every flag is in [Command line](../reference/cli.md); what a refusal prints and when is in [Error codes](../reference/error-codes.md).

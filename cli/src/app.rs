@@ -318,6 +318,48 @@ impl Global {
     }
 }
 
+/// An error as it is reported: one line on a pipe and in a file —
+/// `icelatte-cli: CODE: hint — detail` — and, when the error stream is a
+/// terminal with a width, the first line and the detail on a line of its own,
+/// introduced by the one line's separator and wrapped under itself
+/// (`engineering/TERMINAL-PRESENTATION.md` §5). The words do not change.
+fn reported(error: &CliError) -> String {
+    let Some(width) = icelatte_cli::present::stderr_width() else {
+        return format!("icelatte-cli: {error}\n");
+    };
+    match error {
+        CliError::Refused(e) if !e.hint.is_empty() && !e.detail.is_empty() => {
+            let mut text = format!("icelatte-cli: {}: {}\n", e.code_name(), e.hint);
+            let room = width.saturating_sub(2).max(1);
+            for (n, line) in icelatte_cli::present::wrap(&format!("— {}", e.detail), room, 2)
+                .into_iter()
+                .enumerate()
+            {
+                if n > 0 {
+                    text.push_str("  ");
+                }
+                text.push_str(&line);
+                text.push('\n');
+            }
+            text
+        }
+        CliError::Refused(e) => format!("icelatte-cli: {e}\n"),
+        other => {
+            let said = other.to_string();
+            let lead = "icelatte-cli: ";
+            let hang = icelatte_cli::present::columns(lead);
+            let room = width.saturating_sub(hang).max(1);
+            let mut text = String::from(lead);
+            text.push_str(
+                &icelatte_cli::present::wrap(&said, room, 0)
+                    .join(&format!("\n{}", " ".repeat(hang))),
+            );
+            text.push('\n');
+            text
+        }
+    }
+}
+
 /// The whole CLI: parse, run, write stdout, report on stderr — and write
 /// the log out before the process ends (ARCHITECTURE §12.1: the file writer
 /// is non-blocking, and a one-shot command would take its last lines with it).
@@ -326,7 +368,7 @@ pub fn run(argv: Vec<String>) -> u8 {
     let code = match dispatch(&argv, &mut stdout) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("icelatte-cli: {}", e);
+            eprint!("{}", reported(&e));
             e.exit_code()
         }
     };

@@ -13,5 +13,6 @@ pub mod args;
 pub mod lineedit;
 pub mod output;
 pub mod planner;
+pub mod present;
 pub mod syntax;
 pub mod value;

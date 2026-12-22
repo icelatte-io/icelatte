@@ -812,6 +812,14 @@ impl TtyShell {
         }
     }
 
+    /// The signal a terminal sends its session — the one of a resize.
+    fn signal(&self, signal: libc::c_int) {
+        if let Some(child) = &self.child {
+            // SAFETY: `kill` takes a process id and a signal number.
+            let _ = unsafe { libc::kill(child.id() as libc::c_int, signal) };
+        }
+    }
+
     /// Leave by `.quit`; the exit code. The terminal's transcript — every
     /// line that ended — is what the recorder keeps for this launch.
     fn quit(self) -> i32 {
@@ -1059,6 +1067,344 @@ fn on_a_terminal_the_history_walks_forward_and_the_draft_comes_back() {
         std::fs::read_to_string(&history).expect("the history file"),
         "status\nschema bundle list\nschema plan /tmp/schema.txt\nstatus fd fgdfg\nhelp\n--help\nstatus --help\n",
         "a walk writes nothing to the history"
+    );
+}
+
+/// T-430.14 (the presentation design, W3): the shell reads the width before
+/// each answer — on the test's terminal of 80 columns the quickstart's plan
+/// is cards: no header, each op with what it uses, nothing of the old
+/// wrapped-by-the-terminal table.
+#[test]
+fn on_a_terminal_the_shell_lays_the_plan_out_for_its_width() {
+    let _g = alone();
+    let base = scratch("tty-plan-cards");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+    let schema = host_dir.parent().expect("parent").join("plan.lschema");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the workspace");
+    std::fs::copy(root.join("examples/quickstart/schema.txt"), &schema)
+        .expect("the quickstart's schema");
+    let args = shell_args(&host_dir, "text", &[]);
+    let shell = TtyShell::spawn(&args, &[], false);
+    shell.pty.expect(PROMPT);
+    shell
+        .pty
+        .type_text(&format!("schema plan {}", schema.display()));
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("accepted");
+    shell.pty.settle();
+    let screen = shell.pty.screen();
+    assert!(
+        !screen.lines().any(|line| line.starts_with("op  what")),
+        "no header in cards:\n{screen}"
+    );
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.trim_start().starts_with("uses: ")),
+        "an op says what it uses:\n{screen}"
+    );
+    shell.pty.expect(PROMPT);
+    assert_eq!(shell.quit(), 0, "left by .quit");
+}
+
+/// T-430.14.1 (W3 of the presentation design): a resize reaches the editor —
+/// the line being edited is drawn again at the new width, whole, and the next
+/// answer is laid out for it; a hundred resizes of an idle line write nothing
+/// but the prompt; a resize while an answer is being written leaves it whole.
+#[test]
+fn on_a_terminal_the_line_is_drawn_again_at_the_new_width() {
+    let _g = alone();
+    let base = scratch("tty-resize");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the workspace");
+    let short = host_dir.parent().expect("parent").join("short.lschema");
+    let quickstart =
+        std::fs::read_to_string(root.join("examples/quickstart/schema.txt")).expect("the schema");
+    let two: Vec<&str> = quickstart
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .take(2)
+        .collect();
+    std::fs::write(&short, two.join("\n")).expect("a short schema");
+    let state = base.path().join("state");
+    let history = state.join("icelatte/shell_history");
+    let args = shell_args(&host_dir, "text", &[]);
+    let shell = TtyShell::spawn(
+        &args,
+        &[("XDG_STATE_HOME", state.display().to_string().as_str())],
+        false,
+    );
+    shell.pty.expect(PROMPT);
+
+    // A hundred resizes of an empty line: the prompt alone stays on the screen.
+    // A test's terminal has no controlling session to tell: the signal of a
+    // resize is sent as the kernel sends it.
+    for _ in 0..100 {
+        shell.pty.resize(60, 24);
+        shell.signal(libc::SIGWINCH);
+        shell.pty.resize(80, 24);
+        shell.signal(libc::SIGWINCH);
+    }
+    shell.pty.settle();
+    let screen = shell.pty.screen();
+    assert_eq!(
+        screen.matches("icelatte(pm)>").count(),
+        1,
+        "an idle line is one prompt after a hundred resizes:\n{screen}"
+    );
+
+    // A line of 90 characters, then a resize: the text is whole and editing
+    // continues — a word at the start and one at the end, and the line as it
+    // was submitted is the line in the history file.
+    // The resize alone makes the tool draw the line again — before any key:
+    // what it writes after the resize is one erasure, the prompt and the text.
+    shell.pty.type_text(&"x".repeat(90));
+    shell.pty.settle();
+    let before = shell.pty.written();
+    shell.pty.resize(40, 24);
+    shell.signal(libc::SIGWINCH);
+    shell.pty.settle();
+    let written = shell.pty.written();
+    assert!(
+        written > before,
+        "a resize draws the line again before any key"
+    );
+    let again = &shell.pty.raw()[before as usize..];
+    assert_eq!(
+        (
+            again.matches("\x1b[J").count(),
+            again.matches("icelatte(pm)>").count()
+        ),
+        (1, 1),
+        "one erasure and one drawing:\n{again:?}"
+    );
+    assert_eq!(
+        again.chars().filter(|c| *c == 'x').count(),
+        90,
+        "the whole line, once:\n{again:?}"
+    );
+    shell.pty.press(&pty::control('a'));
+    shell.pty.type_text("BEGIN");
+    shell.pty.press(&pty::control('e'));
+    shell.pty.type_text("END");
+    shell.pty.press(pty::ENTER);
+    shell.pty.expect_line("unknown command");
+    shell.pty.expect(PROMPT);
+    let history = std::fs::read_to_string(&history).expect("the history file");
+    assert_eq!(
+        history.trim_end(),
+        format!("BEGIN{}END", "x".repeat(90)),
+        "the line survived the resize, with the edits at its start and its end"
+    );
+
+    // The next answer is laid out for the new width: the short plan was rows
+    // at 80 and is cards at 40.
+    shell.pty.resize(80, 24);
+    shell.pty.settle();
+    shell
+        .pty
+        .type_text(&format!("schema plan {}", short.display()));
+    shell.pty.press(pty::ENTER);
+    shell.pty.settle();
+    let screen = shell.pty.screen();
+    assert!(
+        screen.lines().any(|line| line.starts_with("op  what")),
+        "at 80 the short plan is the table:\n{screen}"
+    );
+    shell.pty.expect(PROMPT);
+    shell.pty.resize(40, 24);
+    shell.signal(libc::SIGWINCH);
+    shell.pty.settle();
+    shell.pty.press(UP);
+    shell.pty.expect_line("schema plan");
+    shell.pty.press(pty::ENTER);
+    shell.pty.settle();
+    let screen = shell.pty.screen();
+    // The screen keeps the first answer above: one header from it, none from
+    // the second — and the net effect said twice.
+    let headers = screen
+        .lines()
+        .filter(|line| line.starts_with("op  what"))
+        .count();
+    let nets = screen
+        .lines()
+        .filter(|line| line.trim_start().starts_with("net effect:"))
+        .count();
+    assert_eq!((headers, nets), (1, 2), "and at 40 it is cards:\n{screen}");
+    shell.pty.expect(PROMPT);
+    assert_eq!(shell.quit(), 0, "left by .quit");
+}
+
+/// T-430.15 (the third audit's human gate, H3 and H4-a/b/c/e/f): in a session
+/// help is a word and every refusal speaks of the session. The audit's probes,
+/// replayed: `help`, `?`, `-h`, `--help` and `.help` print the session's list;
+/// `help <command>`, `<command> --help` and `.help <command>` print the usage
+/// of one command; `exit` and `quit` leave; an unknown command names the
+/// nearest; a line that begins with a dash is refused as a flag of the
+/// one-shot tool; the verbs that stay on the Host's files say where they run;
+/// and no refusal carries the one-shot's phrases. A scan of the sources holds
+/// the last for every refusal a session can print.
+#[test]
+fn in_the_shell_help_is_a_word_and_the_refusals_speak_of_the_session() {
+    let _g = alone();
+    let base = scratch("session-words");
+    let host_dir = base.path().join("host");
+    std::fs::create_dir_all(&host_dir).expect("mkdir");
+    setup_db(&host_dir);
+    let mut args = shell_args(&host_dir, "text", &[]);
+    args.pop();
+    args.push("shell".into());
+    let mut shell = ShellProc::spawn(&args);
+    // What the session wrote before `status` answered: a command's own answer.
+    fn answer(shell: &mut ShellProc) -> String {
+        shell.send("status\n");
+        let mut shown = String::new();
+        loop {
+            let line = shell.recv_line("a line of the answer");
+            if line.starts_with("key") {
+                return shown;
+            }
+            shown.push_str(&line);
+            shown.push('\n');
+        }
+    }
+
+    // The session's list, by every road.
+    for word in ["help", "?", "-h", "--help", ".help"] {
+        shell.send(&format!("{word}\n"));
+        let shown = answer(&mut shell);
+        assert!(
+            shown.contains("THE SESSION")
+                && shown.contains("exit | quit")
+                && shown.contains("help <command>")
+                && shown.contains("SHELL COMMANDS"),
+            "`{word}` prints the session's list: {shown}"
+        );
+    }
+    // The usage of one command, by every road — and the same lines.
+    let mut roads = Vec::new();
+    for word in ["help status", "status --help", ".help status"] {
+        shell.send(&format!("{word}\n"));
+        roads.push(answer(&mut shell));
+    }
+    assert!(
+        roads[0].contains("status — the open database's live facts"),
+        "{roads:?}"
+    );
+    assert_eq!(roads[0], roads[1], "`status --help` is `help status`");
+    assert_eq!(roads[0], roads[2], "and `.help status`");
+    shell.send("help txn\n");
+    let shown = answer(&mut shell);
+    assert!(
+        shown.contains("txn begin | txn commit | txn rollback"),
+        "{shown}"
+    );
+
+    // The refusals, as the audit met them.
+    for probe in [
+        "foobar",
+        "STATUS",
+        "statu",
+        "hlep",
+        "--version",
+        "--config x.toml",
+        "-x",
+        "script",
+        "shell",
+        "user list",
+        "user create probe-user",
+        "audit export /tmp/audit.txt",
+        "help nothere",
+        ".help a b",
+        "help status extra",
+    ] {
+        shell.send(&format!("{probe}\n"));
+    }
+    shell.send(".quit\n");
+    let (code, stderr) = shell.wait_exit(false);
+    assert_eq!(code, 0, "left by .quit");
+    for needle in [
+        "unknown command `foobar` in the session; no command is near it — `.help` lists the commands",
+        "unknown command `STATUS` in the session; the nearest is `status`",
+        "unknown command `statu` in the session; the nearest is `status`",
+        "unknown command `hlep` in the session; the nearest is `help`",
+        "the session takes no flags before a command: `--version` is a flag of the one-shot tool",
+        "the session takes no flags before a command: `--config` is a flag of the one-shot tool",
+        "the session takes no flags before a command: `-x` is a flag of the one-shot tool",
+        "`script` and `shell` start a session of `icelatte-cli` at the Host's prompt — this is one",
+        "`user` works on the server's files and is not a command of a session",
+        "`audit` reads the Host's log files and is not a command of a session",
+        "unknown command `nothere` in the session",
+        "`.help` takes one command at most",
+        "`help` takes one command at most",
+    ] {
+        assert!(
+            stderr.contains(needle),
+            "the refusal says {needle:?}:\n{stderr}"
+        );
+    }
+    for banned in [
+        "try --help",
+        "global flags come before",
+        "takes no argument",
+        "`script` / `shell`",
+    ] {
+        assert!(
+            !stderr.contains(banned),
+            "a session never says {banned:?}:\n{stderr}"
+        );
+    }
+
+    // `exit` and `quit` are words of the session: they leave, with 0.
+    for word in ["exit", "quit"] {
+        let mut shell = ShellProc::spawn(&args);
+        shell.send(&format!("{word}\n"));
+        let (code, _) = shell.wait_exit(false);
+        assert_eq!(code, 0, "`{word}` leaves the session");
+    }
+
+    // The one-shot and a script: `<command> --help` is the usage there too.
+    let (code, shown, err) = run_cli(&[
+        "--dir".into(),
+        host_dir.display().to_string(),
+        "--profile".into(),
+        "dev".into(),
+        "--db".into(),
+        KEY.into(),
+        "status".into(),
+        "--help".into(),
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        shown.contains("status — the open database's live facts"),
+        "{shown}"
+    );
+
+    // Every refusal a session can print: the sources carry none of the
+    // one-shot's phrases for it.
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sources = String::new();
+    for name in [
+        "shell.rs",
+        "command.rs",
+        "read.rs",
+        "write.rs",
+        "ops.rs",
+        "lineedit.rs",
+    ] {
+        sources.push_str(&std::fs::read_to_string(src.join(name)).expect("a source"));
+    }
+    assert!(
+        !sources.contains("try --help"),
+        "no refusal points a session at --help"
     );
 }
 

@@ -34,6 +34,27 @@ and, where a contract decision is involved, its DEC.
   site takes `next` from it, as it takes a release, instead of from the repository
   archive — which declares no files, so the site served none of the diagrams.
 
+### Changed
+
+- **On a terminal, an answer is laid out for the terminal's width (T-430.14).** The width
+  is `COLUMNS` when it is set, else the terminal's own size. A table wider than the
+  terminal wraps its cells under themselves, its headers never broken; a table whose
+  headers do not fit becomes one block per record; an empty table on a terminal names
+  its columns and says `no rows`. `schema plan` is one card per operation — what it
+  does, its verdict, what it uses and the way out of a refusal — wherever the rows
+  would not fit. A refusal on a terminal prints what is wrong on the first line and
+  the detail on the next. The shell reads the width again before each answer,
+  and draws the line being edited again when the terminal is resized
+  (T-430.14.1). In a pipe, in a file and in JSON Lines nothing changes.
+- **In a session, help is a word and every refusal speaks of the session
+  (T-430.15).** `help`, `?` or `--help` lists the commands of the session;
+  `help <command>` prints the usage of one command — the same lines
+  `<command> --help` prints in a shell, in a script and at the Host's prompt;
+  `exit` and `quit` close the session. An unknown command names the nearest
+  one; a word that begins with a dash is refused as a flag of the one-shot
+  tool; `user`, `audit`, `script` and `shell` say where they run. No refusal
+  inside a session points at `--help` or names the one-shot's global flags.
+
 ### Fixed
 
 - **In the shell, Down walks the history toward the newer entry (T-430.13).** Down

@@ -96,7 +96,11 @@ pub fn dispatch(
                 to_us: parse_u64(to_us, "journal time in µs")?,
             })?
         }
-        other => return Err(usage(format!("unknown command `{other}`; try --help"))),
+        other => {
+            return Err(usage(format!(
+                "unknown command `{other}`; `icelatte-cli --help` lists the commands"
+            )));
+        }
     };
     reply_record(&reply, out);
     Ok(())
