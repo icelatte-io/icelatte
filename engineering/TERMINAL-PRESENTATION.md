@@ -179,6 +179,7 @@ wrapped with a hanging indent under its first word after the label, as the last 
 | The surface | A pipe | A terminal |
 |---|---|---|
 | A record list | One line per row, as now | L1, L2 or L3 by fit |
+| A node's reference | the reference alone — the text form of RFC 9562, lower case (`DEC-70` (11)) | the reference, and beside it the path and the alias where they exist — `@backlog /pm/projects 06c92459-…`; computed for the one answer, cached across no command |
 | `schema plan`, compact | As now | As now, when asked for |
 | `schema plan`, verbose | — (it is the terminal's shape) | Rows that fit; cards where they do not |
 | `schema advise`, an advisory | As now | Cards |
@@ -204,4 +205,6 @@ The gate asks for transcripts of one plan at three widths. The suite holds the l
 It does not re-flow an answer that is being written when the terminal is resized (W3); it
 does not cut a cell to make a table fit, other than by the explicit layouts of §3; it does
 not page, scroll, or draw a screen; and it gives the shell nothing of a full terminal
-interface (§0).
+interface (§0). It shows a node's path and alias beside its reference on a terminal only
+(§9; `DEC-70` (11)): a pipe and JSON Lines carry the reference alone, so that a program
+never parses a path out of an id column.

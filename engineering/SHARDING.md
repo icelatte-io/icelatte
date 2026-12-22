@@ -200,7 +200,7 @@ expensive to retrofit later:
 | Rebuildable identifier lineage (codes per node in snapshots, attr ids in parts) | done (ED-14, SPEC-03 §9.11) | — |
 | The `shared_key` cursor must accept **several nodes** sharing a KeyType, not one | done (T-315): `Read::SharedCursorOpen {key_type, attrs, scope: KeyType \| Subtree \| Node, filter}` over every node whose type declares the KeyType, several vector attributes at once, one `(node_id, k)` sequence across graphs | SQ-13 (SPEC-02 §12.12) |
 | Keep every record filterable by node: a record that cannot be attributed to nodes must be database-wide by design | rule for new record kinds | SPEC-03 §6 |
-| Node ids stay unique per Database; a future shard allocator hands out disjoint ranges | decide at SQ-07 / SQ-51 | — |
+| Node ids stay unique per Database; a future shard allocator hands out disjoint ranges | superseded for the identifier (2026-12-20, `DEC-70`): a node is identified by a 128-bit UUID, unique across every host in practice, so the reference needs no allocator; the slot stays inside one Database and one journal. `SQ-51`'s other halves stand | SPEC-01 §19 DEC-70 (1), SPEC-03 §9.17 |
 | The LSN is per journal: never store an LSN as a database-wide identity in stored bytes | rule; time travel and history are per shard group later | SQ-16, SQ-47 |
 | Shard thresholds and policies will be config values | the no-hardcoded law already covers it | SPEC-02 §10 |
 | SQ-07 (Host → Database) decided with shard groups in mind | decided (T-322, `ARCHITECTURE.md` §4) | — |

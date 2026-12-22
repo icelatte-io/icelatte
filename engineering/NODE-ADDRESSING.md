@@ -10,6 +10,15 @@
 > clarification: an alias and a path are an address book, resolved to a reference at the
 > boundary and stored nowhere (§4.1). It changes no specification and no page of the
 > product documentation: those change with the tasks that implement it.
+> **Written into the contract 2026-12-22 (`T-430.23`):** SPEC-01 §19 DEC-70, SPEC-02
+> §12.64–§12.68, SPEC-03 §9.17, SPEC-04 §9 (9), each with its test rows. Three points the
+> analysis left to the task are settled there: the journal's records name a node by its
+> reference, and the slot stays in the dense structures alone (§3 of this document said the
+> journal keeps it — SPEC-03 §9.17 (a) supersedes that sentence); a creation that gives no
+> name is named `n` and the 32 hexadecimal digits of the reference; on the wire a request
+> names a node by a handle — a reference or an address — and a reply by the reference, from
+> protocol 2.0. The research on references between nodes is
+> `engineering/research/node-references-survey.md`; what it leaves open is `BL-26`.
 
 ## 1. The proposal, as received
 

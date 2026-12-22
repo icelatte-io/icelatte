@@ -314,8 +314,11 @@
    `NOT_FOUND`), `T-430.17` (`--version` of the server and the pooler), `T-430.18`
    (removing the binaries, documented), `T-430.19` (the image's tags), `T-430.20` (the
    kit's counts, one written rule), `T-430.21` (the lock file goes with its guard).
-   Workspace 1104 green. **Next: `T-430.23` — the contract of node addressing**, then
-   `T-430.24`–`T-430.29` (`M4.2.1`). **Moved — `DEC-73`, the owner's direction of
+   Workspace 1104 green; CI green on `d962f4e`. `T-430.23` (the contract of node
+   addressing — `DEC-70` in the four specifications, `MODEL.md` §1a, the survey on
+   references between nodes) is written and awaits its reviewer. **Next: `T-430.24` — the
+   reference in the kernel, the records, the wire and the files**, then
+   `T-430.25`–`T-430.29` (`M4.2.1`). **Moved — `DEC-73`, the owner's direction of
    2026-12-21:** the kit, scheduled as `T-430.22`, is `T-430.30` — the last task before
    `M4.3`, after `M4.2.1`; the audit gates the SDK. The cut of `v0.1.0-alpha.3` stays the
    owner's word and holds nothing back. The owner's direction of 2026-12-21: work through

@@ -104,6 +104,13 @@ covers its target and everything structurally below it:
 
 `Database` is not in today's `GrantTarget` — it is decision **D1**.
 
+**A node target is a reference** (2026-12-20, `DEC-70` (3); SPEC-01 §19). `Node(…)` names a
+node by its 128-bit reference. A grant is *given* by an address — `grant reader to alice on
+@backlog`, `on /pm/projects`, on a reference — and the address is resolved at the boundary
+of the command, before any check (§5.4 o); what the grant stores, and what every later
+check compares, is the reference. An alias moves and a node is renamed; no right moves with
+either, and nothing is rewritten.
+
 ### 5.2 Subjects: trusted and grant-checked
 
 - **Trusted** — the library-mode host (`trust` is a library-mode-only method, SPEC-02
@@ -186,6 +193,22 @@ m. **Time travel** is authorized with today's grants. A read at an old epoch sho
 n. **A grant on a deleted node stays in the journal and is inert.** Node ids are never
    reused, so it can never become live again. Listing grants shows it with its target
    marked deleted; nothing is rewritten.
+o. **An address is resolved before any check, and the address book is read by every
+   subject** (2026-12-20, `DEC-70` (3), (4); SPEC-02 §12.66). One function turns an address
+   into a reference at the boundary of every command — a reference by its shape, an alias,
+   an absolute path, or a relative one from the session's base. The resolution reads names
+   and aliases and asks no scope: a name's or an alias's existence is not a secret, as an
+   id's is not (j). The node an address names is then checked as every node is, before
+   anything is read of it or written to it. An address that names no node is `NOT_FOUND`,
+   naming the address; a node outside every grant is `FORBIDDEN` by name — the oracle of
+   (j), on a readable name, accepted with it. **A rename and an alias** need
+   `write_structure` on the node; **a move** needs it on both parents, the one that loses
+   the child and the one that gains it (b). **A reference written into a cell** — a
+   `node_ref` — is checked where it is written and asks no scope on its target: a reference
+   is data about the holder, not an operation on the target, as (j) already observes of
+   the values inside any grant. **A node that others reference is not deleted**, whoever
+   asks (SPEC-01 §19 DEC-70 (7)); the holders are named in the refusal as a guard's source
+   is.
 
 ### 5.5 Several grants, denies, escalation
 
@@ -240,6 +263,12 @@ the named resource. Every row is a test in T-318; the catalog read's, in T-430.1
 | `DELETE_NODE`, cascade | `write_structure` on `n` | the whole subtree goes; its edges go in both directions, ends outside R included (f) | a node outside R holding a `node_ref` into the subtree: `HAS_DEPENDENTS` (SQ-28), unchanged | `FORBIDDEN` |
 | `LINK src → dst` | `write_structure` on `src` **and** `dst` (c) | allowed | `src` in R, `dst` outside: refused; `dst` in R, `src` outside: refused | `FORBIDDEN` |
 | `UNLINK edge e (s → d)` | `write_structure` on `s` **and** `d` | allowed | one end outside R: refused | `FORBIDDEN` |
+| `RENAME_NODE n`, `SET_ALIAS` on `n` | `write_structure` on `n` | allowed; no cell, edge or grant changes | — | `FORBIDDEN` |
+| `MOVE_NODE n under p` | `write_structure` on `n`'s parent **and** on `p` | allowed; the subtree moves | one parent outside R: refused | `FORBIDDEN` |
+| `ATTR_SET` of a `node_ref` to `t`, on `n` | `write_attribute` on `n` | allowed; no scope on `t` — a reference is data about `n` (o) | `t` outside every grant: allowed, as (j) observes of the values inside any grant | — |
+| `DELETE_NODE n`, a `node_ref` to `n` held by another node | `write_structure` on `n` | `HAS_DEPENDENTS`, the holders and the way out named — not an authorization matter | a holder outside R is named in the refusal: it is `n`'s blocker, as a guard's source is | — |
+| Any command by an address that names no node | — | — | — | `NOT_FOUND`, naming the address (o) |
+| `GRANT` on `@alias`, then the alias moved | `administer` at `Database` (h) | the grant stays on the first node | — | — |
 | `ATTR_SET` / `ROW_APPEND` / `CELLS_APPEND` on `n`, attribute `a` | `write_attribute` on `n`; plus `a.write_scope` on `n` if declared (i) | allowed | `a.write_scope = administer`: refused for a non-administer role | `FORBIDDEN` |
 | `ACTION` on `n` | `invoke_action` on `n` | allowed; a spawn lands under `n` (e); state motions it triggers through guards are the engine's (d) | `n` in R, a GUARD from `n` to a node outside R: allowed — the guard fires outside R; the edge was authorized at its link | `FORBIDDEN` |
 | A guard from outside R lands on a node inside R | nothing — the engine's (d) | the subject's action on the outside source is checked on the source only | — | — |
@@ -330,6 +359,10 @@ SPEC-02 §12.18 (D4, D7, D8); SPEC-03 §9.12a (D6). The recommendations as appro
 | **D7** | The ancestor walk at the sequencing point; a derived covering view only if a profile demands it | yes |
 | **D8** | Trusted = the library-mode host; every wire session is grant-checked; effective = ceiling ∩ grants | yes — the CLI keeps working, and the first grants are made through it |
 | **D9** | Who grants: `administer` at `Database`; no GRANT OPTION; a subject may be granted what the grantor lacks, themselves included | yes for v1 — simpler than the PostgreSQL option, and the ceiling still bounds the grantor |
+
+**Added 2026-12-20 (`DEC-70`; written 2026-12-22, `T-430.23`):** a node target is a
+reference — D1 amended; an address is resolved before any check, and the address book is
+read by every subject (§5.4 o) — the oracle of D4, on a readable name.
 
 Open sub-question, not blocking: should an **explicit deny** come in v1.x for the
 "everyone but…" case? It does not change A's shape.

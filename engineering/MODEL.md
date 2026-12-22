@@ -26,7 +26,8 @@
 
 | Identifier | Scope | Meaning |
 |---|---|---|
-| `node_id` u32 | Database | ONE id space across all graphs; monotone, never reused |
+| a node's **reference** | the Database by the contract; every host in practice | the identifier of a node — a 128-bit UUID in version 4's layout, assigned once at creation, never changed (SPEC-01 §19 DEC-70 (1); SPEC-03 §9.17) |
+| a node's **slot** | Database | the dense `u32` index of the node in the kernel's arrays and in the files' dense structures; one space across all graphs; monotone, never reused; carried by no frame, no record and no reply (SPEC-03 §9.17) |
 | `graph_id` u16 | Database | which graph schema (namespace) a node belongs to |
 | `attr_id` u16 | Catalog (lineage) | stable across schema epochs; retired ids are never reused |
 | `k` u64 | **node** | the node's key value — see §3 |
@@ -45,6 +46,53 @@ exclusive lock on `<db_dir>/LOCK` from open to close, because two writers on one
 interleave frames with duplicate LSNs and a corrupt journal is refused, never healed
 (SPEC-03 §8).
 
+## 1a. How a node is named — the reference, the name, the alias, the path, the address [S]
+
+- **[S]** A node is identified by its **reference**: 16 bytes, a UUID in version 4's layout;
+  drawn by the kernel from the operating system's secure source through an option, or
+  supplied by the caller; a journaled fact field (SPEC-01 §19 DEC-70 (1); SPEC-03 §9.17
+  (b), (e)).
+- **[S]** Every node has a **name** — the key grammar, not a reserved word of the command
+  grammar, unique among the children of one parent (for a root, among the roots of its
+  graph); changed by `rename node` alone (SPEC-01 §19 DEC-70 (2); SPEC-02 §12.65).
+- **[D]** A name is neither a key of the catalog nor an attribute: nothing in the catalog
+  holds it, `title` stays an attribute, and a free-text title is never a way to address a
+  node — only the name is (from DEC-70 (2)).
+- **[S]** A creation that gives no name is named by the kernel `n` and the 32 lower-case
+  hexadecimal digits of the reference (SPEC-01 §19 DEC-70 (2)).
+- **[S]** An **alias** is a key, unique in the Database, naming exactly one node; a node has
+  at most one; set, moved and removed by `alias`; it lives in the address book alone
+  (SPEC-01 §19 DEC-70 (3); SPEC-02 §12.65).
+- **[S]** A **path** is derived and never stored: `/<graph>/<root>/…/<name>`; `/` is the
+  Database's root, which is no node (SPEC-02 §12.66).
+- **[S]** An **address** is what a command names a node by: a reference by its shape,
+  `@<alias>`, an absolute path, or a relative one read against the **base** — the session
+  context's value `root`, the Database's root when unset (SPEC-02 §12.66; DEC-71 (1)).
+- **[S]** One function resolves an address to a reference at the boundary of every command,
+  before any check; what does not resolve is `NOT_FOUND` naming the address, and a node
+  the subject may not read is `FORBIDDEN` by name (SPEC-02 §12.66; ACCESS-CONTROL §5.1).
+- **[D]** So validation, authorization and the engine see references alone, and a rename,
+  a move and an alias change no stored byte and raise no event (SPEC-02 §12.65) — the
+  reference in every cell, edge and grant is as it was, and the next answer computes the
+  path.
+- **[D]** A relative address under the Database's root begins with a graph's key: the path
+  grammar names a root by two segments, the graph's and the root's (from SPEC-02 §12.66).
+- **[S]** A **`node_ref`** may name any node of the same Database — its own holder, an
+  ancestor, a descendant, a node of any type and of any graph — and never dangles: its
+  target is checked at write and refused at deletion (SPEC-01 §19 DEC-70 (1), (7); the
+  survey `engineering/research/node-references-survey.md`, C4).
+- **[S]** **`none`** clears a `node_ref` cell that is not required; it is an absent cell,
+  never a stored value (SPEC-01 §19 DEC-70 (6); SPEC-03 §9.17 (d)).
+- **[S]** **`unique`** on an attribute — `none | parent | graph` for a scalar, `none | node |
+  shared_key` for a vector — is enforced through a derived view; `shared_key` is unique at
+  one `k` across the KeyType's group (SPEC-01 §19 DEC-70 (5)).
+- **[S]** In output a reference is shown with its path and alias beside it on a terminal,
+  and alone in a pipe and in JSON Lines (SPEC-01 §19 DEC-70 (11);
+  `engineering/TERMINAL-PRESENTATION.md` §9).
+- **[O]** A **typed** reference (a `node_ref` to one node type), `vector<node_ref>`, and an
+  explicit setting-to-none on the delete are not in v1 — `SQ-102`, `SQ-103`, `SQ-104`
+  (`BL-26`); until they are decided no code names them.
+
 ## 2. Two axes [S]
 
 - **Composition** (parent → children, a forest): inside ONE graph schema; which children
@@ -53,7 +101,9 @@ interleave frames with duplicate LSNs and a corrupt journal is refused, never he
 - **Dependency** edges (8 kinds: AND, OR, KOFN, GUARD, INHIBIT, XOR, MIRROR, WEIGHTED):
   a DAG per Database, may cross graph schemas (SPEC-01 §10, §15).
 - Composition and dependency are different things. A node with children or live
-  dependency edges cannot be deleted (`HAS_DEPENDENTS`, SPEC-01 §3).
+  dependency edges cannot be deleted (`HAS_DEPENDENTS`, SPEC-01 §3) — nor can a node that
+  a `node_ref` cell of another node names (SPEC-01 §19 DEC-70 (7)); the way out is
+  `set node <address> <attr> none` (DEC-70 (6)).
 
 ## 3. Nodes, scalar and vector attributes — one key axis per node [S]
 
@@ -1032,7 +1082,19 @@ at one `k`) · row append · point append · absent cell · table_set · scalar_
 (one attribute's cells) · run (one node's cells within a part) · cursor (a composed
 kernel pipeline over batches) · kernel (one operator of the closed set) · index kind (how
 a cursor picks what it reads) · epoch (per-node counter OR global marker — say which) ·
-LSN · staging (cells written since the last checkpoint).
+LSN · staging (cells written since the last checkpoint) · reference (a node's 128-bit
+identifier — never an id, a slot or a name) · slot (the dense `u32` index inside the kernel
+and the files) · name (a key, unique among siblings, renamable) · alias (the address
+book's handle — at most one to a node) · path (derived from names; never stored) · address
+(what a command names a node by — a reference, `@alias`, a path) · base (the session
+context's `root`, held as a reference) · handle (a request's reference-or-address on the
+wire) · holders (the nodes whose cells hold a reference to a node) · address book (the
+alias table; an alias and a path are resolved by it and stored nowhere).
+
+**Not model terms:** table, row, column, primary key — analogies for `k` only; `record`
+means a RecordType attribute, never "several values together"; where the contract says
+*record* of the journal it says *journal record*. `node_id` is a wire column's name and
+holds a reference, never a slot.
 
 **Not model terms:** table, row, column, primary key — analogies for `k` only; `record`
 means a RecordType attribute, never "several values together".
@@ -1049,6 +1111,14 @@ policy and the config home of the kernel limits (SPEC-03 §9.13); the default co
 with zstd on (SPEC-03 §9.14); who creates subjects and the secrets-file form (SPEC-02
 §12.15); the CLI's verbs, script mode and output forms — its textual grammar is
 code-owned, golden-tested (SPEC-02 §12.16; BACKLOG SQ-55).
+
+Accepted 2026-12-20 (`DEC-70`; written into the specifications 2026-12-22 by `T-430.23`
+— SPEC-01 §19, SPEC-02 §12.64–§12.68, SPEC-03 §9.17, SPEC-04 §9 (9)): the reference of a
+node, its name, its alias and its path; the session context; the sentence grammar, which
+supersedes SQ-55's verb set; `unique`; `none`; the refusal that names the holders. Law
+from the decision date on, implemented by `T-430.24`–`T-430.27`. Still open after it, the
+owner's: `SQ-102`–`SQ-104` (`BL-26`) — a typed reference, a vector of references, an
+explicit setting-to-none on the delete.
 
 ## 10a. Sharding vocabulary (M6, planned — `engineering/SHARDING.md`)
 

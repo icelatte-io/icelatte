@@ -545,6 +545,15 @@ compliance time-travel (epoch reads + audit).
    cent of the features exist, and node addressing, the indices (`engineering/INDICES.md`)
    and the select (`engineering/QUERYING.md`) are of that 80 per cent — scheduled before
    `M4.3` on the owner's word; the cut after the third audit's fixes is `0.1.0-alpha.3`.
+   **Written into the contract 2026-12-22 (`T-430.23`):** every point above is an entry —
+   SPEC-01 §19 DEC-70, SPEC-02 §12.64–§12.68, SPEC-03 §9.17, SPEC-04 §9 (9) — with its
+   test rows. The survey *References between nodes*
+   (`engineering/research/node-references-survey.md`) closes (10)'s research; what it
+   leaves open is `BL-26` (`SQ-102`–`SQ-104`). Three readings the contract now states and
+   the owner is told of: the journal's records name a node by its reference, the slot
+   staying in the dense structures alone; a creation that gives no name is named `n` and
+   the reference's 32 hexadecimal digits; a request names a node by a handle — a reference
+   or an address — and a reply by the reference, from protocol 2.0.
    `DEC-71` (2026-12-20, the owner's decisions on the questions put with `DEC-70`'s
    amendments): (1) *The context command* follows the rule of every setting of the
    session — `context` shows the whole, `context <key> <value>` sets one, `context <key>`

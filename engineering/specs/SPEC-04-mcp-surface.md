@@ -57,7 +57,7 @@ session and its subscriptions.
 | 4 | `blockers` | BLOCKERS | read_subtree | concrete blocker set: pending guards, active inhibitions, deadlines, unmet rule keys |
 | 5 | `history` | HISTORY | read_subtree | node journal-derived events with authors |
 | 6 | `schema_read` | (admin read / catalog dump) | read_subtree | catalog entities for the Database (types, models, transitions, sets, rules) |
-| 7 | `create_node` | CREATE_NODE | write_structure | node_id |
+| 7 | `create_node` | CREATE_NODE | write_structure | the reference, the name and the path (§9 (9)) |
 | 8 | `link` / `unlink` | LINK / UNLINK | write_structure | edge_id |
 | 9 | `write_attr` | ATTR_SET / CELLS_APPEND | write_attribute | ack(epoch) |
 | 10 | `append_rows` | ROW_APPEND | write_attribute | ack(epoch, first_k, count) |
@@ -67,6 +67,9 @@ session and its subscriptions.
 | 14 | `plan_schema` | SCHEMA_PLAN | administer | dry-run impact report |
 | 15 | `schema_txn` | SCHEMA_TXN | administer | ack(schema_epoch) |
 | 16 | `grant` / `revoke` | GRANT / REVOKE | administer | ack |
+
+A tool names a node by an address — a reference, `@alias`, a path — and answers by the
+reference (DEC-70; §9 (9)).
 
 Closed registry: tools are versioned with the gateway; no dynamic tool injection in v1.
 `decide` is `act` specialized to select-branch transitions (Discussion-1 collapse:
@@ -80,6 +83,7 @@ not as a second code path.
 | MCT-3.1 | tool→command mapping | each tool exercised against wire trace | exactly the mapped wire commands emitted, in order, with mapped args | integration |
 | MCT-3.2 | scope per tool | subject lacking `invoke_action` calls `act` | MCP error `FORBIDDEN` + scope name hint; nothing journaled except the deny | integration |
 | MCT-3.3 | decide semantics | `decide` on XOR node | branch enabled, siblings cancelled (SPEC-01 §9.6 behavior), one Action record with actor=agent subject | integration |
+| MCT-3.4 | A tool by address and by reference (§9 (9)) | `blockers` of one node by `@alias`, by a path and by its reference; `grant` on `@alias` | the same wire command emitted each time, the address resolved at the boundary; the grant's journal record holds the reference | integration |
 
 ## 4. Read tools — arguments and shaping
 
@@ -107,6 +111,7 @@ not as a second code path.
 | MCT-4.2 | blockers honesty | node blocked by guard + unmet rule + deadline | all three listed with precise names; resolving them empties the set | integration |
 | MCT-4.3 | cells_head budget | node with 1M-cell vector | returns ≤ N cells + total_count + latest_k; response ≤ cap | unit |
 | MCT-4.4 | at_epoch travel | mutate, then snapshot at older epoch | older state exact; current reads unaffected | integration |
+| MCT-4.5 | A result names a node by its reference alone (§9 (9)) | `read_nodes`, `graph_snapshot`, `query` and `history` of one node; `context {key: root, value: /pm/projects}`, then a relative address | every node of a result is the reference in the text form of RFC 9562; no path and no alias in a result; the relative address resolves from the base the context set | integration |
 
 ## 5. Write tools — semantics inherited
 
@@ -124,6 +129,7 @@ report of `plan_schema` on rejection — agents see *why*, with live-reference p
 | MCT-5.1 | inherited validation | `write_attr` violating monotonicity flag | `NOT_MONOTONE` + direction hint; identical to direct-wire rejection | unit |
 | MCT-5.2 | schema rejection transparency | `schema_txn` with destructive op | error carries R13 rule id, reference path, impact counts (from dry-run); catalog epoch unchanged | integration |
 | MCT-5.3 | actor attribution | `act` by agent subject | journal Action record: actor_class=agent, subject id, payload | integration |
+| MCT-5.4 | `create_node` answers the reference, the name and the path (§9 (9)) | with a name and without one; with a reference a node holds | the reference in the text form, the name given or the kernel's, the path; the held reference is `ALREADY_EXISTS` naming the holder, recoverable | integration |
 
 ## 6. Subscribe — event stream
 
@@ -148,6 +154,7 @@ read_subtree binding — a subject never observes nodes outside its grants.
 | MCT-6.1 | enabled-action loop | satisfy requirement rules for 3 nodes | three `action_enabled` events with correct transition names; after `act`, `action_disabled`/fired sequence correct | integration |
 | MCT-6.2 | grant-filtered stream | subject granted subtree S only | zero events from outside S across 500 mutations elsewhere | integration |
 | MCT-6.3 | resume shape | disconnect/reconnect mid-stream | no gap, no duplicate, epoch-continuous (SPEC-02 WPT-5.3 at gateway level) | integration |
+| MCT-6.4 | Events carry references (§9 (9)) | subscribe under `@alias`; write to the subtree; rename, move, alias | `node`, `parent` and `other` in the text form of the reference; no event for a rename, a move or an alias | integration |
 
 ## 7. Error mapping (wire → MCP)
 
@@ -216,3 +223,24 @@ concurrent subscriptions per session: 16.
    (SPEC-03 §9.15 — SQ-71) and on the wire as `armed` (SPEC-02
    §12.37). A field the gateway does not find on the wire is absent in the shape — never
    filled by a read (DEC-34). Implementation: T-410.
+9. **A tool names a node by an address and answers by its reference** *(DEC-70 (1)–(4) ·
+   Accepted, 2026-12-20 — SQ-93, SQ-94; the gateway is `T-432`'s).* MCP carries JSON, so a
+   node is a string. *Arguments.* Wherever a tool takes a node — `read_nodes {nodes}`,
+   `blockers {node}`, `history {node}`, `graph_snapshot {subtree?}`, the scope of `query`,
+   `write_attr {node}`, `append_rows {node}`, `act {node}`, `decide {node}`,
+   `link {src, dst}`, `subscribe {subtree?}` — and in `grant`'s and `revoke`'s `target`
+   (`database` | `graph:<key>` | `<address>`), the value is an address by the text grammar
+   of SPEC-02 §12.66: a reference by its shape, `@<alias>`, an absolute path, or a relative
+   one read against the session's base — which the tool `context {key?, value?}` sets, the
+   wire's `CONTEXT` and a session's own. A `node_ref` value in `write_attr` is an address
+   or `null` (`none`). *Results.* A reference is the text form of RFC 9562, lower case; a
+   result that names a node carries the reference alone — no path and no alias, by the
+   context firewall (§2) and DEC-70 (11) — with one exception: `create_node` answers
+   `{reference, name, path}`, so a client that gave no name learns the one the kernel gave.
+   A value of a `node_ref` attribute is the reference or `null`. *Refusals* (§7): an
+   address that names no node is `NOT_FOUND` naming the address, recoverable; a node the
+   subject may not read is `FORBIDDEN` by name, recoverable; a name, an alias, a reference
+   or a unique value that is held is `ALREADY_EXISTS` naming the holder, recoverable;
+   `HAS_DEPENDENTS` on a delete carries the holders and the clearing command, recoverable.
+   *Events* (§6): every `node`, `parent`, `other` and `cancel_siblings` is a reference in
+   its text form. *Tests.* MCT-3.4, MCT-4.5, MCT-5.4, MCT-6.4.
