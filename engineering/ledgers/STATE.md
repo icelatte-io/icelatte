@@ -298,37 +298,29 @@
   of `T-430.14`); H3 and H4 the shell's help and refusal prose; H4-d a read of
   a node that is not there (`SQ-92` open — the owner's); F2 `--version` of the
   server and the pooler; F3 the removal of the binaries; F4 the image's tags;
-  F1 the kit's counts; F6 a test's lock file; F5 the next kit's evidence.
+  F1 the kit's counts; F6 a test's lock file; F5 the next kit's evidence (moved
+  2026-12-21 to `T-430.30`, behind `M4.2.1` — `DEC-73`: the audit is the gate of the SDK).
   F7 (the legacy commit Status is `pending` with no statuses): nothing to do —
   the repository reports through check-runs.
 - **Aligned execution sequence (AGENTS rule 16):**
-   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.12 complete, in review) → T-430.13..T-430.22 (scheduled — the third audit's fixes, for `0.1.0-alpha.3`) → the cut of `v0.1.0-alpha.3` (on the owner's word) → M4.2.1 (T-430.23..T-430.27 — node addressing and the sentence grammar, `DEC-70`) → the cut that follows it → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
+   `M0–M3 (complete, in review) → M4.1 (complete) → M4.2 (T-420..T-430, T-430.1..T-430.12 complete, in review) → T-430.13..T-430.21 (the third audit's fixes, for `0.1.0-alpha.3` — complete, in review) → the cut of `v0.1.0-alpha.3` (on the owner's word; holds nothing back) → M4.2.1 (T-430.23..T-430.29 — node addressing, the indices and the select, `DEC-70`, `DEC-71`) → M4.2.2 (T-430.30 — the kit of the audit that gates the SDK, `DEC-73`; its cut on the owner's word) → the audit → M4.3 (T-431..T-439, SDKs & gateways — not started; waits for the owner) → M5 (T-500, T-500.1, T-501..T-504.3, T-505, hardening & V1.0.0 Supervisor gate) → M6 (T-601..T-606, sharding, post-V1)`.
 
 ## Immediate Next Actions
 
-0. **The queue (2026-12-21).** Done: `T-430.13` — the shell's history walks forward
-   (Down), 7 of 7 mutants, workspace 1079 green. **Next: `T-430.14` — the terminal
-   presentation layer** (the design `engineering/TERMINAL-PRESENTATION.md` passes to
-   *In force* with it; `schema plan` at the widths 160, 100 and 60), then in order:
-   the shell's help and refusals (`T-430.15`), a read of a node that is not there
-   (`T-430.16`), `--version` (`T-430.17`), removing the binaries (`T-430.18`), the
-   image's tags (`T-430.19`), the kit's counts (`T-430.20`), the lock file
-   (`T-430.21`), the next kit with the cut (`T-430.22`). **First of the queue but
-   waiting on the owner: `T-430.12.1` — a bundle of `main` at a stable address**
-   (the site's letter `10`) — **done 2026-12-21** (address A, `DEC-72`): the branch
-   `docs-next` carries the bundle of `main`; verified on the real GitHub.
-   **Done 2026-12-21, in order:** `T-430.13` (the shell's history walks forward),
-   `T-430.12.1` (the bundle of `main` on `docs-next`), `T-430.14` (the terminal
-   presentation layer; the design *In force*), `T-430.14.1` (the resize),
-   `T-430.15` (the session's words and its refusals), `T-430.16` (`HISTORY` of a
-   node that is not there is `NOT_FOUND`). Workspace 1099 green. **Next:**
-   `T-430.17` (`--version` of the server and the pooler), then `T-430.18`
-   (removing the binaries, documented), `T-430.19` (the image's tags),
-   `T-430.20` (the kit's counts), `T-430.21` (the lock file), `T-430.22` (the
-   next kit, with the cut of `0.1.0-alpha.3` — the cut is the owner's word);
-   then node addressing (`T-430.23`–`T-430.29`). The owner's direction of
-   2026-12-21: work through the queue on my own, decide the minor on the fly,
-   and defer the major decisions to the end.
+0. **The queue (2026-12-21).** Done, in order: `T-430.13` (the shell's history walks
+   forward), `T-430.12.1` (the bundle of `main` on `docs-next`), `T-430.14` (the terminal
+   presentation layer; the design *In force*), `T-430.14.1` (the resize), `T-430.15` (the
+   session's words and its refusals), `T-430.16` (`HISTORY` of a node that is not there is
+   `NOT_FOUND`), `T-430.17` (`--version` of the server and the pooler), `T-430.18`
+   (removing the binaries, documented), `T-430.19` (the image's tags), `T-430.20` (the
+   kit's counts, one written rule), `T-430.21` (the lock file goes with its guard).
+   Workspace 1104 green. **Next: `T-430.23` — the contract of node addressing**, then
+   `T-430.24`–`T-430.29` (`M4.2.1`). **Moved — `DEC-73`, the owner's direction of
+   2026-12-21:** the kit, scheduled as `T-430.22`, is `T-430.30` — the last task before
+   `M4.3`, after `M4.2.1`; the audit gates the SDK. The cut of `v0.1.0-alpha.3` stays the
+   owner's word and holds nothing back. The owner's direction of 2026-12-21: work through
+   the queue on my own, decide the minor on the fly, defer the major decisions to the end,
+   and stop only for a major reason.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the

@@ -335,7 +335,9 @@ compliance time-travel (epoch reads + audit).
   numbers encode a strict 1-to-1 execution sequence (AGENTS rule 16) — never non-monotonic
   labels. **`M7` is removed**; M4 is structured in strict order as **`M4.1`** (client/server
   core, CLI, shell, Docker, second audit — complete), **`M4.2`** (second-audit operational
-  fixes `T-421`–`T-426`), and **`M4.3`** (SDKs & gateways `T-431`–`T-439`, starting with
+  fixes `T-421`–`T-426`), **`M4.2.1`** (node addressing, the indices and the select,
+  `T-430.23`–`T-430.29` — `DEC-70`, `DEC-71`), **`M4.2.2`** (the kit of the audit that gates
+  the SDK, `T-430.30` — `DEC-73`), and **`M4.3`** (SDKs & gateways `T-431`–`T-439`, starting with
   Java/Kotlin before M5 so `MCT-*` and JVM `WPT-8.3` close before the V1 gate), followed by
   **M5** (hardening & V1.0.0 Supervisor gate, `T-500 → T-505`) and **M6** (sharding &
   replication, post-V1). Inserted steps use dot sub-numbering (`M4.2`, `T-421.1`).
@@ -581,6 +583,14 @@ compliance time-travel (epoch reads + audit).
    first LTS! Vector search is one of the important features! It might be on V0.9.0 or
    something similar! But exactly before V1.0.0!" — the non-goal of §4 is amended
    accordingly (`BL-25`); the slot is named when the search milestone opens.
+    `DEC-73` (2026-12-21, the owner's direction on the queue): the audit is the last task
+    before the SDK stage and its gate. `T-430.22` — the kit of the release with the
+    evidence the third audit asked for next (F5), scheduled behind the audit's fixes — is
+    moved behind every task scheduled before `M4.3`: it is `T-430.30`, the one task of
+    `M4.2.2`, inserted between `M4.2.1` and `M4.3`, built from the release that carries
+    `M4.2.1` and read by the auditor before `T-431` opens; what was built since the third
+    audit takes its place in its sets. `T-430.23` follows `T-430.21` directly. The cut of
+    `v0.1.0-alpha.3` stays the owner's word and holds nothing back.
 
 ## 11. Glossary
 
