@@ -84,7 +84,7 @@ docker exec -e ICELATTE_PASSWORD=change-me -e ICELATTE_URL="icelatte://admin@/de
 
 There is no default password: an empty volume without `ICELATTE_INIT_PASSWORD` (or `ICELATTE_INIT_PASSWORD_FILE`) refuses to start. The password variable is removed from the server's environment once the Host is initialized. The data stays in the named volumes `icelatte-data` and `icelatte-config` across `docker stop`, `docker rm` and the next `docker run`.
 
-The image is named by its version, as `icelattedb/icelatte:0.1.0-alpha.2`; the same image is on GitHub as `ghcr.io/icelatte-io/icelatte`, under the same tags. There is no `latest` tag before the first stable release: a command names the version. A debugging variant with `curl` carries the suffix `-dev`.
+The image is named by its version, as `icelattedb/icelatte:0.1.0-alpha.2`, and answers to the tag's own name as well, `v0.1.0-alpha.2`; the same image is on GitHub as `ghcr.io/icelatte-io/icelatte`, under the same tags. Every push to `main` publishes two unreleased tags — `edge`, replaced at each push, and `sha-<commit>`, the first seven characters of the commit — for trying a fix before a release; neither is for a database that is kept. There is no `latest` tag before the first stable release: a command names the version. A debugging variant with `curl` carries the suffix `-dev`.
 
 ### Over TCP
 

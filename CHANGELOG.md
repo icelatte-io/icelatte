@@ -57,6 +57,11 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **The tags the image answers to are documented (T-430.19).** The
+  Installation page names them: the version and the tag's own name on a
+  release, the two unreleased tags of every push to `main` — `edge` and
+  `sha-<commit>` — and says that neither of those is for a database that is
+  kept.
 - **Removing the binaries is documented (T-430.18).** The Installation page
   says that the bootstrap puts three files on the `PATH` and gives the command
   that removes them — the configuration and the data stay. The command is

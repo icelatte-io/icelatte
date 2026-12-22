@@ -695,6 +695,25 @@ fn before_the_first_stable_release_every_command_names_the_version() {
         push.contains("*-*) ;;\n            *) tags+=(latest) ;;"),
         "`latest` only for a version without a pre-release label"
     );
+    // T-430.19 (the third audit's F4): the page names every kind of tag the
+    // script pushes — the version and the tag's own name on a release, and the
+    // two unreleased tags of a push to `main` — and says they are unreleased.
+    assert!(
+        push.contains("tags=(\"$version\" \"v$version\")")
+            && push.contains("(edge \"sha-${GITHUB_SHA:0:7}\")"),
+        "the tags the script pushes are these"
+    );
+    let page = std::fs::read_to_string(root.join("docs/getting-started/installation.md"))
+        .expect("the Installation page");
+    for named in [
+        "`v0.1.0-alpha.2`",
+        "`edge`",
+        "`sha-<commit>`",
+        "unreleased tags",
+        "the suffix `-dev`",
+    ] {
+        assert!(page.contains(named), "the page names {named}");
+    }
 }
 
 /// The former name is in no tracked file (DEC-67): not a link, an image, a
