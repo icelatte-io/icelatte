@@ -64,6 +64,11 @@ and, where a contract decision is involved, its DEC.
   and says both numbers with their rule — a launch whose command line names
   `shell` or `script` is a session; among them, the typed ones end with `shell`
   or with `script -`.
+- **The service tests leave no lock file (T-430.21).** The tests that run the
+  Host as a user service hold a lock file in the runtime directory, so that one
+  run at a time uses the user's service manager; the file stayed behind after
+  the suite. It now goes with the guard, and a second run is still refused by
+  name while the first holds it.
 - **The tags the image answers to are documented (T-430.19).** The
   Installation page names them: the version and the tag's own name on a
   release, the two unreleased tags of every push to `main` — `edge` and

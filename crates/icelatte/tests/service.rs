@@ -979,7 +979,50 @@ struct Lent {
     tree: PathBuf,
     unit: PathBuf,
     env: Vec<(String, String)>,
+    /// Dropped last of all, when the manager has been given back: the lock
+    /// file goes with it (T-430.21 — it used to stay in the runtime directory).
+    _guard: Guard,
+}
+
+/// The guard's lock, held with its file: one test at a time over one manager,
+/// across every run of this binary — the service has one name. The file goes
+/// with the guard, however the test ended.
+struct Guard {
+    lock_path: PathBuf,
     _lock: fs::File,
+}
+
+impl Guard {
+    /// `Err` names the file another run holds; nothing is touched.
+    fn take(runtime: &Path) -> Result<Self, String> {
+        let lock_path = runtime.join("icelatte-service-test.lock");
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|e| format!("{}: {e}", lock_path.display()))?;
+        // SAFETY: `flock` takes the open descriptor of `lock` and nothing else.
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err(format!(
+                "another run holds this user's service ({})",
+                lock_path.display()
+            ));
+        }
+        Ok(Self {
+            lock_path,
+            _lock: lock,
+        })
+    }
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        // The lock is still held — `_lock` is closed after this — and the file
+        // goes: a run that opened it before is refused by the lock; one that
+        // opens it after locks a file of its own.
+        let _ = fs::remove_file(&self.lock_path);
+    }
 }
 
 impl Lent {
@@ -1043,20 +1086,7 @@ impl Lent {
         }
         // One test at a time over one manager, across every run of this
         // binary: the service has one name.
-        let lock_path = runtime.join("icelatte-service-test.lock");
-        let lock = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&lock_path)
-            .map_err(|e| format!("{}: {e}", lock_path.display()))?;
-        // SAFETY: `flock` takes the open descriptor of `lock` and nothing else.
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(format!(
-                "another run holds this user's service ({})",
-                lock_path.display()
-            ));
-        }
+        let guard = Guard::take(&runtime)?;
         symlink(unit, &link).map_err(|e| format!("{}: {e}", link.display()))?;
         Ok(Self {
             home,
@@ -1064,7 +1094,7 @@ impl Lent {
             tree: tree.to_path_buf(),
             unit: unit.to_path_buf(),
             env,
-            _lock: lock,
+            _guard: guard,
         })
     }
 
@@ -1099,7 +1129,55 @@ impl Drop for Lent {
         let _ = Command::new("systemctl")
             .args(["--user", "daemon-reload"])
             .output();
+        // The guard is dropped after this, and takes its file.
     }
+}
+
+/// T-430.21 (the third audit's F6): the guard's lock file goes with the guard.
+/// One run at a time — a second open of the file is refused by name while the
+/// first holds it; the file is gone after the guard is dropped, whether the
+/// test ended well or failed in between, and a later run takes it anew.
+#[test]
+fn the_guards_lock_is_one_run_at_a_time_and_takes_its_file_with_it() {
+    let scratch = Scratch::made("t43021-guard-lock");
+    let runtime = scratch.path().join("run");
+    fs::create_dir_all(&runtime).expect("a runtime directory");
+
+    let held = Guard::take(&runtime).expect("the first run takes it");
+    let path = held.lock_path.clone();
+    assert!(
+        path.is_file(),
+        "the lock file is there while the run holds it"
+    );
+    let refused = match Guard::take(&runtime) {
+        Ok(second) => panic!(
+            "a second run took it while the first holds {}",
+            second.lock_path.display()
+        ),
+        Err(said) => said,
+    };
+    assert!(
+        refused.contains("another run holds this user's service")
+            && refused.contains(&path.display().to_string()),
+        "{refused}"
+    );
+    assert!(path.is_file(), "a refused run leaves the holder's file");
+    drop(held);
+    assert!(!path.exists(), "the file goes with the guard");
+
+    // A run that fails between the lock and the drop leaves nothing either.
+    let failed = std::panic::catch_unwind(|| {
+        let _held = Guard::take(&runtime).expect("a run takes it anew");
+        panic!("the test failed in between");
+    });
+    assert!(failed.is_err(), "the run failed, as it was made to");
+    assert!(
+        !path.exists(),
+        "a run that fails in between takes its file with it"
+    );
+
+    let again = Guard::take(&runtime).expect("a later run takes it anew");
+    assert_eq!(again.lock_path, path);
 }
 
 #[test]
