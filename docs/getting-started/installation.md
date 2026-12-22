@@ -55,6 +55,16 @@ The script refuses what it cannot trust or do, and says the way out: an archive 
 
 `--service` installs the Host as a service once the binaries are in place: the same command, with `--service --user` after `sh`. [Run as a service](#run-as-a-service) describes what it runs.
 
+### Removing the binaries
+
+The bootstrap puts three files on the `PATH` — `icelatte`, `icelatte-cli` and `icelatte-pooler` — and nothing else: removing them is removing the three files. The configuration and the data stay where they are, and a service is removed by its own `uninstall` ([Run as a service](#run-as-a-service)).
+
+```sh
+rm -f "$HOME/.local/bin/icelatte" "$HOME/.local/bin/icelatte-cli" "$HOME/.local/bin/icelatte-pooler"
+```
+
+When the script ran as root the three stand in `/usr/local/bin`; with `--prefix`, under that directory's `bin`.
+
 ### From the source
 
 For development, in a checkout and with a Rust toolchain: the same script, run there, builds the release binaries (`cargo build --release`) and installs them.

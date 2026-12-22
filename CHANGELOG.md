@@ -57,6 +57,10 @@ and, where a contract decision is involved, its DEC.
 
 ### Fixed
 
+- **Removing the binaries is documented (T-430.18).** The Installation page
+  says that the bootstrap puts three files on the `PATH` and gives the command
+  that removes them — the configuration and the data stay. The command is
+  read off the page by a test of the bootstrap and run after an install.
 - **`icelatte --version` prints the version alone (T-430.17).** The server
   printed its version followed by the whole usage; the pooler refused the flag.
   All three binaries now answer `--version` with one line — the name and the

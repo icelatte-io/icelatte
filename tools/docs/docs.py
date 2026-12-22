@@ -77,8 +77,8 @@ PRODUCT_TAGS = {"icelatte-schema", "icelatte-script"}
 # any script named by its path.
 COMMANDS = {
     "icelatte", "icelatte-cli", "icelatte-pooler", "cargo", "curl", "docker", "git", "sh", "sudo",
-    "cd", "cp", "echo", "cat", "printf", "export", "mkdir", "tar", "sha256sum", "systemctl",
-    "journalctl", "loginctl", "kill", "ps", "ls", "sleep",
+    "cd", "cp", "echo", "cat", "printf", "export", "mkdir", "rm", "tar", "sha256sum",
+    "systemctl", "journalctl", "loginctl", "kill", "ps", "ls", "sleep",
 }
 FENCED = re.compile(r"```([^\n`]*)\n(.*?)```", re.S)
 # The site's root, where an agent's index leads: a release under its version, `next` under its word.

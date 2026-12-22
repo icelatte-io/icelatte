@@ -516,6 +516,85 @@ fn a_binary_that_does_not_run_is_not_an_install() {
     );
 }
 
+/// T-430.18 (the third audit's F3): removing the binaries is documented as
+/// removing the three files. The command of the Installation page, read off
+/// the page itself, run after an install into a scratch prefix: no binary is
+/// left on the `PATH`, and a data directory beside it is whole.
+#[test]
+fn the_documented_removal_takes_the_binaries_and_nothing_else() {
+    let _alone = alone();
+    let scratch = Scratch::made("t43018-removal");
+    let archive = release(scratch.path(), "x86_64-unknown-linux-musl", true, false);
+    let prefix = scratch.path().join("prefix");
+    let (code, out, err) = sh(
+        &with_path(USR_BIN),
+        &root(),
+        &[
+            "--archive",
+            &archive.display().to_string(),
+            "--prefix",
+            &prefix.display().to_string(),
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("installed:"), "{out}");
+    let bin = prefix.join("bin");
+    for name in ["icelatte", "icelatte-cli", "icelatte-pooler"] {
+        assert!(bin.join(name).is_file(), "{name} is installed");
+    }
+
+    // A Host's files beside the binaries: untouched by the removal.
+    let data = scratch.path().join("host");
+    fs::create_dir_all(&data).expect("a data directory");
+    fs::write(data.join("config.toml"), "# a Host's configuration\n").expect("a file");
+
+    // The page's own command, with this prefix in place of `~/.local/bin`.
+    let page = fs::read_to_string(root().join("docs/getting-started/installation.md"))
+        .expect("the Installation page");
+    let command = page
+        .lines()
+        .find(|line| line.starts_with("rm -f "))
+        .expect("the page gives the command")
+        .replace("$HOME/.local/bin", &bin.display().to_string());
+    let removed = Command::new("sh")
+        .args(["-c", &command])
+        .env_clear()
+        .env("PATH", USR_BIN)
+        .current_dir(scratch.path())
+        .output()
+        .expect("the removal runs");
+    assert!(
+        removed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&removed.stderr)
+    );
+    for name in ["icelatte", "icelatte-cli", "icelatte-pooler"] {
+        assert!(!bin.join(name).exists(), "{name} is gone");
+    }
+    assert_eq!(
+        fs::read_to_string(data.join("config.toml")).expect("the file"),
+        "# a Host's configuration\n",
+        "the data is whole"
+    );
+
+    // Nothing of the product is on the `PATH` any more.
+    let found = Command::new("sh")
+        .args([
+            "-c",
+            "command -v icelatte || command -v icelatte-cli || command -v icelatte-pooler",
+        ])
+        .env_clear()
+        .env("PATH", format!("{}:{USR_BIN}", bin.display()))
+        .output()
+        .expect("the lookup runs");
+    let code = found.status.code().unwrap_or(-1);
+    assert!(
+        code != 0 && found.stdout.is_empty(),
+        "no binary answers its name (exit {code}, stdout {:?})",
+        String::from_utf8_lossy(&found.stdout)
+    );
+}
+
 fn which(program: &str) -> Option<PathBuf> {
     let found = Command::new("sh")
         .args(["-c", &format!("command -v {program}")])
