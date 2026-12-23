@@ -78,12 +78,14 @@ docker cp "$ROOT/examples/quickstart/schema.txt" "$NAME:/tmp/schema.txt" >/dev/n
 docker cp "$ROOT/examples/quickstart/tour.txt" "$NAME:/tmp/tour.txt" >/dev/null
 cli schema apply /tmp/schema.txt >/dev/null
 cli script /tmp/tour.txt >/dev/null
-before="$(cli read-node 1)"
+# The tour's second project, by the reference it was given.
+SECOND=00000000-0000-4000-8000-000000000002
+before="$(cli read-node "$SECOND")"
 # Stopped, removed, started again over the same volumes: what was written is read.
 docker stop "$NAME" >/dev/null
 docker rm "$NAME" >/dev/null
 start
-after="$(cli read-node 1)"
+after="$(cli read-node "$SECOND")"
 [ "$before" = "$after" ] || fail "what the Host was told did not survive a restart: before '$before', after '$after'"
 echo "$after" | sed -n '1,4p'
 

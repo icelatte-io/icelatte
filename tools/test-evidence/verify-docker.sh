@@ -106,6 +106,10 @@ run_client() {
 }
 
 echo "==> 5. Connect from ANOTHER container (TCP + STARTTLS) and run the guide's sequence"
+# A node is named by its reference: the tour's second project, and the node
+# the shell below creates, by the references they are given.
+TOUR_SECOND=00000000-0000-4000-8000-000000000002
+SHELL_NODE=00000000-0000-4000-8000-000000000003
 out="$(run_client status)"
 echo "$out" | grep -q "demo"
 out="$(run_client database list)"
@@ -117,17 +121,17 @@ echo "$out" | grep -q "schema_epoch"
 out="$(run_client script /work/tour.txt)"
 echo "$out" | grep -q "Second project"
 
-node1_json="$(run_client --format json read-node 1)"
+node1_json="$(run_client --format json read-node "$TOUR_SECOND")"
 echo "$node1_json" | grep -q '"state":"running"'
 echo "$node1_json" | grep -q '"amount":10'
 
 echo "==> 6. Interactive shell and piped script - from the client container"
-shell_out="$(printf '.help\ntxn begin\ncreate-node --graph pm --type project title="FromDockerShell"\ntxn commit\n.quit\n' \
+shell_out="$(printf '.help\ntxn begin\ncreate-node --reference %s --graph pm --type project title="FromDockerShell"\ntxn commit\n.quit\n' "$SHELL_NODE" \
     | ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE run --rm -T client --format json shell)"
 echo "$shell_out" | grep -q "watch sub"
 echo "$shell_out" | grep -q '"txn":"committed"'
 
-piped_out="$(printf 'read-node 2\n' \
+piped_out="$(printf 'read-node %s\n' "$SHELL_NODE" \
     | ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE run --rm -T client --format json script -)"
 echo "$piped_out" | grep -q '"FromDockerShell"'
 
@@ -143,7 +147,7 @@ ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE cp icelatte:/var/lib/icelatte/tls/ser
 verified="$(ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE run --rm -T \
     -v "$CERT_TMP:/tmp/server-cert.pem:ro" \
     -e "ICELATTE_URL=icelatte://admin@icelatte:7432/demo?tls=verify_full&tls_ca=/tmp/server-cert.pem" \
-    client --format json read-node 1)"
+    client --format json read-node "$TOUR_SECOND")"
 echo "$verified" | grep -q '"state":"running"'
 
 # The server container's own log, kept for the transcript: `down` takes the
@@ -153,10 +157,10 @@ server_log_first="$(ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE logs --no-color -
 echo "==> 8. Volume persistence across docker compose down && up"
 ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE down
 ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE up -d --wait
-persisted="$(run_client --format json read-node 1)"
+persisted="$(run_client --format json read-node "$TOUR_SECOND")"
 echo "$persisted" | grep -q '"state":"running"'
 echo "$persisted" | grep -q '"amount":10'
-out="$(run_client --format json read-node 2)"
+out="$(run_client --format json read-node "$SHELL_NODE")"
 echo "$out" | grep -q '"FromDockerShell"'
 out="$(run_client database list)"
 echo "$out" | grep -q "second"
