@@ -4,8 +4,9 @@
 //! - header: magic `LTSNAP01` | version u32 | database_id u32 | V u64 |
 //!   E u64 | schema_epoch u64 | created_lsn u64 (64 bytes).
 //! - structural arrays: the fixed SoA/CSR ordering per SPEC-03 §3 (see
-//!   [`icelatte_core::arrays::RawArrays`]). Cell data never appears here —
-//!   values live exclusively in parts (three-layer truth).
+//!   [`icelatte_core::arrays::RawArrays`]), then `reference[u8·16·V]` — each
+//!   node's reference (SPEC-03 §9.17 (c); format 2). Cell data never appears
+//!   here — values live exclusively in parts (three-layer truth).
 //! - catalog blob: length-prefixed op-log (deterministic schema-txn
 //!   encoding, `icelatte_schema::opslog`) + deprecation registries + CRC32C.
 //!   On CRC failure the caller MUST recompile from the journal (SFT-3.2).
@@ -28,7 +29,9 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 
 pub const MAGIC: &[u8; 8] = b"LTSNAP01";
-pub const FORMAT_VERSION: u32 = 1;
+/// The format of the files: 2 from the reference of a node (SPEC-03 §9.17
+/// (f)); a snapshot of format 1 is refused by name.
+pub const FORMAT_VERSION: u32 = 2;
 const HEADER_LEN: usize = 48;
 const BLOCK: usize = 64 * 1024;
 
@@ -187,6 +190,9 @@ pub fn encode_snapshot(
         buf.extend_from_slice(&aux.to_le_bytes());
         buf.push(*alive);
     }
+    for r in &raw.reference {
+        buf.extend_from_slice(r);
+    }
 
     // Structural region ends here — its length drives the CRC scopes
     // (catalog + part_index live outside every structural scope).
@@ -269,6 +275,10 @@ impl<'a> Cursor<'a> {
     }
     fn u64(&mut self) -> Result<u64, SnapshotError> {
         Ok(u64::from_le_bytes(le_bytes(self.take(8)?)))
+    }
+    /// A fixed-width field of `N` bytes, as bytes.
+    fn fixed<const N: usize>(&mut self) -> Result<[u8; N], SnapshotError> {
+        Ok(le_bytes(self.take(N)?))
     }
     fn u64_vec(&mut self, n: usize) -> Result<Vec<u64>, SnapshotError> {
         let mut out = Vec::with_capacity(n);
@@ -371,6 +381,10 @@ pub fn read_snapshot(path: &Path) -> Result<SnapshotData, SnapshotError> {
         let aux = c.u32()?;
         let alive = c.u8()?;
         edges.push((src, dst, kind, aux, alive));
+    }
+    let mut reference = Vec::with_capacity(v);
+    for _ in 0..v {
+        reference.push(c.fixed::<16>()?);
     }
 
     // The structural region ends here — its length drives the CRC scopes.
@@ -483,6 +497,7 @@ pub fn read_snapshot(path: &Path) -> Result<SnapshotData, SnapshotError> {
             dep_in_off,
             dep_in_tgt,
             edges,
+            reference,
         },
         catalog_ops: ops,
         catalog_deprecations: deps,

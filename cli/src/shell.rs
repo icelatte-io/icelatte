@@ -60,10 +60,10 @@ ON A TERMINAL
     a line ending in \\ continues · Ctrl-L clears · Ctrl-C drops the line · Ctrl-D leaves
 
 LIVE WATCHES
-    watch sub [--since lsn] [--kinds state,attr,struct,action,enabled,timer] [--subtree id]
+    watch sub [--since lsn] [--kinds state,attr,struct,action,enabled,timer] [--subtree <address>]
     watch unsub <watch_id>
     watch list
-    watch [--since lsn] [--kinds …] [--subtree id] [--max n]   one-shot drain
+    watch [--since lsn] [--kinds …] [--subtree <address>] [--max n]   one-shot drain
 
 TRANSACTIONS & CURSORS
     txn begin | txn commit | txn rollback
@@ -713,7 +713,9 @@ fn completions(session: &Session, word: &str, before: &[String]) -> Vec<String> 
         Some(_) => Vec::new(),
         None => match before {
             [] => offered_first(),
-            [verb, node] if verb == "action" && node.chars().all(|c| c.is_ascii_digit()) => catalog
+            // An action's node is an address — a reference by its shape
+            // (SPEC-02 §12.66): the transitions are offered after it.
+            [verb, node] if verb == "action" && crate::session::parse_node(node).is_ok() => catalog
                 .transitions
                 .keys()
                 .map(|k| k.as_str().to_string())
@@ -806,7 +808,7 @@ fn render_live(events: &[LiveEvent], notices: &[LiveNotice], out: &mut Out) {
                 ("watch_id", Json::from(e.watch_id)),
                 ("lsn", Json::from(e.lsn)),
                 ("kind", Json::String(e.kind.into())),
-                ("node", Json::from(e.node)),
+                ("node", Json::String(e.node.text())),
                 (
                     "transition",
                     e.transition

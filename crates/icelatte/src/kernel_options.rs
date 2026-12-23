@@ -28,6 +28,8 @@ pub fn kernel_options(config: &HostConfig, clock: icelatte_tx::Clock) -> KernelO
         },
         cursor_idle_ttl_us: network.cursor_idle_ttl_s.saturating_mul(1_000_000),
         clock,
+        // The operating system's secure source (SPEC-01 §19 DEC-70 (1)).
+        reference_source: icelatte_tx::state::os_reference_source(),
     }
 }
 

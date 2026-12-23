@@ -1,7 +1,8 @@
 //! MANIFEST — the only mutable file (SPEC-03 §2).
 //!
-//! Content (TOML, ≤ 4 KiB, fixed field order): `{generation, snapshot_id,
-//! parts, journal_segment, journal_offset, schema_epoch, created_lsn}`.
+//! Content (TOML, ≤ 4 KiB, fixed field order): `{format, generation,
+//! snapshot_id, parts, journal_segment, journal_offset, schema_epoch,
+//! created_lsn}` — `format` since the reference of a node (SPEC-03 §9.17 (f)).
 //!
 //! Swap protocol: write `MANIFEST.tmp.<gen>` → fsync file → fsync directory
 //! → atomic rename over `MANIFEST` → fsync directory. A kill-crash at any
@@ -28,6 +29,9 @@ pub const MANIFEST_NAME: &str = "MANIFEST";
 pub const ARCHIVE_SUBDIR: &str = "archive";
 /// SPEC-03 §2: the MANIFEST is bounded at 4 KiB.
 pub const MANIFEST_MAX_BYTES: usize = 4096;
+/// The format of the files the MANIFEST names (SPEC-03 §9.17 (f)): 2 from
+/// the reference of a node — a database of format 1 names nodes by their slot.
+pub const FORMAT: u32 = 2;
 
 #[derive(Debug)]
 pub enum ManifestError {
@@ -44,6 +48,12 @@ pub enum ManifestError {
         len: usize,
     },
     Missing,
+    /// The database is of another format than this binary reads: `None` when
+    /// the MANIFEST names none (format 1, made before a node had a reference).
+    /// The way out is said: in the alpha nothing converts a database.
+    Format {
+        found: Option<u32>,
+    },
 }
 
 impl fmt::Display for ManifestError {
@@ -59,6 +69,22 @@ impl fmt::Display for ManifestError {
                 )
             }
             ManifestError::Missing => write!(f, "MANIFEST missing"),
+            ManifestError::Format { found } => {
+                let what = match found {
+                    None => "the MANIFEST names no `format`: a database of format 1, made \
+                            before a node had a reference"
+                        .to_string(),
+                    Some(found) if *found < FORMAT => {
+                        format!("a database of format {found}, made before a node had a reference")
+                    }
+                    Some(found) => format!("a database of format {found}, newer than this binary"),
+                };
+                write!(
+                    f,
+                    "{what} — this binary reads format {FORMAT}; in the alpha nothing \
+                     converts it: create the database again and replay its scripts"
+                )
+            }
         }
     }
 }
@@ -74,6 +100,8 @@ impl From<io::Error> for ManifestError {
 /// The persisted database pointer (SPEC-03 §2 content).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
+    /// The files' format ([`FORMAT`]); 1 or absent before the reference.
+    pub format: u32,
     pub generation: u64,
     pub snapshot_id: u64,
     /// Live part generation numbers (part ids).
@@ -87,6 +115,7 @@ pub struct Manifest {
 impl Manifest {
     pub fn fresh() -> Self {
         Self {
+            format: FORMAT,
             generation: 1,
             snapshot_id: 0,
             parts: Vec::new(),
@@ -101,7 +130,8 @@ impl Manifest {
     pub fn to_toml(&self) -> Result<String, ManifestError> {
         let parts_csv: Vec<String> = self.parts.iter().map(|p| p.to_string()).collect();
         let s = format!(
-            "generation = {}\nsnapshot_id = {}\nparts = [{}]\njournal_segment = {}\njournal_offset = {}\nschema_epoch = {}\ncreated_lsn = {}\n",
+            "format = {}\ngeneration = {}\nsnapshot_id = {}\nparts = [{}]\njournal_segment = {}\njournal_offset = {}\nschema_epoch = {}\ncreated_lsn = {}\n",
+            self.format,
             self.generation,
             self.snapshot_id,
             parts_csv.join(", "),
@@ -123,7 +153,7 @@ impl Manifest {
             return Err(ManifestError::TooLarge { len: text.len() });
         }
         let mut m = Self::fresh();
-        let mut seen = [false; 7];
+        let mut seen = [false; 8];
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() {
@@ -135,6 +165,10 @@ impl Manifest {
             let key = key.trim();
             let value = value.trim();
             match key {
+                "format" => {
+                    m.format = value.parse().map_err(|_| invalid_int(key, value))?;
+                    seen[7] = true;
+                }
                 "generation" => {
                     m.generation = value.parse().map_err(|_| invalid_int(key, value))?;
                     seen[0] = true;
@@ -183,6 +217,14 @@ impl Manifest {
                     });
                 }
             }
+        }
+        if !seen[7] {
+            return Err(ManifestError::Format { found: None });
+        }
+        if m.format != FORMAT {
+            return Err(ManifestError::Format {
+                found: Some(m.format),
+            });
         }
         let names = [
             "generation",
@@ -518,6 +560,7 @@ mod tests {
     #[test]
     fn toml_roundtrip_is_exact() {
         let m = Manifest {
+            format: FORMAT,
             generation: 7,
             snapshot_id: 3,
             parts: vec![12, 34, 56],
@@ -555,5 +598,36 @@ mod tests {
         let mut m = Manifest::fresh();
         m.parts = vec![1u64; 100_000];
         assert!(matches!(m.to_toml(), Err(ManifestError::TooLarge { .. })));
+    }
+
+    /// SPEC-03 §9.17 (f): a database of the former format — no `format`, or a
+    /// lower one — is refused by name, with the way out; a newer one too.
+    #[test]
+    fn a_database_of_another_format_is_refused_by_name() {
+        let good = Manifest::fresh().to_toml().unwrap();
+        assert!(Manifest::from_toml(&good).is_ok());
+        let former = good
+            .lines()
+            .filter(|l| !l.starts_with("format"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let said = Manifest::from_toml(&former).expect_err("no format named");
+        assert!(matches!(said, ManifestError::Format { found: None }));
+        assert!(
+            said.to_string().contains("format 1")
+                && said.to_string().contains(&format!("format {FORMAT}")),
+            "{said}"
+        );
+        let older = good.replace("format = 2", "format = 1");
+        assert!(matches!(
+            Manifest::from_toml(&older),
+            Err(ManifestError::Format { found: Some(1) })
+        ));
+        let newer = good.replace("format = 2", "format = 3");
+        let said = Manifest::from_toml(&newer).expect_err("newer than this binary");
+        assert!(
+            said.to_string().contains("create the database again"),
+            "{said}"
+        );
     }
 }

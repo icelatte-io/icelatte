@@ -60,7 +60,7 @@ impl OpKind {
     ];
 
     /// The kind of a command.
-    pub fn of(command: &Command) -> Self {
+    pub fn of<N: crate::kernel::NodeArg>(command: &Command<N>) -> Self {
         match command {
             Command::CreateNode { .. } => OpKind::CreateNode,
             Command::DeleteNode { .. } => OpKind::DeleteNode,

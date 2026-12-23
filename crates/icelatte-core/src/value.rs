@@ -6,7 +6,7 @@
 //! absent (bit unset). Defaults evaluate at read time — they are schema-level
 //! (T-102) and never backfill bytes.
 
-use crate::ids::NodeId;
+use crate::ids::NodeRef;
 use std::fmt;
 
 /// Maximum record field count — presence bitmask is u64 (SPEC-01 §5).
@@ -185,8 +185,9 @@ pub enum Value {
     Timestamp(i64),
     /// Microseconds.
     Duration(i64),
-    /// References an existing node in the same Database (R6 checks at write).
-    NodeRef(NodeId),
+    /// The reference of a node in the same Database — 16 bytes (R6 checks
+    /// its target at write).
+    NodeRef(NodeRef),
     /// Enum dict index (u8-backed, ≤ 256 values).
     Enum(u8),
     /// Flat record cell: field values + presence bitmask (SPEC-01 §5).
@@ -378,7 +379,8 @@ mod tests {
         let c = Value::Duration(1);
         assert_eq!(a, b);
         assert_ne!(a, c);
-        assert_eq!(Value::NodeRef(NodeId(9)), Value::NodeRef(NodeId(9)));
+        let r = NodeRef::from_random_bits(9);
+        assert_eq!(Value::NodeRef(r), Value::NodeRef(r));
         assert_eq!(Value::Enum(3), Value::Enum(3));
     }
 }

@@ -10,7 +10,9 @@ mod common;
 
 use common::*;
 use icelatte_core::value::Value;
-use icelatte_tx::{Command, Kernel, Read, TxError};
+use icelatte_tx::{Kernel, TxError};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
 
 unsafe extern "C" {
     fn fork() -> i32;
@@ -60,10 +62,11 @@ fn a_forked_child_is_refused_at_every_entry_and_the_parents_journal_is_unchanged
     let dir = test_dir("forked-child");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let who = subject();
     let node = || Command::CreateNode {
+        reference: None,
         graph: key("pm"),
         node_type: key("project"),
         parent: None,
@@ -81,9 +84,9 @@ fn a_forked_child_is_refused_at_every_entry_and_the_parents_journal_is_unchanged
     let probes: Vec<(&'static str, Probe<'_>)> = vec![
         (
             "execute",
-            Box::new(|k| internal(k.execute(0, &who, &command))),
+            Box::new(|k| internal(k.execute_slots(0, &who, &command))),
         ),
-        ("read", Box::new(|k| internal(k.read(0, &read)))),
+        ("read", Box::new(|k| internal(k.read_slots(0, &read)))),
         ("begin_txn", Box::new(|k| internal(k.begin_txn(0)))),
         ("rollback_txn", Box::new(|k| internal(k.rollback_txn(0)))),
         ("commit_txn", Box::new(|k| internal(k.commit_txn(0)))),
@@ -119,16 +122,16 @@ fn a_forked_child_is_refused_at_every_entry_and_the_parents_journal_is_unchanged
     assert_eq!(kernel.last_lsn(), before, "the children wrote nothing");
     assert!(!export_to.exists(), "the children exported nothing");
     kernel
-        .execute(0, &who, &node())
+        .execute_slots(0, &who, &node())
         .expect("the parent still writes");
     let delta = kernel.last_lsn() - before;
     let reference = test_dir("forked-child-reference");
     let mut alone = Kernel::create(&reference, 1, options()).expect("create database");
     alone
-        .execute(0, &who, &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &who, &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let at = alone.last_lsn();
-    alone.execute(0, &who, &node()).expect("one write");
+    alone.execute_slots(0, &who, &node()).expect("one write");
     assert_eq!(
         delta,
         alone.last_lsn() - at,

@@ -168,7 +168,14 @@ fn fixture() -> (SchemaState, Machine) {
 fn blockers_name_all_blockers_precisely_then_empty() {
     let (_st, mut m) = fixture();
     let tc = m.node_type_code(&key("task")).expect("task code");
-    let t = m.arrays.add_root(tc.into(), tc).expect("task");
+    let t = m
+        .arrays
+        .add_root(
+            tc.into(),
+            tc,
+            icelatte_core::ids::NodeRef::from_random_bits(1059),
+        )
+        .expect("task");
     m.set_cell(t, &key("title"), 0.into(), Value::Str("t".into()), 1.into())
         .expect("cell");
     m.apply_action(t, &key("start"), ActorClass::Human, "u", None)
@@ -178,11 +185,19 @@ fn blockers_name_all_blockers_precisely_then_empty() {
     // - dependency sources: two dependency edges into t; only one satisfied.
     let d1 = m
         .arrays
-        .add_root(tc.into(), tc)
+        .add_root(
+            tc.into(),
+            tc,
+            icelatte_core::ids::NodeRef::from_random_bits(1060),
+        )
         .expect("dep source 1 (done)");
     let d2 = m
         .arrays
-        .add_root(tc.into(), tc)
+        .add_root(
+            tc.into(),
+            tc,
+            icelatte_core::ids::NodeRef::from_random_bits(1061),
+        )
         .expect("dep source 2 (open)");
     m.arrays.set_state(d1, 2).expect("d1 done"); // satisfied
     // d2 stays open — unsatisfied.
@@ -194,11 +209,25 @@ fn blockers_name_all_blockers_precisely_then_empty() {
         .expect("dep edge 2");
 
     // - guard source: must reach `failed` to arm close.
-    let g = m.arrays.add_root(tc.into(), tc).expect("guard source");
+    let g = m
+        .arrays
+        .add_root(
+            tc.into(),
+            tc,
+            icelatte_core::ids::NodeRef::from_random_bits(1062),
+        )
+        .expect("guard source");
     m.add_guard_edge(g, t, &GuardParams::new(key("failed"), key("close")))
         .expect("guard edge");
     // - inhibit source: active while not in a success terminal.
-    let i = m.arrays.add_root(tc.into(), tc).expect("inhibit source");
+    let i = m
+        .arrays
+        .add_root(
+            tc.into(),
+            tc,
+            icelatte_core::ids::NodeRef::from_random_bits(1063),
+        )
+        .expect("inhibit source");
     m.arrays
         .add_edge(i, t, kinds::INHIBIT, 0)
         .expect("inhibit edge");
@@ -282,7 +311,14 @@ fn blockers_name_all_blockers_precisely_then_empty() {
 fn quiescent_node_has_empty_blocker_set() {
     let (_st, mut m) = fixture();
     let tc = m.node_type_code(&key("task")).expect("task code");
-    let t = m.arrays.add_root(tc.into(), tc).expect("task");
+    let t = m
+        .arrays
+        .add_root(
+            tc.into(),
+            tc,
+            icelatte_core::ids::NodeRef::from_random_bits(1064),
+        )
+        .expect("task");
     m.set_cell(t, &key("title"), 0.into(), Value::Str("t".into()), 1.into())
         .expect("cell");
     let bs = m.blockers(t).expect("blockers");

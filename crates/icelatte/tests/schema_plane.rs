@@ -187,7 +187,7 @@ fn catalog_epoch(s: &mut Session) -> u64 {
 }
 
 /// A node with initial attributes, created over the wire in graph `g`.
-fn node_in(s: &mut Session, node_type: &str, attrs: &[(&str, Value)]) -> u32 {
+fn node_in(s: &mut Session, node_type: &str, attrs: &[(&str, Value)]) -> NodeRef {
     let mut initial = Vec::new();
     for (name, value) in attrs {
         initial.extend_from_slice(&(name.len() as u32).to_le_bytes());
@@ -204,8 +204,8 @@ fn node_in(s: &mut Session, node_type: &str, attrs: &[(&str, Value)]) -> u32 {
     node_of(&s.request(FrameType::CreateNode, map))
 }
 
-fn blockers_of(s: &mut Session, node: u32) -> Vec<(String, String)> {
-    match s.read(FrameType::Blockers, tlv(&[(R_NODE, u32le(node))])) {
+fn blockers_of(s: &mut Session, node: NodeRef) -> Vec<(String, String)> {
+    match s.read(FrameType::Blockers, tlv(&[(R_NODE, node_handle(node))])) {
         Answer::Ack(t) => entries_of(&t, X_ENTRY)
             .into_iter()
             .map(|e| {
@@ -231,7 +231,10 @@ fn wpt_8_5_a_dry_run_rejects_a_destructive_op_and_the_commit_matches_it() {
     let mut s = arrow_session(&fx, &tune, 1);
     let before = catalog_epoch(&mut s);
     // A live node in `pm`: dropping it now would delete it (rule 12).
-    assert_eq!(node_of(&s.create("project", None)), 0);
+    assert!(
+        node_of(&s.create("project", None)).is_version4(),
+        "a reference in version 4's layout"
+    );
     let good = SchemaOp::CreateGraph(GraphSchema {
         key: key("hr"),
         display_name: "HR".into(),
@@ -366,12 +369,12 @@ fn the_sq_61_schema_and_its_guards_are_made_over_a_socket() {
     let large = node_in(&mut s, "report", &[("rep_amount", Value::I64(12_000))]);
     let pay_small = node_in(&mut s, "payment", &[]);
     let pay_large = node_in(&mut s, "payment", &[]);
-    let guard = |s: &mut Session, src: u32, dst: u32, predicate: &str| {
+    let guard = |s: &mut Session, src: NodeRef, dst: NodeRef, predicate: &str| {
         let reply = s.request(
             FrameType::Link,
             tlv(&[
-                (w::SRC, u32le(src)),
-                (w::DST, u32le(dst)),
+                (w::SRC, node_handle(src)),
+                (w::DST, node_handle(dst)),
                 (w::KIND, vec![KIND_GUARD]),
                 (GUARD_SIGMA, b"approved".to_vec()),
                 (GUARD_TAU, b"auto_pay".to_vec()),
@@ -401,21 +404,14 @@ fn the_sq_61_schema_and_its_guards_are_made_over_a_socket() {
     );
 
     // The edge's lag counts from arming: linked first, armed by `go_active`.
-    let sensor = node_in(
-        &mut s,
-        "sensor",
-        &[(
-            "rep_owner",
-            Value::NodeRef(icelatte_core::ids::NodeId(small)),
-        )],
-    );
+    let sensor = node_in(&mut s, "sensor", &[("rep_owner", Value::NodeRef(small))]);
     let pay_lag = node_in(&mut s, "payment", &[]);
     let lag_ms = 3 * 24 * 3_600_000u64;
     let reply = s.request(
         FrameType::Link,
         tlv(&[
-            (w::SRC, u32le(sensor)),
-            (w::DST, u32le(pay_lag)),
+            (w::SRC, node_handle(sensor)),
+            (w::DST, node_handle(pay_lag)),
             (w::KIND, vec![KIND_GUARD]),
             (GUARD_SIGMA, b"active".to_vec()),
             (GUARD_TAU, b"auto_pay".to_vec()),
@@ -443,8 +439,8 @@ fn the_sq_61_schema_and_its_guards_are_made_over_a_socket() {
     let reply = s.request(
         FrameType::Link,
         tlv(&[
-            (w::SRC, u32le(small)),
-            (w::DST, u32le(pay_large)),
+            (w::SRC, node_handle(small)),
+            (w::DST, node_handle(pay_large)),
             (w::KIND, vec![KIND_GUARD]),
             (GUARD_SIGMA, b"approved".to_vec()),
             (GUARD_TAU, b"auto_pay".to_vec()),
@@ -458,8 +454,8 @@ fn the_sq_61_schema_and_its_guards_are_made_over_a_socket() {
     let reply = s.request(
         FrameType::Link,
         tlv(&[
-            (w::SRC, u32le(small)),
-            (w::DST, u32le(large)),
+            (w::SRC, node_handle(small)),
+            (w::DST, node_handle(large)),
             (w::KIND, vec![KIND_AND]),
             (GUARD_SIGMA, b"approved".to_vec()),
             (GUARD_TAU, b"auto_pay".to_vec()),

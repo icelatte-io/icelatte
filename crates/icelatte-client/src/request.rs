@@ -4,6 +4,7 @@
 use crate::error::ClientError;
 use crate::session::Session;
 use crate::transport::Transport;
+use icelatte_core::ids::NodeRef;
 use icelatte_core::value::Value;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_wire::ack;
@@ -13,6 +14,7 @@ use icelatte_wire::commands::tags as w;
 use icelatte_wire::control::operator_tags as op;
 use icelatte_wire::control::tags as c;
 use icelatte_wire::frame::{Frame, FrameType};
+use icelatte_wire::handle::Handle;
 use icelatte_wire::schema::schema_tags as st;
 use icelatte_wire::tlv::{TlvMap, encode_list};
 use icelatte_wire::value::inline;
@@ -25,16 +27,17 @@ pub enum Request {
     CreateNode {
         graph: String,
         node_type: String,
-        parent: Option<u32>,
+        parent: Option<NodeRef>,
+        reference: Option<NodeRef>,
         attrs: Vec<(String, Value)>,
     },
     /// `DELETE_NODE`: a node — with its subtree when `cascade`.
-    DeleteNode { node: u32, cascade: bool },
+    DeleteNode { node: NodeRef, cascade: bool },
     /// `LINK`: an edge of a kind — the registry's number — with its
     /// parameters in `aux`.
     Link {
-        src: u32,
-        dst: u32,
+        src: NodeRef,
+        dst: NodeRef,
         kind: u8,
         aux: u32,
         guard: Option<Guard>,
@@ -43,26 +46,26 @@ pub enum Request {
     Unlink { edge: u64 },
     /// `ATTR_SET`: a scalar attribute's value.
     AttrSet {
-        node: u32,
+        node: NodeRef,
         attr: String,
         value: Value,
     },
     /// `ROW_APPEND`: rows of a table set (SPEC-01 §6).
     RowAppend {
-        node: u32,
+        node: NodeRef,
         table_set: String,
         rows: Vec<Row>,
     },
     /// `CELLS_APPEND`: cells of one vector attribute, by key.
     CellsAppend {
-        node: u32,
+        node: NodeRef,
         attr: String,
         cells: Vec<(u64, Value)>,
     },
     /// `ACTION`: a transition, by the actor class that invokes it, with an
     /// optional inline payload (SPEC-02 §7, §12.22 tag `0x0052`).
     Action {
-        node: u32,
+        node: NodeRef,
         transition: String,
         actor: Actor,
         payload: Option<Value>,
@@ -130,7 +133,8 @@ pub struct Guard {
 pub enum Target {
     Database,
     Graph(String),
-    Node(u32),
+    /// A node, by its reference (SPEC-01 §19 DEC-70 (3)).
+    Node(NodeRef),
 }
 
 impl Target {
@@ -181,12 +185,21 @@ impl Request {
                 graph,
                 node_type,
                 parent,
+                reference,
                 attrs,
             } => {
                 map.put_str(w::GRAPH, &graph);
                 map.put_str(w::TYPE_KEY, &node_type);
+                // A node is a handle; a caller's reference is 16 bytes
+                // (SPEC-02 §12.64 (a), §12.65).
                 if let Some(parent) = parent {
-                    map.put(w::PARENT, parent.to_le_bytes().to_vec());
+                    map.put(w::PARENT, Handle::Reference(parent).encode());
+                }
+                if let Some(reference) = reference {
+                    map.put(
+                        icelatte_wire::handle::address_book::REFERENCE,
+                        reference.0.to_vec(),
+                    );
                 }
                 if !attrs.is_empty() {
                     // `[u32 name_len][name][u32 value_len][value]`, again per
@@ -204,7 +217,7 @@ impl Request {
                 FrameType::CreateNode
             }
             Request::DeleteNode { node, cascade } => {
-                map.put(w::NODE, node.to_le_bytes().to_vec());
+                map.put(w::NODE, Handle::Reference(node).encode());
                 if cascade {
                     map.put(w::CASCADE, vec![1]);
                 }
@@ -217,8 +230,8 @@ impl Request {
                 aux,
                 guard,
             } => {
-                map.put(w::SRC, src.to_le_bytes().to_vec());
-                map.put(w::DST, dst.to_le_bytes().to_vec());
+                map.put(w::SRC, Handle::Reference(src).encode());
+                map.put(w::DST, Handle::Reference(dst).encode());
                 map.put(w::KIND, vec![kind]);
                 if aux != 0 {
                     map.put(w::AUX, aux.to_le_bytes().to_vec());
@@ -240,7 +253,7 @@ impl Request {
                 FrameType::Unlink
             }
             Request::AttrSet { node, attr, value } => {
-                map.put(w::NODE, node.to_le_bytes().to_vec());
+                map.put(w::NODE, Handle::Reference(node).encode());
                 map.put_str(w::ATTR, &attr);
                 map.put(w::VALUE, inline(&value));
                 FrameType::AttrSet
@@ -250,7 +263,7 @@ impl Request {
                 table_set,
                 rows,
             } => {
-                map.put(w::NODE, node.to_le_bytes().to_vec());
+                map.put(w::NODE, Handle::Reference(node).encode());
                 map.put_str(col::TABLE_SET, &table_set);
                 let rows: Vec<Vec<u8>> = rows
                     .iter()
@@ -272,7 +285,7 @@ impl Request {
                 FrameType::RowAppend
             }
             Request::CellsAppend { node, attr, cells } => {
-                map.put(w::NODE, node.to_le_bytes().to_vec());
+                map.put(w::NODE, Handle::Reference(node).encode());
                 map.put_str(w::ATTR, &attr);
                 let cells: Vec<Vec<u8>> = cells
                     .iter()
@@ -287,7 +300,7 @@ impl Request {
                 actor,
                 payload,
             } => {
-                map.put(w::NODE, node.to_le_bytes().to_vec());
+                map.put(w::NODE, Handle::Reference(node).encode());
                 map.put_str(w::TRANSITION, &transition);
                 map.put_str(
                     w::ACTOR_HINT,
@@ -341,9 +354,7 @@ impl Request {
     /// Send it and return the server's frame; its refusal is the error. An
     /// operator frame leaves only for a host of its minor (DEC-44).
     pub fn send_with<T: Transport>(self, session: &mut Session<T>) -> Result<Frame, ClientError> {
-        if let Request::AdvanceTime { .. } = self {
-            crate::operator::need_minor(session, "ADVANCE_TIME")?;
-        }
+        if let Request::AdvanceTime { .. } = self {}
         let (frame_type, map) = self.into_frame(session.reserve_id());
         session.send_built(frame_type, map)
     }
@@ -353,12 +364,13 @@ impl Request {
         session: &mut Session<T>,
         graph: &str,
         node_type: &str,
-        parent: Option<u32>,
-    ) -> Result<u32, ClientError> {
+        parent: Option<NodeRef>,
+    ) -> Result<NodeRef, ClientError> {
         Request::CreateNode {
             graph: graph.to_string(),
             node_type: node_type.to_string(),
             parent,
+            reference: None,
             attrs: Vec::new(),
         }
         .send_with(session)
@@ -371,8 +383,9 @@ impl Request {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ack {
     pub request_id: u64,
-    /// `CREATE_NODE`, `ATTR_SET`, the appends, `ACTION`: the node.
-    pub node: Option<u32>,
+    /// `CREATE_NODE`, `ATTR_SET`, the appends, `ACTION`: the node, by its
+    /// reference.
+    pub node: Option<NodeRef>,
     /// `LINK`: the edge.
     pub edge: Option<u64>,
     /// `ACTION`: the state the node went to.
@@ -411,8 +424,7 @@ pub fn ack_of(reply: &Frame) -> Result<Ack, ClientError> {
             .ok_or_else(|| missing("ACK", "request_id"))?,
         node: t
             .get(c::NODE)
-            .and_then(|b| <[u8; 4]>::try_from(b).ok())
-            .map(u32::from_le_bytes),
+            .and_then(|b| icelatte_wire::handle::decode_reference(b).ok()),
         edge: t.get_u64(c::EDGE_ID),
         state: t.get_str(c::STATE).map(str::to_string),
         lsns: match (t.get_u64(c::FIRST_LSN), t.get_u64(c::LAST_LSN)) {
@@ -432,8 +444,8 @@ pub fn ack_of(reply: &Frame) -> Result<Ack, ClientError> {
     })
 }
 
-/// The reply to `CREATE_NODE`: the node's id.
-pub fn node_of(reply: &Frame) -> Result<u32, ClientError> {
+/// The reply to `CREATE_NODE`: the node's reference.
+pub fn node_of(reply: &Frame) -> Result<NodeRef, ClientError> {
     ack_of(reply)?.node.ok_or(ClientError::Field {
         frame: "the reply to CREATE_NODE",
         field: "node",
@@ -469,6 +481,21 @@ mod tests {
     use icelatte_wire::commands::decode_row_append;
     use icelatte_wire::control::tags;
     use std::time::Duration;
+
+    /// A reference for a test: version 4's layout over the number's bits.
+    fn r(n: u64) -> NodeRef {
+        NodeRef::from_random_bits(u128::from(n))
+    }
+
+    /// A node as a request carries it: a handle (SPEC-02 §12.64 (a)).
+    fn handle_bytes(n: u64) -> Vec<u8> {
+        Handle::Reference(r(n)).encode()
+    }
+
+    /// A node as a reply carries it: the reference alone, 16 bytes (§12.64 (c)).
+    fn reference_bytes(n: u64) -> Vec<u8> {
+        r(n).0.to_vec()
+    }
 
     /// A session over a script that answers every request with an empty ACK.
     fn answering() -> Session<Hooked<Scripted>> {
@@ -511,7 +538,7 @@ mod tests {
         let two = Value::str("two").expect("a string");
         let mut session = answering();
         Request::RowAppend {
-            node: 9,
+            node: r(9),
             table_set: "task_table".into(),
             rows: vec![
                 Row {
@@ -534,8 +561,12 @@ mod tests {
             Some(1),
             "the first request's id"
         );
-        let (node, set, rows) = decode_row_append(&payload).expect("the host's reading");
-        assert_eq!(node, 9);
+        let (set, rows) = decode_row_append(&payload).expect("the host's reading");
+        assert_eq!(
+            payload.get_str(w::NODE),
+            None,
+            "the node is a handle, the host resolves it"
+        );
         assert_eq!(set.as_str(), "task_table");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].k_skip, 2);
@@ -545,7 +576,7 @@ mod tests {
 
         let mut session = answering();
         Request::CellsAppend {
-            node: 4,
+            node: r(4),
             attr: "log".into(),
             cells: vec![(5, one.clone()), (9, two.clone())],
         }
@@ -553,10 +584,9 @@ mod tests {
         .expect("sent");
         let frame = sent(&mut session);
         assert_eq!(frame.frame_type, FrameType::CellsAppend);
-        let (node, attr, cells) =
-            decode_cells_append(&TlvMap::decode(&frame.payload).expect("TLV"))
-                .expect("the host's reading");
-        assert_eq!((node, attr.as_str()), (4, "log"));
+        let (attr, cells) = decode_cells_append(&TlvMap::decode(&frame.payload).expect("TLV"))
+            .expect("the host's reading");
+        assert_eq!(attr.as_str(), "log");
         assert_eq!(cells, vec![(5, one), (9, two)]);
     }
 
@@ -570,14 +600,20 @@ mod tests {
         Request::CreateNode {
             graph: "pm".into(),
             node_type: "task".into(),
-            parent: Some(3),
+            parent: Some(r(3)),
+            reference: Some(r(99)),
             attrs: vec![("title".into(), title.clone())],
         }
         .send_with(&mut session)
         .expect("sent");
         let frame = sent(&mut session);
         let t = TlvMap::decode(&frame.payload).expect("TLV");
-        assert_eq!(t.get(w::PARENT), Some(3u32.to_le_bytes().as_slice()));
+        assert_eq!(t.get(w::PARENT), Some(handle_bytes(3).as_slice()));
+        // The caller's reference: 16 bytes, no form byte (SPEC-02 §12.65).
+        assert_eq!(
+            t.get(icelatte_wire::handle::address_book::REFERENCE),
+            Some(r(99).0.as_slice())
+        );
         let attrs = t.get(w::INITIAL_ATTRS).expect("the first cells");
         assert_eq!(&attrs[..4], &5u32.to_le_bytes());
         assert_eq!(&attrs[4..9], b"title");
@@ -586,8 +622,8 @@ mod tests {
 
         let mut session = answering();
         Request::Link {
-            src: 1,
-            dst: 2,
+            src: r(1),
+            dst: r(2),
             kind: 4,
             aux: 0,
             guard: Some(Guard {
@@ -613,9 +649,10 @@ mod tests {
         assert!(guard.predicate.is_none());
 
         for (target, text) in [
-            (Target::Database, "database"),
-            (Target::Graph("pm".into()), "graph:pm"),
-            (Target::Node(9), "node:9"),
+            (Target::Database, "database".to_string()),
+            (Target::Graph("pm".into()), "graph:pm".to_string()),
+            // A grant on a node names it by its reference (SPEC-02 §12.64 (d)).
+            (Target::Node(r(9)), format!("node:{}", r(9).text())),
         ] {
             let mut session = answering();
             Request::Grant {
@@ -628,7 +665,7 @@ mod tests {
             let frame = sent(&mut session);
             assert_eq!(frame.frame_type, FrameType::Grant);
             let t = TlvMap::decode(&frame.payload).expect("TLV");
-            assert_eq!(t.get_str(w::GRANT_TARGET), Some(text));
+            assert_eq!(t.get_str(w::GRANT_TARGET), Some(text.as_str()));
             assert_eq!(t.get_str(w::GRANT_ROLE), Some("writer"));
 
             let mut session = answering();
@@ -645,7 +682,7 @@ mod tests {
                 TlvMap::decode(&frame.payload)
                     .expect("TLV")
                     .get_str(w::GRANT_TARGET),
-                Some(text),
+                Some(text.as_str()),
                 "a revoke names the same target"
             );
         }
@@ -667,14 +704,14 @@ mod tests {
         };
 
         let (kind, t) = ask(Request::DeleteNode {
-            node: 4,
+            node: r(4),
             cascade: true,
         });
         assert_eq!(kind, FrameType::DeleteNode);
-        assert_eq!(t.get(w::NODE), Some(4u32.to_le_bytes().as_slice()));
+        assert_eq!(t.get(w::NODE), Some(handle_bytes(4).as_slice()));
         assert_eq!(t.get(w::CASCADE), Some(&[1][..]), "the cascade is asked");
         let (_, t) = ask(Request::DeleteNode {
-            node: 4,
+            node: r(4),
             cascade: false,
         });
         assert!(t.get(w::CASCADE).is_none(), "no cascade: no tag");
@@ -684,7 +721,7 @@ mod tests {
         assert_eq!(t.get_u64(w::EDGE_ID), Some(77));
 
         let (kind, t) = ask(Request::Action {
-            node: 4,
+            node: r(4),
             transition: "agent_start".into(),
             actor: Actor::Agent,
             payload: Some(Value::str("hello").expect("str")),
@@ -699,8 +736,8 @@ mod tests {
         );
 
         let (kind, t) = ask(Request::Link {
-            src: 1,
-            dst: 2,
+            src: r(1),
+            dst: r(2),
             kind: 1,
             aux: 7,
             guard: None,
@@ -744,14 +781,14 @@ mod tests {
     fn an_ack_is_read_by_its_fields() {
         let mut t = TlvMap::new();
         t.request_id(12);
-        t.put(tags::NODE, 4u32.to_le_bytes().to_vec());
+        t.put(tags::NODE, reference_bytes(4));
         t.put_str(tags::STATE, "running");
         let ack = ack_of(&Frame::new(FrameType::Ack, t.encode())).expect("the ACK");
         assert_eq!(
             ack,
             Ack {
                 request_id: 12,
-                node: Some(4),
+                node: Some(r(4)),
                 edge: None,
                 state: Some("running".into()),
                 lsns: None,
@@ -763,7 +800,7 @@ mod tests {
         );
         assert_eq!(
             node_of(&Frame::new(FrameType::Ack, t.encode())).expect("the node"),
-            4
+            r(4)
         );
 
         let mut t = TlvMap::new();
@@ -811,7 +848,7 @@ mod tests {
         use icelatte_wire::operator;
         let mut t = TlvMap::new();
         t.request_id(3);
-        t.put(tags::NODE, 4u32.to_le_bytes().to_vec());
+        t.put(tags::NODE, reference_bytes(4));
         ack::put_appended(
             &mut t,
             &ack::Appended {
@@ -820,7 +857,7 @@ mod tests {
             },
         );
         let appended = ack_of(&Frame::new(FrameType::Ack, t.encode())).expect("the ACK");
-        assert_eq!(appended.node, Some(4));
+        assert_eq!(appended.node, Some(r(4)));
         assert_eq!(
             appended.appended,
             Some(ack::Appended {
@@ -832,8 +869,8 @@ mod tests {
 
         let acted = ack::Acted {
             from: "open".into(),
-            spawned: vec![5, 6],
-            cancelled: vec![(2, "cancel_siblings: superseded by NodeId(1)".into())],
+            spawned: vec![r(5), r(6)],
+            cancelled: vec![(r(2), "cancel_siblings: superseded by NodeId(1)".into())],
         };
         let mut t = TlvMap::new();
         t.request_id(4);
@@ -846,7 +883,7 @@ mod tests {
 
         let advanced = operator::Advanced {
             to_us: 42,
-            fired: vec![(9, "expire".to_string())],
+            fired: vec![(r(9), "expire".to_string())],
         };
         let mut t = TlvMap::new();
         t.request_id(5);

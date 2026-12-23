@@ -17,7 +17,7 @@ Host → database → graph → node
 | Level | What it is |
 |---|---|
 | **Host** | One server process and one data directory. It serves many databases. |
-| **Database** | An isolated storage domain: its own schema, its own journal and its own node ids. Nothing references across databases. |
+| **Database** | An isolated storage domain: its own schema, its own journal and its own node references. Nothing references across databases. |
 | **Graph** | A namespace inside a database — a *graph schema* — with node types, state models, rules and indices of its own. |
 | **Node** | One thing tracked by the database: a project, a task, a server, an order. A node belongs to exactly one graph. |
 

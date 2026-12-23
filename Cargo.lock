@@ -914,6 +914,7 @@ dependencies = [
 name = "icelatte-tx"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "getrandom 0.4.3",
  "icelatte-core",
  "icelatte-engine",
  "icelatte-schema",

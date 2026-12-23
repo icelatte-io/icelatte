@@ -27,6 +27,12 @@ fn scratch(label: &str) -> icelatte_tests::scratch::Scratch {
     icelatte_tests::scratch::Scratch::made(&format!("t520-{label}"))
 }
 
+/// The reference of the node a test calls `k`: a UUID in version 4's layout
+/// whose random bits are `k` (SPEC-01 §19 DEC-70 (1)).
+fn reference(k: u64) -> String {
+    icelatte_core::ids::NodeRef::from_random_bits(u128::from(k)).text()
+}
+
 fn my_uid() -> u32 {
     use std::os::unix::fs::MetadataExt;
     let dir = scratch("uid");
@@ -230,9 +236,18 @@ fn verify_streaming_session(args: &[String]) {
     let mut proc = PipedScript::spawn(args);
 
     // Line 1: auto-commit write MUST produce its output BEFORE stdin closes.
+    // The node is named by the reference the kernel drew for it — the answer
+    // says which (SPEC-02 §12.64 (c)) — and the lines that follow name it so.
     proc.send("create-node --graph pm --type project title=Streamed\n");
     let n0 = proc.recv_json("line 1 create-node before EOF");
-    assert_eq!(n0["node"], 0, "first node id: {n0}");
+    let project = n0["node"]
+        .as_str()
+        .expect("the node's reference")
+        .to_string();
+    assert!(
+        icelatte_core::ids::NodeRef::parse_text(&project).is_some_and(|r| r.is_version4()),
+        "a reference in version 4's layout: {n0}"
+    );
 
     // Blank lines and comments produce nothing and keep the session open.
     proc.send("\n   # comment while stdin stays open\n");
@@ -242,14 +257,23 @@ fn verify_streaming_session(args: &[String]) {
     let began = proc.recv_json("txn begin before EOF");
     assert_eq!(began["txn"], "open", "{began}");
 
-    proc.send("create-node --graph pm --type task --parent 0 title=InTxn\n");
+    proc.send(&format!(
+        "create-node --reference {} --graph pm --type task --parent {project} title=InTxn\n",
+        reference(1)
+    ));
     let n1 = proc.recv_json("create-node inside txn before EOF");
-    assert_eq!(n1["node"], 1, "{n1}");
+    let task = n1["node"]
+        .as_str()
+        .expect("the node's reference")
+        .to_string();
+    assert_ne!(task, project, "another node, another reference: {n1}");
 
-    proc.send("set-attr 1 amount 42\n");
+    // A node the open transaction made is named by the lines that follow it
+    // in the same transaction.
+    proc.send(&format!("set-attr {task} amount 42\n"));
     let set = proc.recv_json("set-attr inside txn before EOF");
     assert_eq!(set["set"], true, "{set}");
-    assert_eq!(set["node"], 1, "{set}");
+    assert_eq!(set["node"], task, "{set}");
 
     proc.send("txn commit\n");
     let committed = proc.recv_json("txn commit before EOF");
@@ -264,9 +288,9 @@ fn verify_streaming_session(args: &[String]) {
     );
 
     // Read back inside the same open session before closing stdin.
-    proc.send("read-node 1\n");
+    proc.send(&format!("read-node {task}\n"));
     let read = proc.recv_json("read-node before EOF");
-    assert_eq!(read["node"], 1, "{read}");
+    assert_eq!(read["node"], task, "{read}");
     assert_eq!(read["scalars"]["amount"], 42, "{read}");
     assert_eq!(read["scalars"]["title"], "InTxn", "{read}");
 
@@ -307,7 +331,7 @@ fn piped_script_streams_output_before_stdin_ends_embedded() {
         "--format".into(),
         "json".into(),
         "read-node".into(),
-        "1".into(),
+        reference(1),
     ]);
     assert_eq!(code, 0, "{err}");
     let node: Json = serde_json::from_str(out.trim()).expect("json");
@@ -341,7 +365,7 @@ fn piped_script_streams_output_before_stdin_ends_client() {
         "--format".into(),
         "json".into(),
         "read-node".into(),
-        "1".into(),
+        reference(1),
     ]);
     assert_eq!(code, 0, "{err}");
     let node: Json = serde_json::from_str(out.trim()).expect("json");
@@ -353,18 +377,18 @@ fn piped_script_streams_output_before_stdin_ends_client() {
 fn verify_failure_keeps_prior_and_stops_without_eof(args: &[String]) {
     let mut proc = PipedScript::spawn(args);
 
-    proc.send("create-node --graph pm --type project title=Kept\n");
+    proc.send("create-node --reference 00000000-0000-4000-8000-000000000000 --graph pm --type project title=Kept\n");
     let n0 = proc.recv_json("line 1 kept");
-    assert_eq!(n0["node"], 0);
+    assert_eq!(n0["node"], reference(0));
 
     proc.send("txn begin\n");
     assert_eq!(proc.recv_json("line 2 txn begin")["txn"], "open");
 
-    proc.send("create-node --graph pm --type task --parent 0 title=Aborted\n");
-    assert_eq!(proc.recv_json("line 3 inside txn")["node"], 1);
+    proc.send("create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=Aborted\n");
+    assert_eq!(proc.recv_json("line 3 inside txn")["node"], reference(1));
 
     // Line 4 fails: process MUST stop and exit WITHOUT waiting for stdin EOF.
-    proc.send("action 1 nosuch_transition\n");
+    proc.send("action 00000000-0000-4000-8000-000000000001 nosuch_transition\n");
     let (code, err) = proc.wait_bounded(true);
     assert_eq!(code, 1, "refused exit code: {err}");
     assert!(err.contains("-: line 4"), "line number in stderr: {err}");
@@ -413,7 +437,7 @@ fn piped_script_failure_stops_without_eof_and_keeps_prior_commits_both_modes() {
         .filter(|v| v["kind"] == "node")
         .collect();
     assert_eq!(nodes.len(), 1, "only node 0 kept, txn aborted: {nodes:?}");
-    assert_eq!(nodes[0]["node"], 0);
+    assert_eq!(nodes[0]["node"], reference(0));
 
     // Client mode
     let base_c = scratch("cli-fail");
@@ -445,7 +469,7 @@ fn piped_script_failure_stops_without_eof_and_keeps_prior_commits_both_modes() {
         .filter(|v| v["kind"] == "node")
         .collect();
     assert_eq!(nodes.len(), 1, "only node 0 kept over wire: {nodes:?}");
-    assert_eq!(nodes[0]["node"], 0);
+    assert_eq!(nodes[0]["node"], reference(0));
     drop(handle.shutdown().expect("stop"));
 }
 
@@ -470,12 +494,12 @@ fn script_syntax_error_keeps_prior_commits_and_stops_without_eof() {
         "-".into(),
     ]);
 
-    proc.send("create-node --graph pm --type project title=BeforeSyntax\n");
+    proc.send("create-node --reference 00000000-0000-4000-8000-000000000000 --graph pm --type project title=BeforeSyntax\n");
     let n0 = proc.recv_json("line 1 committed");
-    assert_eq!(n0["node"], 0);
+    assert_eq!(n0["node"], reference(0));
 
     // Unterminated quote on line 2: exits 2 immediately without waiting for EOF.
-    proc.send("set-attr 0 title \"unterminated\n");
+    proc.send("set-attr 00000000-0000-4000-8000-000000000000 title \"unterminated\n");
     let (code, err) = proc.wait_bounded(true);
     assert_eq!(code, 2, "syntax error is usage exit 2: {err}");
     assert!(
@@ -494,7 +518,7 @@ fn script_syntax_error_keeps_prior_commits_and_stops_without_eof() {
         "--format".into(),
         "json".into(),
         "read-node".into(),
-        "0".into(),
+        reference(0),
     ]);
     assert_eq!(code, 0, "{err}");
     let node: Json = serde_json::from_str(out.trim()).expect("json");
@@ -521,8 +545,11 @@ fn a_script_file_with_a_bad_line_runs_nothing_unlike_piped_stdin() {
         "json".to_string(),
     ];
 
-    let text =
-        "create-node --graph pm --type project title=Never\nset-attr 0 title \"unterminated\n";
+    let text = format!(
+        "create-node --reference {} --graph pm --type project title=Never\nset-attr {} title \"unterminated\n",
+        reference(0),
+        reference(0)
+    );
 
     // From a file: exit 2, NOTHING printed, nothing committed.
     let file = base.path().join("broken.lcli");
@@ -541,9 +568,15 @@ fn a_script_file_with_a_bad_line_runs_nothing_unlike_piped_stdin() {
     let mut args = common.to_vec();
     args.extend(["script".into(), "-".into()]);
     let mut proc = PipedScript::spawn(&args);
-    proc.send("create-node --graph pm --type project title=StreamedFirst\n");
-    assert_eq!(proc.recv_json("line 1 before the bad line")["node"], 0);
-    proc.send("set-attr 0 title \"unterminated\n");
+    proc.send(&format!(
+        "create-node --reference {} --graph pm --type project title=StreamedFirst\n",
+        reference(0)
+    ));
+    assert_eq!(
+        proc.recv_json("line 1 before the bad line")["node"],
+        reference(0)
+    );
+    proc.send("set-attr 00000000-0000-4000-8000-000000000000 title \"unterminated\n");
     let (code, err) = proc.wait_bounded(true);
     assert_eq!(code, 2, "{err}");
     assert!(
@@ -553,7 +586,7 @@ fn a_script_file_with_a_bad_line_runs_nothing_unlike_piped_stdin() {
 
     // The file committed nothing; the pipe committed its first line.
     let mut read = common.to_vec();
-    read.extend(["read-node".into(), "0".into()]);
+    read.extend(["read-node".into(), reference(0)]);
     let (code, out, err) = run_cli(&read);
     assert_eq!(code, 0, "{err}");
     let node: Json = serde_json::from_str(out.trim()).expect("json");
@@ -652,13 +685,13 @@ fn script_edge_cases_empty_stdin_conflict_and_schema_plan_flush() {
             "-".into(),
         ]);
         let mut proc = PipedScript::spawn(&args);
-        proc.send("create-node --graph pm --type project title=CrlfText\r\n");
+        proc.send("create-node --reference 00000000-0000-4000-8000-000000000000 --graph pm --type project title=CrlfText\r\n");
         let l1 = proc.recv_line("text line 1");
         assert!(l1.contains("node") && l1.contains('0'), "{l1}");
         proc.send("txn begin\r\n");
         let t1 = proc.recv_line("txn open text");
         assert!(t1.contains("txn") && t1.contains("open"), "{t1}");
-        proc.send("create-node --graph pm --type task --parent 0 title=Uncommitted\r\n");
+        proc.send("create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=Uncommitted\r\n");
         let u1 = proc.recv_line("uncommitted node");
         assert!(u1.contains("node") && u1.contains('1'), "{u1}");
         proc.close_stdin();
@@ -674,7 +707,7 @@ fn script_edge_cases_empty_stdin_conflict_and_schema_plan_flush() {
             "-".into(),
         ]);
         let mut proc = PipedScript::spawn(&args);
-        proc.send("set-attr 0 title KeptBeforeUtf8\n");
+        proc.send("set-attr 00000000-0000-4000-8000-000000000000 title KeptBeforeUtf8\n");
         let _ = proc.recv_json("line 1 before invalid utf8");
         proc.send_bytes(&[0xff, 0xfe, b'\n']);
         let (code, err) = proc.wait_bounded(true);

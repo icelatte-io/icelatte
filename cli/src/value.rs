@@ -92,13 +92,20 @@ fn parse_scalar(literal: &str, scalar: ScalarType) -> Result<Value, ValueError> 
         ScalarType::Timestamp => Value::Timestamp(parse_timestamp(literal)?),
         ScalarType::Duration => Value::Duration(parse_duration(literal)?),
         ScalarType::NodeRef => {
-            let Some(id) = literal.strip_prefix("node:") else {
-                return Err(bad(literal, "a node_ref", "node:<id>"));
+            // A reference by its shape: the text form of RFC 9562 (SPEC-02
+            // §12.66). An address — `@alias`, a path — is the sentence's.
+            let Some(reference) = literal.strip_prefix("node:") else {
+                return Err(bad(literal, "a node_ref", "node:<reference>"));
             };
-            let id = id
-                .parse::<u32>()
-                .map_err(|_| bad(literal, "a node_ref", "node:<id> with a u32 id"))?;
-            Value::NodeRef(icelatte_core::ids::NodeId(id))
+            let reference =
+                icelatte_core::ids::NodeRef::parse_text(reference).ok_or_else(|| {
+                    bad(
+                        literal,
+                        "a node_ref",
+                        "node:<reference>, a UUID in version 4's layout",
+                    )
+                })?;
+            Value::NodeRef(reference)
         }
     })
 }
@@ -426,7 +433,7 @@ pub fn to_json(value: &Value, ty: Option<&AttrType>, catalog: &Catalog) -> serde
         Value::Bytes(b) => Json::String(format!("0x{}", hex(b))),
         Value::Timestamp(us) => Json::from(*us),
         Value::Duration(us) => Json::from(*us),
-        Value::NodeRef(id) => Json::from(id.0),
+        Value::NodeRef(reference) => Json::String(reference.text()),
         Value::Enum(index) => match ty.and_then(|ty| match ty {
             AttrType::Enum(key)
             | AttrType::Vector {
@@ -485,7 +492,7 @@ pub fn render(value: &Value, ty: Option<&AttrType>, catalog: &Catalog) -> String
         Value::Bytes(b) => format!("0x{}", hex(b)),
         Value::Timestamp(us) => render_timestamp(*us),
         Value::Duration(us) => render_duration(*us),
-        Value::NodeRef(id) => format!("node:{}", id.0),
+        Value::NodeRef(reference) => format!("node:{reference}"),
         Value::Enum(index) => match ty.and_then(|ty| match ty {
             AttrType::Enum(key)
             | AttrType::Vector {

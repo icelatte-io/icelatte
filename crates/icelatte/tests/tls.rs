@@ -491,7 +491,7 @@ fn wpt_4_3_a_client_certificate_names_its_subject() {
     let (mut kernel, _) = Kernel::open(&fx.dir, fx.options.clone()).expect("open");
     for who in ["svc_alice", "svc_backup"] {
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::Grant {
@@ -1299,7 +1299,7 @@ fn wpt_4_8_the_credential_resumes_the_session_from_the_poolers_address_and_certi
     assert!(
         events.iter().any(|e| {
             e.get_u64(WATCH_ID) == Some(watch)
-                && get_u32(e, EVENT_NODE) == Some(accrued)
+                && get_node(e, EVENT_NODE) == Some(accrued)
                 && e.get(EVENT_KIND) == Some(&[KIND_STRUCT][..])
         }),
         "the unit that committed while the client was away: {}",

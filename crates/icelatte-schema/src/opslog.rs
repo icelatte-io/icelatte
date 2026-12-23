@@ -181,7 +181,7 @@ impl W {
             }
             Value::NodeRef(n) => {
                 self.u8(9);
-                self.u32(n.0);
+                self.buf.extend_from_slice(&n.0);
             }
             Value::Enum(x) => {
                 self.u8(10);
@@ -591,7 +591,7 @@ fn encode_grant_target(w: &mut W, t: &GrantTarget) {
         }
         GrantTarget::Node(n) => {
             w.u8(2);
-            w.u32(n.0);
+            w.buf.extend_from_slice(&n.0);
         }
     }
 }
@@ -788,7 +788,12 @@ impl<'a> R<'a> {
             }
             7 => Ok(Value::Timestamp(self.i64()?)),
             8 => Ok(Value::Duration(self.i64()?)),
-            9 => Ok(Value::NodeRef(icelatte_core::ids::NodeId(self.u32()?))),
+            9 => {
+                self.need(16)?;
+                let b = le_bytes::<16>(&self.data[self.pos..self.pos + 16]);
+                self.pos += 16;
+                Ok(Value::NodeRef(icelatte_core::ids::NodeRef(b)))
+            }
             10 => Ok(Value::Enum(self.u8()?)),
             11 => {
                 let presence = self.u64()?;
@@ -872,7 +877,12 @@ fn decode_timing(r: &mut R) -> Result<TransitionTiming, OpsError> {
 fn decode_grant_target(r: &mut R) -> Result<GrantTarget, OpsError> {
     match r.u8()? {
         1 => Ok(GrantTarget::Graph(r.key()?)),
-        2 => Ok(GrantTarget::Node(icelatte_core::ids::NodeId(r.u32()?))),
+        2 => {
+            r.need(16)?;
+            let b = le_bytes::<16>(&r.data[r.pos..r.pos + 16]);
+            r.pos += 16;
+            Ok(GrantTarget::Node(icelatte_core::ids::NodeRef(b)))
+        }
         3 => Ok(GrantTarget::Database),
         other => Err(OpsError::UnknownValueTag { tag: other }),
     }

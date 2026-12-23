@@ -15,7 +15,6 @@ mod common;
 
 include!("support/harness.rs");
 
-use arrow::array::types::UInt32Type;
 use icelatte_client::connect::parse as connection;
 use icelatte_client::read::{Answer as TypedAnswer, Read as TypedRead};
 use icelatte_client::request::node_of as created_node;
@@ -140,10 +139,11 @@ fn task_state_index() -> SchemaOp {
 fn create(
     session: &mut icelatte_client::Session<Stream>,
     node_type: &str,
-    parent: Option<u32>,
+    parent: Option<NodeRef>,
     title: &str,
-) -> u32 {
+) -> NodeRef {
     let reply = Request::CreateNode {
+        reference: None,
         graph: "pm".into(),
         node_type: node_type.into(),
         parent,
@@ -154,7 +154,7 @@ fn create(
     created_node(&reply).expect("the node")
 }
 
-fn action(session: &mut icelatte_client::Session<Stream>, node: u32, transition: &str) -> Ack {
+fn action(session: &mut icelatte_client::Session<Stream>, node: NodeRef, transition: &str) -> Ack {
     let reply = Request::Action {
         node,
         transition: transition.into(),
@@ -169,7 +169,7 @@ fn action(session: &mut icelatte_client::Session<Stream>, node: u32, transition:
 /// Rows of `log` (I64), the first at key `skip` when it is not zero.
 fn append(
     session: &mut icelatte_client::Session<Stream>,
-    node: u32,
+    node: NodeRef,
     skip: u32,
     values: &[i64],
 ) -> Ack {
@@ -191,7 +191,10 @@ fn append(
     ack_of(&reply).expect("the ACK")
 }
 
-fn state_over_wire(session: &mut icelatte_client::Session<Stream>, node: u32) -> Option<String> {
+fn state_over_wire(
+    session: &mut icelatte_client::Session<Stream>,
+    node: NodeRef,
+) -> Option<String> {
     match session.read(TypedRead::Node { node }).expect("NODE_READ") {
         TypedAnswer::Node(read) => read.state,
         other => panic!("NODE_READ answered {other:?}"),
@@ -219,7 +222,7 @@ fn by_state(
 }
 
 /// Every page of a column cursor, drained: the node of each of its rows.
-fn nodes_of(session: &mut icelatte_client::Session<Stream>, cursor: u32) -> Vec<u32> {
+fn nodes_of(session: &mut icelatte_client::Session<Stream>, cursor: u32) -> Vec<NodeRef> {
     let mut out = Vec::new();
     loop {
         let mut map = TlvMap::new();
@@ -229,8 +232,8 @@ fn nodes_of(session: &mut icelatte_client::Session<Stream>, cursor: u32) -> Vec<
             .expect("CURSOR_FETCH");
         let (header, batches) = arrow_of(&frame);
         let batch = &batches[0][0];
-        let nodes = batch.column(0).as_primitive::<UInt32Type>();
-        out.extend((0..batch.num_rows()).map(|i| nodes.value(i)));
+        let nodes = node_column(batch.column(0).as_ref());
+        out.extend(nodes);
         if !flag(&header, A_MORE) {
             return out;
         }
@@ -247,9 +250,9 @@ fn close(session: &mut icelatte_client::Session<Stream>, cursor: u32) {
 
 // -- the tests ------------------------------------------------------------------
 
-/// PARAMS says the product's version the host runs and the protocol's
-/// minor — what a client's `status` prints, and what says which frames
-/// the host has (SPEC-02 §12.54, DEC-44).
+/// PARAMS says the product's version the host runs — what a client's
+/// `status` prints — and the protocol's major and minor (SPEC-02 §12.54,
+/// DEC-44; §12.64).
 #[test]
 fn params_carry_the_product_s_version_and_the_minor() {
     let fx = database("operator-params");
@@ -261,7 +264,16 @@ fn params_carry_the_product_s_version_and_the_minor() {
         Some(env!("CARGO_PKG_VERSION")),
         "the one version the workspace carries"
     );
-    assert_eq!((params.major(), params.minor()), (1, 1));
+    // The protocol is 2.0 since a node is named by its reference (SPEC-02
+    // §12.64); the operator block is in every host of it (DEC-44).
+    assert_eq!(
+        (params.major(), params.minor(),),
+        (
+            icelatte_wire::handshake::WIRE_PROTOCOL_MAJOR,
+            icelatte_wire::handshake::WIRE_PROTOCOL_MINOR
+        )
+    );
+    assert_eq!((params.major(), params.minor()), (2, 0));
     // The frame carries the tag itself.
     let mut conn = Conn::uds(&fx.sock);
     let raw = hello(&mut conn, PIPELINE, 64 * 1024);
@@ -679,20 +691,23 @@ fn an_operators_advance_time_moves_journal_time_and_fires_what_is_due() {
         .poll(Duration::from_millis(200))
         .expect("the events");
     // Each firing is one action event — `fail`, by the timer.
-    let mut fired: Vec<(u32, String)> = session
+    let mut fired: Vec<(NodeRef, String)> = session
         .events()
         .into_iter()
         .filter(|event| event.get(EVENT_KIND).and_then(|k| k.first()) == Some(&KIND_ACTION))
         .filter_map(|event| {
-            let node = <[u8; 4]>::try_from(event.get(EVENT_NODE)?).ok()?;
             Some((
-                u32::from_le_bytes(node),
+                get_node(&event, EVENT_NODE)?,
                 event.get_str(EVENT_TRANSITION)?.to_string(),
             ))
         })
         .collect();
+    // Compared as sets of (reference, transition): the order of the two
+    // firings is the timer wheel's, not the references'.
     fired.sort();
-    assert_eq!(fired, vec![(first, "fail".into()), (second, "fail".into())]);
+    let mut wanted = vec![(first, "fail".to_string()), (second, "fail".to_string())];
+    wanted.sort();
+    assert_eq!(fired, wanted);
 
     // Monotone: at or before now is refused, and nothing moves.
     for back in [1_000_000, 999_999, 0] {
@@ -846,7 +861,8 @@ fn an_actions_ack_carries_where_it_came_from_what_it_spawned_and_what_it_cancell
             spawned: vec![],
             cancelled: vec![(
                 second,
-                format!("cancel_siblings: superseded by NodeId({first})"),
+                // The reason names the acting node by its reference (SPEC-02 §12.64).
+                format!("cancel_siblings: superseded by {first}"),
             )],
         })
     );
@@ -857,7 +873,11 @@ fn an_actions_ack_carries_where_it_came_from_what_it_spawned_and_what_it_cancell
     );
 
     let kernel = finished(handle, session);
-    assert!(kernel.state().arrays().is_alive(NodeId(spawned)));
+    assert!(
+        kernel
+            .slot_of(&spawned)
+            .is_ok_and(|node| kernel.state().arrays().is_alive(node))
+    );
     assert_eq!(state_of(&kernel, second), "failed");
     assert_eq!(state_of(&kernel, first), "done");
 }

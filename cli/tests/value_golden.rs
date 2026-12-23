@@ -110,8 +110,12 @@ fn every_scalar_literal_parses_and_renders_back() {
         "a bare integer is µs"
     );
     assert_eq!(
-        roundtrip("node:7", &scalar(ScalarType::NodeRef), &catalog),
-        Value::NodeRef(icelatte_core::ids::NodeId(7))
+        roundtrip(
+            "node:00000000-0000-4000-8000-000000000007",
+            &scalar(ScalarType::NodeRef),
+            &catalog
+        ),
+        Value::NodeRef(icelatte_core::ids::NodeRef::from_random_bits(7))
     );
     assert_eq!(
         roundtrip("0x00ff10", &scalar(ScalarType::Bytes), &catalog),
@@ -336,11 +340,12 @@ fn json_shapes_follow_the_read_shapes() {
     );
     assert_eq!(
         to_json(
-            &parse("node:9", &node, &catalog).expect("node"),
+            &parse("node:00000000-0000-4000-8000-000000000009", &node, &catalog).expect("node"),
             Some(&node),
             &catalog
         ),
-        serde_json::json!(9)
+        // A reference in JSON is its text form (SPEC-02 §12.66).
+        serde_json::json!("00000000-0000-4000-8000-000000000009")
     );
     assert_eq!(
         to_json(&Value::str("x").expect(""), Some(&text), &catalog),
@@ -443,12 +448,18 @@ fn a_wrong_literal_names_its_type() {
         (
             "7",
             scalar(ScalarType::NodeRef),
-            "`7` is not a node_ref: node:<id>",
+            "`7` is not a node_ref: node:<reference>",
         ),
         (
             "node:x",
             scalar(ScalarType::NodeRef),
-            "`node:x` is not a node_ref: node:<id> with a u32 id",
+            "`node:x` is not a node_ref: node:<reference>, a UUID in version 4's layout",
+        ),
+        (
+            // The shape of a UUID, in another layout than version 4's.
+            "node:00000000-0000-1000-8000-000000000009",
+            scalar(ScalarType::NodeRef),
+            "`node:00000000-0000-1000-8000-000000000009` is not a node_ref: node:<reference>, a UUID in version 4's layout",
         ),
         (
             "2023-13-01T00:00:00Z",

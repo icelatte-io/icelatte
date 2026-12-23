@@ -15,7 +15,10 @@ use icelatte_engine::algebra::GuardParams;
 use icelatte_engine::dispatch::kinds;
 use icelatte_schema::entities::*;
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{Command, Kernel, Read, ReadReply, Reply, codes};
+use icelatte_tx::{Kernel, ReadReply, codes};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 
 /// One day, in µs — the unit of `ADVANCE_TIME`.
 const DAY: u64 = 86_400_000_000;
@@ -354,17 +357,18 @@ fn open(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel) {
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema() })
         .expect("schema");
     (dir, kernel)
 }
 
 fn node(kernel: &mut Kernel, node_type: &str, attrs: Vec<(&str, Value)>) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("g"),
                 node_type: key(node_type),
                 parent: None,
@@ -380,7 +384,7 @@ fn node(kernel: &mut Kernel, node_type: &str, attrs: Vec<(&str, Value)>) -> Node
 
 fn act(kernel: &mut Kernel, node: NodeId, transition: &str) -> Reply {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -395,7 +399,7 @@ fn act(kernel: &mut Kernel, node: NodeId, transition: &str) -> Reply {
 
 fn guard(kernel: &mut Kernel, src: NodeId, dst: NodeId, params: GuardParams) -> u64 {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -429,7 +433,7 @@ fn with_rule(mut g: GuardParams, rule: &str) -> GuardParams {
 
 fn advance(kernel: &mut Kernel, to_us: u64) {
     kernel
-        .execute(0, &subject(), &Command::AdvanceTime { to_us })
+        .execute_slots(0, &subject(), &Command::AdvanceTime { to_us })
         .unwrap_or_else(|e| panic!("advance to {to_us}: {e}"));
 }
 
@@ -448,7 +452,10 @@ fn state_of(kernel: &Kernel, node: NodeId) -> String {
 
 /// The blockers of a node by kind: `(kind, detail)`.
 fn blockers(kernel: &mut Kernel, node: NodeId) -> Vec<(String, String)> {
-    match kernel.read(0, &Read::Blockers { node }).expect("blockers") {
+    match kernel
+        .read_slots(0, &Read::Blockers { node })
+        .expect("blockers")
+    {
         ReadReply::Blockers(list) => list
             .into_iter()
             .map(|b| (b.kind.to_string(), b.detail))
@@ -483,7 +490,8 @@ fn dec_13_the_predicate_is_evaluated_on_the_source() {
         vec![(
             String::from("pending_guard"),
             format!(
-                "guard pending for `auto_pay`: rule `amount_lte_1000` does not hold on source {large}"
+                "guard pending for `auto_pay`: rule `amount_lte_1000` does not hold on source {}",
+                common::named(&kernel, large)
             )
         )],
         "{waiting:?}"
@@ -514,13 +522,13 @@ fn dec_13_a_predicate_is_re_read_when_its_cell_is_written() {
     act(&mut kernel, sensor, "activate");
     assert_eq!(state_of(&kernel, project), "planned", "no owner: not armed");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
                 node: sensor,
                 attr: key("owner"),
-                value: Value::NodeRef(project),
+                value: Value::NodeRef(kernel.reference_of(project).unwrap()),
             },
         )
         .expect("set owner");
@@ -562,7 +570,8 @@ fn dec_13_leaving_sigma_inside_the_lag_disarms_and_forgets() {
         vec![(
             String::from("lag_pending"),
             format!(
-                "guard lag for `kickoff`: source {sensor} is in `active`, {}ms remaining",
+                "guard lag for `kickoff`: source {} is in `active`, {}ms remaining",
+                common::named(&kernel, sensor),
                 3 * DAY_MS
             )
         )],
@@ -586,7 +595,7 @@ fn dec_13_leaving_sigma_inside_the_lag_disarms_and_forgets() {
     act(&mut kernel, contract, "sign"); // armed at day 1
     advance(&mut kernel, days(2));
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -640,7 +649,10 @@ fn dec_13_the_edge_lag_counts_from_arming_in_both_orders() {
         blockers(&mut kernel, project),
         vec![(
             String::from("lag_pending"),
-            format!("guard lag for `kickoff`: source {contract} is in `signed`, {LAG}ms remaining")
+            format!(
+                "guard lag for `kickoff`: source {} is in `signed`, {LAG}ms remaining",
+                common::named(&kernel, contract)
+            )
         )],
         "BLOCKERS names the edge's lag and what remains"
     );
@@ -753,7 +765,7 @@ fn dec_13_the_arming_moment_is_replayed_and_after_a_checkpoint_counts_from_the_o
 fn dec_13_the_edge_lag_and_the_transition_s_own_lag_both_hold() {
     let (_dir, mut kernel) = open("guard-both-lags");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::SchemaTxn {
@@ -845,7 +857,7 @@ fn the_lag_marker_dies_with_its_edge_and_with_its_source() {
     act(&mut kernel, sensor, "activate");
     assert_eq!(kernel.state().machine().wheel.len(), 1, "one lag marker");
     kernel
-        .execute(0, &subject(), &Command::Unlink { edge })
+        .execute_slots(0, &subject(), &Command::Unlink { edge })
         .expect("unlink");
     assert!(
         kernel.state().machine().wheel.is_empty(),
@@ -870,7 +882,7 @@ fn the_lag_marker_dies_with_its_edge_and_with_its_source() {
     );
     act(&mut kernel, sensor, "activate");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -899,7 +911,7 @@ fn an_unresolved_predicate_is_refused_at_the_link() {
     let contract = node(&mut kernel, "contract", vec![]);
     let project = node(&mut kernel, "project", vec![]);
     let err = kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {

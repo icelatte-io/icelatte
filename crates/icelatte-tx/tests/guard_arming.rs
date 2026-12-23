@@ -20,15 +20,19 @@ use icelatte_engine::algebra::GuardParams;
 use icelatte_engine::dispatch::kinds;
 use icelatte_schema::entities::{ActorClass, Transition, TransitionTiming};
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{Command, Kernel, Read, ReadReply, Reply, codes};
+use icelatte_tx::{Kernel, ReadReply, codes};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::collections::BTreeSet;
 
 fn create(kernel: &mut Kernel, node_type: &str, parent: Option<u32>, title: &str) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent: parent.map(NodeId),
@@ -44,7 +48,7 @@ fn create(kernel: &mut Kernel, node_type: &str, parent: Option<u32>, title: &str
 
 fn action(kernel: &mut Kernel, node: NodeId, transition: &str) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -59,7 +63,7 @@ fn action(kernel: &mut Kernel, node: NodeId, transition: &str) {
 
 fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -73,7 +77,7 @@ fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
 
 fn link(kernel: &mut Kernel, src: NodeId, dst: NodeId, kind: u8, guard: Option<(&str, &str)>) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -99,7 +103,10 @@ fn state_of(kernel: &Kernel, node: NodeId) -> String {
 
 /// The transition keys BLOCKERS names as pending guards.
 fn pending_guards(kernel: &mut Kernel, node: NodeId) -> BTreeSet<String> {
-    match kernel.read(0, &Read::Blockers { node }).expect("blockers") {
+    match kernel
+        .read_slots(0, &Read::Blockers { node })
+        .expect("blockers")
+    {
         ReadReply::Blockers(list) => list
             .into_iter()
             .filter(|b| b.kind == "pending_guard")
@@ -111,7 +118,10 @@ fn pending_guards(kernel: &mut Kernel, node: NodeId) -> BTreeSet<String> {
 
 /// The lag-pending blockers of a node: `(transition, detail)`.
 fn lag_pending(kernel: &mut Kernel, node: NodeId) -> Vec<(String, String)> {
-    match kernel.read(0, &Read::Blockers { node }).expect("blockers") {
+    match kernel
+        .read_slots(0, &Read::Blockers { node })
+        .expect("blockers")
+    {
         ReadReply::Blockers(list) => list
             .into_iter()
             .filter(|b| b.kind == "lag_pending")
@@ -144,7 +154,7 @@ fn running_tasks(kernel: &mut Kernel, n: usize) -> (NodeId, Vec<NodeId>) {
 /// An engine-armed twin of `close` (running → done) gated on two rules.
 fn auto_close(kernel: &mut Kernel) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::SchemaTxn {
@@ -169,7 +179,12 @@ fn auto_close(kernel: &mut Kernel) {
 
 fn meet_requirements(kernel: &mut Kernel, target: NodeId, source: NodeId) {
     set(kernel, target, "amount", Value::I64(20));
-    set(kernel, target, "owner", Value::NodeRef(source));
+    set(
+        kernel,
+        target,
+        "owner",
+        Value::NodeRef(kernel.reference_of(source).unwrap()),
+    );
 }
 
 /// A GUARD on a source that already sits in a TERMINAL σ fires at the link —
@@ -206,7 +221,7 @@ fn a_guard_armed_on_a_source_already_in_sigma_fires_at_the_link() {
 /// linear; confluence is about the truth, P15).
 fn truth(kernel: &mut Kernel) -> String {
     match kernel
-        .read(
+        .read_slots(
             0,
             &Read::Snapshot {
                 graph: None,
@@ -325,7 +340,13 @@ fn a_guard_blocked_at_arming_fires_when_the_block_clears() {
     );
     set(&mut kernel, target, "amount", Value::I64(20));
     assert_eq!(state_of(&kernel, target), "running", "one rule still unmet");
-    set(&mut kernel, target, "owner", Value::NodeRef(source));
+    let source_reference = kernel.reference_of(source).unwrap();
+    set(
+        &mut kernel,
+        target,
+        "owner",
+        Value::NodeRef(source_reference),
+    );
     assert_eq!(
         state_of(&kernel, target),
         "done",
@@ -372,7 +393,7 @@ fn a_guard_armed_at_the_link_survives_a_restart() {
     let dir = test_dir("dec10_replay");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let (_project, tasks) = running_tasks(&mut kernel, 2);
     let [source, target] = [tasks[0], tasks[1]];
@@ -410,7 +431,7 @@ fn a_guard_armed_at_the_link_survives_a_restart() {
     );
     // The refusal that started all this still holds its code.
     let err = kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -435,11 +456,11 @@ fn a_guard_fired_transition_respects_its_lag_and_fires_when_the_lag_elapses() {
     let dir = test_dir("guard_lag");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     // `settle_later`: engine-armed, running → done, a 100 ms lag.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::SchemaTxn {
@@ -468,7 +489,7 @@ fn a_guard_fired_transition_respects_its_lag_and_fires_when_the_lag_elapses() {
     let task = tasks[0];
     let advance = |kernel: &mut Kernel, to_us: u64| {
         kernel
-            .execute(0, &subject(), &Command::AdvanceTime { to_us })
+            .execute_slots(0, &subject(), &Command::AdvanceTime { to_us })
             .unwrap_or_else(|e| panic!("advance to {to_us}: {e}"));
     };
     // The source reaches σ (`failed`) at 20 ms: the guard is armed at once

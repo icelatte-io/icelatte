@@ -3,7 +3,6 @@
 //! decimal `(p, s)` included, since parts store the unscaled value plus the
 //! attribute's `(p, s)`.
 
-use icelatte_core::ids::NodeId;
 use icelatte_core::value::{Decimal, RecordValue, Value};
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::entities::*;
@@ -93,7 +92,7 @@ fn every_declared_type_accepts_its_own_values() {
         ),
         (
             attr("r", AttrType::Scalar(ScalarType::NodeRef)),
-            Value::NodeRef(NodeId(3)),
+            Value::NodeRef(icelatte_core::ids::NodeRef::from_random_bits(3)),
         ),
         (
             attr(

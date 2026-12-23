@@ -12,7 +12,9 @@ use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
-use icelatte_tx::{Command, Reply, Subject};
+use icelatte_tx::Command;
+use icelatte_tx::Reply;
+use icelatte_tx::Subject;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::process::Output;
@@ -460,6 +462,8 @@ fn rebuild_from_snapshot_through_the_binary() {
         "--db",
         "pm",
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000000",
         "--graph",
         "g",
         "--type",
@@ -481,8 +485,11 @@ fn rebuild_from_snapshot_through_the_binary() {
     let kept_through = by(&checkpoint[0], "created_lsn")
         .as_u64()
         .expect("created_lsn");
-    // Units after the snapshot — lost by the rebuild.
-    for title in ["lost-1", "lost-2", "lost-3"] {
+    // Units after the snapshot — lost by the rebuild. The nodes `1`, `2` and
+    // `3`: each its own reference (SPEC-01 §19 DEC-70 (1)) — a reference is
+    // never given twice.
+    for (i, title) in ["lost-1", "lost-2", "lost-3"].into_iter().enumerate() {
+        let lost = format!("00000000-0000-4000-8000-{:012}", i + 1);
         ok(&[
             "--host",
             host,
@@ -491,6 +498,8 @@ fn rebuild_from_snapshot_through_the_binary() {
             "--db",
             "pm",
             "create-node",
+            "--reference",
+            &lost,
             "--graph",
             "g",
             "--type",
@@ -544,7 +553,7 @@ fn rebuild_from_snapshot_through_the_binary() {
             "--db",
             "pm",
             "read-node",
-            "1",
+            "00000000-0000-4000-8000-000000000001",
         ],
     );
     assert!(
@@ -598,7 +607,7 @@ fn rebuild_from_snapshot_through_the_binary() {
         "--db",
         "pm",
         "read-node",
-        "0",
+        "00000000-0000-4000-8000-000000000000",
     ]);
     assert!(kept.contains("kept"), "{kept}");
     fails(
@@ -611,7 +620,7 @@ fn rebuild_from_snapshot_through_the_binary() {
             "--db",
             "pm",
             "read-node",
-            "3",
+            "00000000-0000-4000-8000-000000000003",
         ],
     );
     let status = ok(&[

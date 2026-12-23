@@ -40,12 +40,13 @@ use icelatte_admin::{
     AdminAnswer, AdminCall, AdminError, AdminOptions, AdminServer, AdminSource, Caller,
     DatabaseStatus, StandingCheckpoint,
 };
-use icelatte_core::ids::NodeId;
+use icelatte_core::ids::{NodeId, NodeRef};
 use icelatte_core::value::Value;
 use icelatte_schema::entities::{ActorClass, Grant, GrantTarget};
 use icelatte_schema::key::Key;
 use icelatte_tx::read::Read as ReadOp;
 use icelatte_tx::read::{Budget, ReadReply};
+use icelatte_tx::reference::ReferenceTable;
 use icelatte_tx::{Command, Kernel, KernelError, Reply, Subject, WatchEvent, codes};
 use icelatte_validate::RequiredScope;
 use icelatte_wire::ack;
@@ -62,6 +63,8 @@ use icelatte_wire::control::tags::{
 use icelatte_wire::frame::{
     Frame, FrameError, FrameType, HEADER_LEN, check_frame_bound, parse_frame,
 };
+use icelatte_wire::handle::Handle;
+use icelatte_wire::handle::address_book;
 use icelatte_wire::handshake::{
     Capabilities, PROXY_V2_SIGNATURE, WIRE_PROTOCOL_VERSION, process_hello, strip_proxy_v2,
 };
@@ -522,6 +525,7 @@ impl Live {
             retired: AtomicBool::new(false),
             next_due_us: AtomicU64::new(initial_due),
             host_clock: Mutex::new(None),
+            references: kernel.references(),
         });
         {
             let mut map = exclusive(&self.databases);
@@ -717,6 +721,9 @@ struct Db {
     /// Shared Host monotonic clock (SPEC-03 §9.16, DEC-57), bound by the Host
     /// when a clock loop manages this database.
     host_clock: Mutex<Option<Arc<Mutex<crate::clock::JournalClock>>>>,
+    /// Every node's reference, by slot — what a session thread names a node
+    /// by (SPEC-02 §12.64 (c)); the kernel thread keeps it current.
+    references: Arc<ReferenceTable>,
 }
 
 /// Why a kernel thread did not, or will not, close its database for a DROP.
@@ -843,7 +850,7 @@ enum Request {
     /// runs on from its next frames on.
     Read {
         session: u64,
-        read: ReadOp,
+        read: ReadOp<NodeRef>,
         options: Options,
         reply: SyncSender<ReadAnswer>,
     },
@@ -3391,14 +3398,28 @@ fn session_body(
                     .as_ref()
                     .and_then(|t| t.get_u64(MIN_EPOCH))
                     .filter(|e| *e > 0);
-                let subtree = tlv.as_ref().and_then(|t| le_u32(t, SUBTREE));
-                match kernel_watch(
-                    &line.db,
-                    line.session,
-                    kinds,
-                    min_epoch,
-                    subtree.map(NodeId),
-                ) {
+                // The root is a handle (SPEC-02 §12.64 (a)), resolved here.
+                let subtree = match tlv.as_ref().and_then(|t| t.get(SUBTREE)) {
+                    None => Ok(None),
+                    Some(bytes) => Handle::decode(bytes)
+                        .map_err(|e| {
+                            KernelError::new(
+                                codes::INVALID_KEY,
+                                "subtree is a handle: a form byte, then its payload",
+                                e.to_string(),
+                            )
+                        })
+                        .and_then(|h| resolve_handle(&line.db.references, h))
+                        .map(Some),
+                };
+                let subtree = match subtree {
+                    Ok(subtree) => subtree,
+                    Err(e) => {
+                        let _ = refuse(stream, request_id, &e);
+                        continue;
+                    }
+                };
+                match kernel_watch(&line.db, line.session, kinds, min_epoch, subtree) {
                     Ok(mut t) => {
                         // Every reply carries its request's id (§12.19).
                         t.put_u64(REQUEST_ID, request_id);
@@ -3476,6 +3497,28 @@ fn session_body(
                 lifecycle(shared, line, request_id, verb, key, max_frame)
                     .unwrap_or_else(|e| Frame::new(FrameType::Error, error_from(request_id, &e)))
             }
+            // The address book's frames (§12.65) are of the registry; this
+            // host serves none of them: said by name, and the session stays.
+            ft @ (FrameType::RenameNode
+            | FrameType::MoveNode
+            | FrameType::SetAlias
+            | FrameType::Context) => Frame::new(
+                FrameType::Error,
+                error_payload(
+                    request_id,
+                    codes::INVALID_KEY,
+                    "the address book",
+                    &format!(
+                        "{} is a frame of the address book; this host does not serve it",
+                        match ft {
+                            FrameType::RenameNode => "RENAME_NODE",
+                            FrameType::MoveNode => "MOVE_NODE",
+                            FrameType::SetAlias => "SET_ALIAS",
+                            _ => "CONTEXT",
+                        }
+                    ),
+                ),
+            ),
             _ => Frame::new(
                 FrameType::Error,
                 error_payload(
@@ -3538,13 +3581,21 @@ fn drain_events(
             &Frame::new(FrameType::Notice, reads::notice_payload(watch, what)),
         )?;
     }
+    // A node is named by its reference (SPEC-02 §12.64 (c)).
+    let names = naming(&line.db.references);
     for (watch_id, ev) in events {
         let mut r = TlvMap::new();
         r.put_u64(REQUEST_ID, 0);
         r.put_u64(WATCH_ID, watch_id);
         r.put_u64(EVENT_EPOCH, ev.lsn);
         r.put(EVENT_KIND, vec![ev.event.kind as u8]);
-        r.put(EVENT_NODE, ev.event.node.0.to_le_bytes().to_vec());
+        r.put(
+            EVENT_NODE,
+            names(ev.event.node.0)
+                .map_err(|e| e.to_string())?
+                .0
+                .to_vec(),
+        );
         if let Some(t) = &ev.event.transition {
             r.put_str(EVENT_TRANSITION, t.as_str());
         }
@@ -3553,7 +3604,8 @@ fn drain_events(
         }
         // What the event refers to was pinned where it was emitted (SPEC-02
         // §12.34): written as it stands, absent where it is absent.
-        icelatte_wire::watches::put_references(&mut r, &ev.event.refs);
+        icelatte_wire::watches::put_references(&mut r, &ev.event.refs, &names)
+            .map_err(|e| e.to_string())?;
         let frame = Frame::new(FrameType::Event, r.encode());
         if let Some(f) = outbox.push(frame) {
             send(stream, &f)?;
@@ -4091,7 +4143,7 @@ fn kernel_operator(
 fn kernel_read(
     db: &Db,
     session: u64,
-    read: ReadOp,
+    read: ReadOp<NodeRef>,
     options: Options,
 ) -> Result<(ReadReply, Option<Budget>), KernelError> {
     let (tx, rx) = sync_channel(1);
@@ -4213,7 +4265,15 @@ fn serve_read(
             ),
         );
     }
-    let request = match reads::decode_read(frame.frame_type, &tlv) {
+    // The read carries the reference the handle names; the kernel finds the
+    // node in the state the session reads (SPEC-02 §12.66).
+    let request = match reads::decode_read(frame.frame_type, &tlv, &|handle| {
+        handle_reference(handle).map_err(|e| icelatte_wire::commands::CommandError {
+            code: e.code,
+            hint: e.hint,
+            detail: e.detail,
+        })
+    }) {
         Ok(request) => request,
         Err(e) => {
             return refuse(
@@ -4248,7 +4308,13 @@ fn serve_read(
             Ok(answer) => answer,
             Err(e) => return refuse(stream, request_id, &e),
         };
-    let frame = read_frame_of(request_id, &reply, allowance, max_frame);
+    let frame = read_frame_of(
+        request_id,
+        &reply,
+        allowance,
+        max_frame,
+        &line.db.references,
+    );
     let frame = match frame {
         Ok(frame) => frame,
         Err(e) => return refuse(stream, request_id, &e),
@@ -4265,7 +4331,10 @@ fn read_frame_of(
     reply: &ReadReply,
     allowance: Option<Budget>,
     max_frame: u64,
+    references: &Arc<ReferenceTable>,
 ) -> Result<Frame, KernelError> {
+    // A node of an answer is named by its reference (SPEC-02 §12.64 (c)).
+    let names = naming(references);
     let ack = |body: Vec<u8>| -> Result<Frame, KernelError> {
         let mut t = TlvMap::decode(&body)
             .map_err(|e| payload_fault("a read's reply", PayloadError::Tlv(e)))?;
@@ -4275,7 +4344,7 @@ fn read_frame_of(
     let frame = match reply {
         ReadReply::Snapshot(view) => {
             let [nodes, edges, scalars, cell_lsns, vector_spans] =
-                arrow::snapshot_batches(view).map_err(|e| payload_fault("SNAPSHOT", e))?;
+                arrow::snapshot_batches(view, &names).map_err(|e| payload_fault("SNAPSHOT", e))?;
             let streams = [nodes, edges, scalars, cell_lsns, vector_spans]
                 .into_iter()
                 .map(|batch| arrow::stream(&batch))
@@ -4312,8 +4381,8 @@ fn read_frame_of(
             )?
         }
         ReadReply::Node(view) => {
-            let body = reads::node_read_payload(view)
-                .map_err(|e| KernelError::new(e.code, &e.hint, &e.detail))?;
+            let body = reads::node_read_payload(view, &names)
+                .map_err(|e| payload_fault("NODE_READ", e))?;
             within_clamp(
                 ack(body)?,
                 max_frame,
@@ -4430,11 +4499,13 @@ fn pump_pulls(
             pull.bytes_left = allowance.bytes as u64;
             pull.start = None;
         }
+        // A node of a page is named by its reference (SPEC-02 §12.64 (c)).
+        let names = naming(&line.db.references);
         let page = match reply {
-            ReadReply::Batch(page) => arrow::column_batch(&page)
+            ReadReply::Batch(page) => arrow::column_batch(&page, &names)
                 .and_then(|batch| arrow::stream(&batch))
                 .map(|bytes| (page.rows.len(), page.remaining, bytes)),
-            ReadReply::AlignedBatch(page) => arrow::aligned_batch(&page)
+            ReadReply::AlignedBatch(page) => arrow::aligned_batch(&page, &names)
                 .and_then(|batch| arrow::stream(&batch))
                 .map(|bytes| (page.rows.len(), page.remaining, bytes)),
             _ => Err(PayloadError::Frame(
@@ -4936,15 +5007,17 @@ fn kernel_thread(
                 let was_ended = ended_before.is_some();
                 let result = match ended_before {
                     Some(refused) => Err(refused),
-                    None => decode_command(frame_type, &payload).inspect_err(|_e| {
-                        // A command that failed before the kernel read it
-                        // ends the txn just the same: through the kernel, so
-                        // that the rule is one.
-                        let _ = kernel.fail_txn(
-                            session,
-                            &format!("a {frame_type:?} frame the host could not read"),
-                        );
-                    }),
+                    None => {
+                        decode_command(frame_type, &payload, &db.references).inspect_err(|_e| {
+                            // A command that failed before the kernel read it
+                            // ends the txn just the same: through the kernel, so
+                            // that the rule is one.
+                            let _ = kernel.fail_txn(
+                                session,
+                                &format!("a {frame_type:?} frame the host could not read"),
+                            );
+                        })
+                    }
                 };
                 let result = result.and_then(|cmd| {
                     // DEC-57 (Case 2): lazily advance journal time immediately
@@ -5298,12 +5371,12 @@ fn kernel_thread(
 /// the allowance it runs on from its next frames (§12.13 b). `None` for
 /// every other read.
 fn frame_read(
-    read: &ReadOp,
+    read: &ReadOp<NodeRef>,
     options: &Options,
     state: &SessionState,
     max_frame: u64,
     default_window: (u32, u64),
-) -> Result<(ReadOp, Option<Budget>), Vec<u8>> {
+) -> Result<(ReadOp<NodeRef>, Option<Budget>), Vec<u8>> {
     match (options, read) {
         (Options::Fetch { budget }, ReadOp::CursorFetch { cursor, .. }) => {
             let Some((window_rows, window_bytes)) = state.cursor_windows.get(cursor) else {
@@ -5583,20 +5656,23 @@ fn request_id_of(payload: &[u8]) -> u64 {
         .unwrap_or(0)
 }
 
+/// A reply's node, on the wire: its reference — 16 bytes, never the slot
+/// (SPEC-02 §12.64 (b)); the reply already names it so.
 fn ack_payload(request_id: u64, reply: &Reply) -> Vec<u8> {
+    let reference = |node: &NodeRef| node.0.to_vec();
     let mut t = TlvMap::new();
     t.put_u64(REQUEST_ID, request_id);
     match reply {
-        Reply::Created(node) => t.put(NODE, node.0.to_le_bytes().to_vec()),
+        Reply::Created(node) => t.put(NODE, reference(node)),
         Reply::Edge(id) => t.put_u64(EDGE_ID, *id),
-        Reply::Attr { node } => t.put(NODE, node.0.to_le_bytes().to_vec()),
+        Reply::Attr { node } => t.put(NODE, reference(node)),
         // DEC-45: the first key written, and how many cells.
         Reply::Rows {
             node,
             first_k,
             count,
         } => {
-            t.put(NODE, node.0.to_le_bytes().to_vec());
+            t.put(NODE, reference(node));
             ack::put_appended(
                 &mut t,
                 &ack::Appended {
@@ -5614,16 +5690,16 @@ fn ack_payload(request_id: u64, reply: &Reply) -> Vec<u8> {
             spawned,
             cancelled,
         } => {
-            t.put(NODE, node.0.to_le_bytes().to_vec());
+            t.put(NODE, reference(node));
             t.put_str(STATE, to.as_str());
             ack::put_acted(
                 &mut t,
                 &ack::Acted {
                     from: from.as_str().to_string(),
-                    spawned: spawned.iter().map(|node| node.0).collect(),
+                    spawned: spawned.clone(),
                     cancelled: cancelled
                         .iter()
-                        .map(|(node, transition)| (node.0, transition.as_str().to_string()))
+                        .map(|(node, transition)| (*node, transition.as_str().to_string()))
                         .collect(),
                 },
             );
@@ -5635,7 +5711,7 @@ fn ack_payload(request_id: u64, reply: &Reply) -> Vec<u8> {
                 to_us: *to_us,
                 fired: fired
                     .iter()
-                    .map(|(node, transition)| (node.0, transition.as_str().to_string()))
+                    .map(|(node, transition)| (*node, transition.as_str().to_string()))
                     .collect(),
             },
         ),
@@ -5648,10 +5724,100 @@ fn ack_payload(request_id: u64, reply: &Reply) -> Vec<u8> {
     t.encode()
 }
 
+/// How a node of the kernel's read model — a slot — is named on a session's
+/// wire: by its reference, read from the reference table (SPEC-02 §12.64
+/// (c)). No frame carries a slot.
+fn naming(references: &Arc<ReferenceTable>) -> impl Fn(u32) -> Result<NodeRef, PayloadError> + '_ {
+    move |slot| {
+        references
+            .reference_of(NodeId(slot))
+            .ok_or(PayloadError::Frame(
+                "a node of the answer has no reference in the table",
+            ))
+    }
+}
+
+/// The boundary's first step on a listener thread (SPEC-02 §12.66): a
+/// handle names a node by its reference — the table says whether a node
+/// holds it; an address names one by its text, a reference's text form among
+/// them (the address book — aliases and paths — is `T-430.25`'s). What does
+/// not resolve is `NOT_FOUND`, naming the address as written; never an empty
+/// answer, never a guess.
+fn resolve_reference(references: &ReferenceTable, handle: &Handle) -> Result<NodeRef, KernelError> {
+    let (reference, as_written) = match handle {
+        Handle::Reference(r) => (Some(*r), r.text()),
+        Handle::Address(a) => (NodeRef::parse_text(a), a.clone()),
+    };
+    reference
+        .filter(|r| references.slot_of(r).is_some())
+        .ok_or_else(|| {
+            KernelError::new(
+                codes::NOT_FOUND,
+                format!("no node has the address `{as_written}`"),
+                format!("the address `{as_written}` names no node"),
+            )
+        })
+}
+
+/// The slot a handle names — `resolve_reference`, then the table.
+fn resolve_handle(references: &ReferenceTable, handle: Handle) -> Result<NodeId, KernelError> {
+    let reference = resolve_reference(references, &handle)?;
+    references.slot_of(&reference).ok_or_else(|| {
+        KernelError::new(
+            codes::NOT_FOUND,
+            format!("no node has the reference {}", reference.text()),
+            "the reference names no node",
+        )
+    })
+}
+
+/// A request's node tag: a handle (SPEC-02 §12.64 (a)); what is not one is
+/// `INVALID_KEY`, naming the tag and what was wrong. The command carries
+/// the reference — the kernel resolves it at its own boundary, before any
+/// check (§12.66) — by [`handle_reference`].
+/// The reference a handle names (SPEC-02 §12.64 (a)): a reference's own; an
+/// address read by its text — a reference's text form today (the address
+/// book — aliases and paths — is `T-430.25`'s). One that is not a
+/// reference's shape is `NOT_FOUND`, naming the address.
+fn handle_reference(handle: &Handle) -> Result<NodeRef, KernelError> {
+    match handle {
+        Handle::Reference(r) => Ok(*r),
+        Handle::Address(a) => NodeRef::parse_text(a).ok_or_else(|| {
+            KernelError::new(
+                codes::NOT_FOUND,
+                format!("no node has the address `{a}`"),
+                format!("the address `{a}` names no node"),
+            )
+        }),
+    }
+}
+
+fn node_tag(t: &TlvMap, tag: u16) -> Result<NodeRef, KernelError> {
+    let bytes = t.get(tag).ok_or_else(|| {
+        KernelError::new(
+            codes::INVALID_KEY,
+            "",
+            format!("tag {tag:#06x}: a node is required"),
+        )
+    })?;
+    let handle = Handle::decode(bytes).map_err(|e| {
+        KernelError::new(
+            codes::INVALID_KEY,
+            format!("tag {tag:#06x}: a handle — a form byte, then its payload"),
+            e.to_string(),
+        )
+    })?;
+    handle_reference(&handle)
+}
+
 /// A §7 write command from its TLV payload (tags per `commands::tags`; the
 /// control tags above for the ids). Values cross with the one inline value
 /// codec (SPEC-02 §12.22, §12.32).
-fn decode_command(frame_type: FrameType, payload: &[u8]) -> Result<Command, KernelError> {
+fn decode_command(
+    frame_type: FrameType,
+    payload: &[u8],
+    references: &ReferenceTable,
+) -> Result<Command, KernelError> {
     let t = TlvMap::decode_request(payload).map_err(|e| {
         KernelError::new(
             codes::INVALID_KEY,
@@ -5659,20 +5825,18 @@ fn decode_command(frame_type: FrameType, payload: &[u8]) -> Result<Command, Kern
             e.to_string(),
         )
     })?;
-    let invalid = |hint: &str, detail: &str| KernelError::new(codes::INVALID_KEY, hint, detail);
+    let invalid = |hint: &str, detail: &str| -> KernelError {
+        KernelError::new(codes::INVALID_KEY, hint, detail)
+    };
     let key = |tag: u16| -> Result<Key, KernelError> {
         let Some(text) = t.get_str(tag).filter(|s| !s.is_empty()) else {
             return Err(invalid("", "a key"));
         };
         Key::parse(text).map_err(|e| invalid("", &e.to_string()))
     };
-    // A node_ref is `u32` LE — the width the wire crate's command layer
-    // reads (`commands.rs`), one codec for both.
-    let node = |tag: u16| -> Result<NodeId, KernelError> {
-        le_u32(&t, tag)
-            .map(NodeId)
-            .ok_or_else(|| invalid("", "a node id (u32, 4 bytes LE)"))
-    };
+    // A node is a handle — a reference or an address — resolved at this
+    // boundary, before any check (SPEC-02 §12.64 (a), §12.66).
+    let node = |tag: u16| node_tag(&t, tag);
     let text = |tag: u16| t.get_str(tag).unwrap_or("").to_string();
     let command = match frame_type {
         FrameType::CreateNode => {
@@ -5681,10 +5845,24 @@ fn decode_command(frame_type: FrameType, payload: &[u8]) -> Result<Command, Kern
             } else {
                 None
             };
+            // The caller's reference (SPEC-02 §12.65): 16 bytes, in version
+            // 4's layout; absent, the kernel draws one.
+            let reference = match t.get(address_book::REFERENCE) {
+                None => None,
+                Some(bytes) => {
+                    Some(icelatte_wire::handle::decode_reference(bytes).map_err(|e| {
+                        invalid(
+                            "a reference is a UUID in version 4's layout, 16 bytes",
+                            &e.to_string(),
+                        )
+                    })?)
+                }
+            };
             Command::CreateNode {
                 graph: key(wire::GRAPH)?,
                 node_type: key(wire::TYPE_KEY)?,
                 parent,
+                reference,
                 attrs: initial_attrs(&t)?,
             }
         }
@@ -5738,19 +5916,19 @@ fn decode_command(frame_type: FrameType, payload: &[u8]) -> Result<Command, Kern
         // Rows and cells cross as lists of entries with the one inline
         // value codec (§7, §12.32).
         FrameType::RowAppend => {
-            let (node, set, rows) = icelatte_wire::commands::decode_row_append(&t)
+            let (set, rows) = icelatte_wire::commands::decode_row_append(&t)
                 .map_err(|e| KernelError::new(e.code, &e.hint, &e.detail))?;
             Command::RowAppend {
-                node: NodeId(node),
+                node: node(wire::NODE)?,
                 set,
                 rows,
             }
         }
         FrameType::CellsAppend => {
-            let (node, attr, cells) = icelatte_wire::commands::decode_cells_append(&t)
+            let (attr, cells) = icelatte_wire::commands::decode_cells_append(&t)
                 .map_err(|e| KernelError::new(e.code, &e.hint, &e.detail))?;
             Command::CellsAppend {
-                node: NodeId(node),
+                node: node(wire::NODE)?,
                 attr,
                 cells,
             }
@@ -5797,10 +5975,11 @@ fn decode_command(frame_type: FrameType, payload: &[u8]) -> Result<Command, Kern
                 Some(("graph", k)) => {
                     GrantTarget::Graph(Key::parse(k).map_err(|e| invalid("GRANT", &e.to_string()))?)
                 }
+                // A node target is given by an address and stored by its
+                // reference (SPEC-01 §19 DEC-70 (3); SPEC-02 §12.66).
                 Some(("node", n)) => GrantTarget::Node(
-                    n.parse::<u32>()
-                        .map(NodeId)
-                        .map_err(|e| invalid("GRANT", &e.to_string()))?,
+                    resolve_reference(references, &Handle::Address(n.to_string()))
+                        .map_err(|e| invalid("GRANT", &e.hint))?,
                 ),
                 Some(("database", "")) | None if text(wire::GRANT_TARGET) == "database" => {
                     GrantTarget::Database
@@ -5808,7 +5987,7 @@ fn decode_command(frame_type: FrameType, payload: &[u8]) -> Result<Command, Kern
                 _ => {
                     return Err(invalid(
                         "GRANT",
-                        "a target: `database`, `graph:<key>` or `node:<id>`",
+                        "a target: `database`, `graph:<key>` or `node:<address>`",
                     ));
                 }
             };

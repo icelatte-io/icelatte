@@ -16,24 +16,28 @@ mod common;
 use common::*;
 use icelatte_core::ids::NodeId;
 use icelatte_core::value::Value;
-use icelatte_tx::{Command, Kernel, Read, ReadReply, Reply, TxError};
+use icelatte_tx::{Kernel, ReadReply, TxError};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 
 fn fresh(dir: &Path) -> Kernel {
     let mut kernel = Kernel::create(dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     kernel
 }
 
 fn project(kernel: &mut Kernel, title: &str) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -49,7 +53,7 @@ fn project(kernel: &mut Kernel, title: &str) -> NodeId {
 
 fn titles(kernel: &mut Kernel) -> Vec<String> {
     match kernel
-        .read(
+        .read_slots(
             0,
             &Read::Snapshot {
                 graph: None,

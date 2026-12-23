@@ -24,7 +24,9 @@ use icelatte_schema::entities::{
 };
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{Command, EventKind, Kernel, Reply, Row, codes};
+use icelatte_tx::{EventKind, Kernel, Row, codes};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::path::{Path, PathBuf};
 
 fn create(
@@ -34,10 +36,11 @@ fn create(
     attrs: Vec<(&str, Value)>,
 ) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent: parent.map(NodeId),
@@ -53,7 +56,7 @@ fn create(
 
 fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -68,7 +71,7 @@ fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
 fn fresh(dir: &Path) -> Kernel {
     let mut kernel = Kernel::create(dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     kernel
 }
@@ -122,22 +125,25 @@ fn pick(rng: &mut Rng, nodes: &[NodeId]) -> NodeId {
 }
 
 /// One random command over the world so far.
-fn sample(rng: &mut Rng, world: &World) -> Command {
+fn sample(rng: &mut Rng, world: &World, kernel: &Kernel) -> Command {
     let all = world.all();
     match rng.below(100) {
         0..=5 => Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key("project"),
             parent: None,
             attrs: vec![],
         },
         6..=17 => Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key("task"),
             parent: Some(pick(rng, &world.projects)),
             attrs: vec![],
         },
         18..=25 if !world.tasks.is_empty() => Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key("subtask"),
             parent: Some(pick(rng, &world.tasks)),
@@ -166,7 +172,7 @@ fn sample(rng: &mut Rng, world: &World) -> Command {
         56..=61 => Command::AttrSet {
             node: pick(rng, &world.tasks),
             attr: key("owner"),
-            value: Value::NodeRef(pick(rng, &world.projects)),
+            value: Value::NodeRef(kernel.reference_of(pick(rng, &world.projects)).unwrap()),
         },
         62..=69 => Command::RowAppend {
             node: pick(rng, &world.tasks),
@@ -233,24 +239,32 @@ fn run_log(dir: &Path, seed: u64, ops: usize) -> (String, usize) {
     // A deterministic head so every sampler arm has something to pick.
     for _ in 0..2 {
         let cmd = Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key("project"),
             parent: None,
             attrs: vec![],
         };
-        match kernel.execute(0, &subject(), &cmd).expect("head project") {
+        match kernel
+            .execute_slots(0, &subject(), &cmd)
+            .expect("head project")
+        {
             Reply::Created(id) => world.projects.push(id),
             other => panic!("{other:?}"),
         }
     }
     for _ in 0..3 {
         let cmd = Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key("task"),
             parent: Some(world.projects[0]),
             attrs: vec![(key("title"), Value::str("head").unwrap())],
         };
-        match kernel.execute(0, &subject(), &cmd).expect("head task") {
+        match kernel
+            .execute_slots(0, &subject(), &cmd)
+            .expect("head task")
+        {
             Reply::Created(id) => world.tasks.push(id),
             other => panic!("{other:?}"),
         }
@@ -258,8 +272,8 @@ fn run_log(dir: &Path, seed: u64, ops: usize) -> (String, usize) {
     let mut accepted = 0usize;
     let mut refused = 0usize;
     for _ in 0..ops {
-        let cmd = sample(&mut rng, &world);
-        let outcome = kernel.execute(0, &subject(), &cmd);
+        let cmd = sample(&mut rng, &world, &kernel);
+        let outcome = kernel.execute_slots(0, &subject(), &cmd);
         if let Err(err) = &outcome {
             assert_ne!(
                 err.code,
@@ -423,7 +437,7 @@ fn write_every_column_type(kernel: &mut Kernel, task: NodeId) {
         ),
     );
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -464,15 +478,16 @@ fn sft_3_1_checkpoint_reopen_restores_every_layer_exactly() {
         None,
         vec![("title", Value::str("p").unwrap())],
     );
+    let project_reference = kernel.reference_of(project).unwrap();
     let task = create(
         &mut kernel,
         "task",
         Some(project.0),
-        vec![("owner", Value::NodeRef(project))],
+        vec![("owner", Value::NodeRef(project_reference))],
     );
     write_every_column_type(&mut kernel, task);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -534,7 +549,10 @@ fn sft_3_1_checkpoint_reopen_restores_every_layer_exactly() {
     expect("sla", Value::Duration(-5));
     expect("blob", Value::bytes(vec![0u8, 1, 255, 7]).unwrap());
     expect("prio", Value::Enum(1));
-    expect("owner", Value::NodeRef(project));
+    expect(
+        "owner",
+        Value::NodeRef(reopened.reference_of(project).unwrap()),
+    );
     // The key axis kept its hole: rows at k = 0, 5, 6.
     let log_id = machine.compiled_ref().attr_ids[&key("log")];
     let ks: Vec<u64> = machine
@@ -623,13 +641,14 @@ fn lineage_of_ids_and_type_codes_survives_schema_growth_and_restart() {
         root_type("zeta", vec!["s_zebra"]),
     ];
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: epoch1 })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: epoch1 })
         .expect("epoch 1");
     let zeta = match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("g"),
                 node_type: key("zeta"),
                 parent: None,
@@ -649,7 +668,7 @@ fn lineage_of_ids_and_type_codes_survives_schema_growth_and_restart() {
         root_type("aaa", vec!["s_both"]),
     ];
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: epoch2 })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: epoch2 })
         .expect("epoch 2");
 
     // In-process: the recompile kept zeta's code and zebra's id.
@@ -671,10 +690,11 @@ fn lineage_of_ids_and_type_codes_survives_schema_growth_and_restart() {
     );
 
     let aaa = match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("g"),
                 node_type: key("aaa"),
                 parent: None,
@@ -774,15 +794,15 @@ fn guard_params_survive_restart_and_ids_are_never_reused() {
     let _ = other;
 
     kernel
-        .execute(0, &subject(), &guard_edge(project, task))
+        .execute_slots(0, &subject(), &guard_edge(project, task))
         .expect("guard 1");
     let first_aux = outgoing_auxes(&kernel, project)[0];
     // Unlink, then link again: a NEW edge id and a NEW aux id.
     kernel
-        .execute(0, &subject(), &Command::Unlink { edge: 0 })
+        .execute_slots(0, &subject(), &Command::Unlink { edge: 0 })
         .expect("unlink");
     kernel
-        .execute(0, &subject(), &guard_edge(project, task))
+        .execute_slots(0, &subject(), &guard_edge(project, task))
         .expect("guard 2");
     let arrays = kernel.state().arrays();
     assert_eq!(arrays.edge_slots(), 2, "slot 0 is kept, dead");
@@ -822,7 +842,7 @@ fn guard_params_survive_restart_and_ids_are_never_reused() {
 fn fire_guard(kernel: &mut Kernel, source: NodeId, target: NodeId) {
     for node in [target, source] {
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::Action {
@@ -867,7 +887,7 @@ fn watch_events_follow_journal_order_and_enabled_flips() {
         vec![key("agent_start"), key("spawn_sub"), key("start")]
     );
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -962,7 +982,7 @@ fn a_torn_tail_is_logged_as_a_structured_storage_event() {
     let dir = test_dir("logging");
     let mut kernel = Kernel::create(&dir, DATABASE_ID, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     set(&mut kernel, project, "amount", Value::I64(1));
@@ -1028,7 +1048,7 @@ fn the_watch_cache_floor_is_where_the_buffer_still_holds_everything() {
     small.limits.watch_buffer_events = 4;
     let mut kernel = Kernel::create(&dir, 1, small.clone()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     assert_eq!(
         kernel.watch_cache_floor(),

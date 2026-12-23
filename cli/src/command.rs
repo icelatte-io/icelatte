@@ -60,47 +60,51 @@ pub const SESSION_WORDS: [&str; 3] = ["help", "exit", "quit"];
 pub fn usage_of(verb: &str) -> Option<&'static str> {
     Some(match verb {
         "create-node" => {
-            "create-node --graph g --type t [--parent id] [attr=value …]\n    \
-             a node under a parent, or a root of a graph"
+            "create-node --graph g --type t [--parent <address>] [--reference <uuid>] [attr=value …]\n    \
+             a node under a parent, or a root of a graph; its reference is drawn, or the one given"
         }
-        "delete-node" => "delete-node <id> [--cascade] — a node; with --cascade what lies below it",
+        "delete-node" => {
+            "delete-node <address> [--cascade] — a node, by its reference; with --cascade what lies below it"
+        }
         "link" => {
             "link <src> <dst> --kind k [--aux n] [--guard s,t[,lag=ms][,predicate=<key>]]\n    \
              a dependency edge of one of the eight kinds"
         }
         "unlink" => "unlink <edge> — the dependency edge by its id",
-        "set-attr" => "set-attr <id> <attr> <value> — a scalar, an enum or a record cell",
+        "set-attr" => "set-attr <address> <attr> <value> — a scalar, an enum or a record cell",
         "append-rows" => {
-            "append-rows <id> --set s --rows \"a=1,b=2;skip=1,a=3\"\n    \
+            "append-rows <address> --set s --rows \"a=1,b=2;skip=1,a=3\"\n    \
              rows of a table set: one k for a row, the cells comma-separated"
         }
         "append-cells" => {
-            "append-cells <id> <attr> [k=]value … — cells of one vector; a bare value takes the next k"
+            "append-cells <address> <attr> [k=]value … — cells of one vector; a bare value takes the next k"
         }
         "action" => {
-            "action <id> <transition> [--actor human|agent] [--payload <record>]\n    \
+            "action <address> <transition> [--actor human|agent] [--payload <record>]\n    \
              fires a transition: the state moves only so"
         }
-        "grant" => "grant --role r --subject s --target graph:<key>|node:<id>",
-        "revoke" => "revoke --role r --subject s --target graph:<key>|node:<id>",
+        "grant" => "grant --role r --subject s --target graph:<key>|node:<address>",
+        "revoke" => "revoke --role r --subject s --target graph:<key>|node:<address>",
         "advance-time" => {
             "advance-time <to_us> — journal time, forward only; the reply lists the deadlines that fired"
         }
         "snapshot" => {
-            "snapshot [--graph g] [--subtree id] [--at-epoch lsn] — nodes, edges and the cells at k = 0, as of one epoch"
+            "snapshot [--graph g] [--subtree <address>] [--at-epoch lsn] — nodes, edges and the cells at k = 0, as of one epoch"
         }
-        "read-node" => "read-node <id> — the node, its scalars, and a preview of every vector",
+        "read-node" => "read-node <address> — the node, its scalars, and a preview of every vector",
         "cursor" => {
-            "cursor --attr a [--all | --subtree id | --graph g | --type t | --attr-presence …]\n    \
+            "cursor --attr a [--all | --subtree <address> | --graph g | --type t | --attr-presence …]\n    \
              [--where a=min..max] [--max-rows n] [--kernel k] — over the rows of a key axis;\n    \
              in a script or the shell: cursor open <flags> · cursor fetch <id> · cursor close <id>"
         }
         "blockers" => {
-            "blockers <id> — what holds the node back: guards, inhibitions, deadlines, rules"
+            "blockers <address> — what holds the node back: guards, inhibitions, deadlines, rules"
         }
-        "history" => "history <id> [--from lsn] [--to lsn] — what moved the node, with the authors",
+        "history" => {
+            "history <address> [--from lsn] [--to lsn] — what moved the node, with the authors"
+        }
         "watch" => {
-            "watch [--since lsn] [--kinds state,attr,…] [--subtree id] [--max n] — a drain of the events;\n    \
+            "watch [--since lsn] [--kinds state,attr,…] [--subtree <address>] [--max n] — a drain of the events;\n    \
              in the shell: watch sub … · watch unsub <id> · watch list"
         }
         "schema" => {

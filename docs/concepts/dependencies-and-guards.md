@@ -35,7 +35,7 @@ A source has *succeeded* when it has reached a success terminal of its state mod
 **What a deficit does.** `blockers <target>` names what holds the node back — `dependency_deficit` for the four requirement kinds, `inhibited` for a veto — with a count such as `1/3 sources satisfied`. In this version a deficit is reported and does not by itself refuse an action: a person who fires a transition by hand is answered; the engine's own firings — guards — are gated by the rules of the transition they fire.
 
 ```sh
-icelatte-cli blockers 3
+icelatte-cli blockers 00000000-0000-4000-8000-000000000004
 ```
 
 ```text
@@ -53,7 +53,7 @@ dependency_deficit  reject      KOFN dependency deficit for `reject`: 1/3 source
 A guard is the edge that lets one node's state move another's. It names a state of the source and a transition of the target:
 
 ```sh
-icelatte-cli link 1 0 --kind guard --guard done,settle
+icelatte-cli link 00000000-0000-4000-8000-000000000002 00000000-0000-4000-8000-000000000001 --kind guard --guard done,settle
 ```
 
 *A guard is evaluated whenever an input of its truth changes:* when the edge is asserted, when the source moves, and when a cell is written that the edge's predicate — or the requirements of the transition it fires — reads. So a guard is level-triggered, not an event:
@@ -80,7 +80,7 @@ rule create amount_gte_5 attr_cmp(amount,gte,5)
 ```
 
 ```sh
-icelatte-cli link 1 2 --kind guard --guard failed,auto_settle,predicate=amount_gte_5,lag=5000
+icelatte-cli link 00000000-0000-4000-8000-000000000002 00000000-0000-4000-8000-000000000003 --kind guard --guard failed,auto_settle,predicate=amount_gte_5,lag=5000
 ```
 
 ### What a guard respects

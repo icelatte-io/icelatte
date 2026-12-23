@@ -10,6 +10,25 @@ and, where a contract decision is involved, its DEC.
 
 ### Changed
 
+- **A node is named by its reference (T-430.24, DEC-70 — breaking).** Every
+  node has a reference: a UUID in the layout of version 4, drawn by the
+  kernel at the creation — the reply prints it — or given with
+  `create-node --reference <uuid>`, and never changed. Every command that
+  names a node takes it — `action`, `set-attr`, `append-rows`,
+  `append-cells`, `delete-node`, `read-node`, `blockers`, `history`,
+  `--parent`, `--subtree`, the two nodes of `link`, a grant's
+  `node:<reference>` — and every answer, event and cursor row names a node
+  by it; a number names no node any more. A reference a node already holds
+  is refused `ALREADY_EXISTS`, naming the holder; the nil UUID, and a UUID in
+  another layout, is `INVALID_KEY`. The wire protocol is 2.0: a peer of 1.x
+  is refused at HELLO with `VERSION_MISMATCH`; a request names a node by a
+  handle, an answer by the reference's 16 bytes, and every column of nodes of
+  an Arrow answer is `FixedSizeBinary(16)`. The files are of format 2: a
+  database made before is refused at open, by name, with the way out —
+  create the database again and replay its scripts. The frames of the
+  address book are of the registry; a host refuses them by name until it
+  serves them.
+
 - **The site's own files, and three pages corrected (T-430.11, DEC-64).** The
   documentation gate refuses a file of a bundle named as the documentation
   site's own files — `versions.json`, `search.json` — and a page slugged

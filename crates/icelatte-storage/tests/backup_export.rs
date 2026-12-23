@@ -58,6 +58,7 @@ fn database(name: &str) -> icelatte_tests::scratch::Scratch {
     swap_manifest(
         &db,
         &Manifest {
+            format: icelatte_storage::manifest::FORMAT,
             generation: 4,
             snapshot_id: 1,
             parts: vec![1, 2],
@@ -204,6 +205,9 @@ fn the_export_form_is_pinned_by_a_golden() {
     assert!(!export.join("EXPORT.tmp").exists());
 }
 
+/// The pinned bytes. The MANIFEST names the format of the files — `2`,
+/// since a node is named by its reference (SPEC-03 §2, §9.17 (f)) — and the
+/// snapshot header says it with it; the rest is the fixture's journal.
 const GOLDEN: &str = "\
 format = icelatte.export
 version = 1
@@ -212,9 +216,9 @@ generation = 4
 snapshot_id = 1
 created_lsn = 41
 files = 14
-bytes = 1595
-list_crc = a5ccf55b
-file = 120 a4a96261 MANIFEST
+bytes = 1606
+list_crc = beb24c71
+file = 131 490ef901 MANIFEST
 file = 132 970046a5 journal/000000000001.log
 file = 148 1f39dae8 journal/000000000002.log
 file = 148 c7e1ae3f journal/000000000003.log
@@ -227,7 +231,7 @@ file = 149 16e18563 journal/000000000009.log
 file = 32 48674bc7 machine.v1
 file = 9 e3069283 parts/000000000001.lpart
 file = 23 a21fd107 parts/000000000002.lpart
-file = 124 21e33d6d snapshot.v1
+file = 124 1361f842 snapshot.v1
 ";
 
 /// Only the live set leaves: the MANIFEST, every segment, the snapshot's

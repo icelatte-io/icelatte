@@ -52,6 +52,15 @@ interleave frames with duplicate LSNs and a corrupt journal is refused, never he
   drawn by the kernel from the operating system's secure source through an option, or
   supplied by the caller; a journaled fact field (SPEC-01 §19 DEC-70 (1); SPEC-03 §9.17
   (b), (e)).
+- **[D]** A seeded source — the determinism oracle's — answers a reference as a function of
+  the seed and of the creation's position, and never below the floor it is asked with, how
+  many nodes the database was ever given: two fresh databases fed one seed and one sequence
+  of commands leave the same bytes, a creation that was rolled back never makes the next
+  one repeat a reference, and a database reopened under one draws none a committed node
+  holds (SPEC-03 §9.17 (e); `T-430.24`).
+- **[S]** The protocol is 2.0 and the files are of format 2 from the reference on: a peer of
+  1.x is refused at HELLO, a database of the former format at open, each by name (SPEC-02
+  §12.64; SPEC-03 §9.17 (f)).
 - **[S]** Every node has a **name** — the key grammar, not a reserved word of the command
   grammar, unique among the children of one parent (for a root, among the roots of its
   graph); changed by `rename node` alone (SPEC-01 §19 DEC-70 (2); SPEC-02 §12.65).

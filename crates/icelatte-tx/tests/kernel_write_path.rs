@@ -27,9 +27,9 @@ use icelatte_engine::dispatch::kinds;
 use icelatte_schema::entities::ActorClass;
 use icelatte_schema::key::Key;
 use icelatte_storage::journal::{self, RecordKind};
-use icelatte_tx::{
-    Command, Kernel, KernelError, Record, RecordData, Reply, Row, Subject, TxnLsns, codes,
-};
+use icelatte_tx::{Kernel, KernelError, Record, RecordData, Row, Subject, TxnLsns, codes};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::path::Path;
 
 fn create(
@@ -39,10 +39,11 @@ fn create(
     attrs: Vec<(&str, Value)>,
 ) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent: parent.map(NodeId),
@@ -58,7 +59,7 @@ fn create(
 
 fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
     let reply = kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -74,7 +75,7 @@ fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
 /// `set`, but as another session (explicit txns are per session).
 fn set_as(kernel: &mut Kernel, session: u64, node: NodeId, attr: &str, value: Value) {
     kernel
-        .execute(
+        .execute_slots(
             session,
             &Subject::trusted("other-session"),
             &Command::AttrSet {
@@ -87,7 +88,7 @@ fn set_as(kernel: &mut Kernel, session: u64, node: NodeId, attr: &str, value: Va
 }
 
 fn action(kernel: &mut Kernel, node: NodeId, transition: &str) -> Result<Reply, KernelError> {
-    kernel.execute(
+    kernel.execute_slots(
         0,
         &subject(),
         &Command::Action {
@@ -100,7 +101,7 @@ fn action(kernel: &mut Kernel, node: NodeId, transition: &str) -> Result<Reply, 
 }
 
 fn delete(kernel: &mut Kernel, node: NodeId, cascade: bool) -> Result<Reply, KernelError> {
-    kernel.execute(0, &subject(), &Command::DeleteNode { node, cascade })
+    kernel.execute_slots(0, &subject(), &Command::DeleteNode { node, cascade })
 }
 
 fn refused<T: std::fmt::Debug>(result: Result<T, KernelError>, code: u16) -> KernelError {
@@ -155,7 +156,7 @@ fn wpt_5_2_txn_atomicity_none_applied_and_error_names_the_failing_command() {
     let dir = test_dir("wpt_5_2");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let live_before = digest(kernel.state());
@@ -175,10 +176,11 @@ fn wpt_5_2_txn_atomicity_none_applied_and_error_names_the_failing_command() {
 
     // Command 2 — the middle one — is invalid; command 3 never runs.
     let err = refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("no_such_type"),
                 parent: Some(project),
@@ -224,7 +226,7 @@ fn explicit_txn_commits_as_one_journal_txn_with_one_lsn_range() {
     let dir = test_dir("txn_commit");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let lsn_before = kernel.last_lsn();
@@ -239,7 +241,13 @@ fn explicit_txn_commits_as_one_journal_txn_with_one_lsn_range() {
     );
     set(&mut kernel, task, "amount", Value::I64(3));
     // Command 3 references the node command 1 created inside the txn.
-    set(&mut kernel, task, "owner", Value::NodeRef(project));
+    let project_reference = kernel.reference_of(project).unwrap();
+    set(
+        &mut kernel,
+        task,
+        "owner",
+        Value::NodeRef(project_reference),
+    );
     assert_eq!(
         kernel.last_lsn(),
         lsn_before,
@@ -296,7 +304,7 @@ fn txn_rollback_nesting_and_conflict() {
     let dir = test_dir("txn_controls");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let live_before = digest(kernel.state());
@@ -363,7 +371,7 @@ fn wpt_7_1_row_append_batch_is_one_journal_record_and_gaps_survive() {
     let dir = test_dir("wpt_7_1");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project.0), vec![]);
@@ -383,7 +391,7 @@ fn wpt_7_1_row_append_batch_is_one_journal_record_and_gaps_survive() {
         })
         .collect();
     let reply = kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -484,7 +492,7 @@ fn wpt_7_3_cascade_guard_and_ordered_del_vertex_records() {
     let dir = test_dir("wpt_7_3");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project.0), vec![]);
@@ -500,7 +508,7 @@ fn wpt_7_3_cascade_guard_and_ordered_del_vertex_records() {
         assert!(!kernel.state().arrays().is_alive(node));
     }
     let txns = journal_txns(&dir);
-    let deletes: Vec<u32> = txns
+    let deletes: Vec<icelatte_core::ids::NodeRef> = txns
         .last()
         .expect("delete txn")
         .2
@@ -510,9 +518,11 @@ fn wpt_7_3_cascade_guard_and_ordered_del_vertex_records() {
             other => panic!("expected DelVertex, got {other:?}"),
         })
         .collect();
+    // Children before parents — each by its reference (SPEC-03 §9.17).
+    let named = |node: NodeId| kernel.reference_of(node).unwrap();
     assert_eq!(
         deletes,
-        vec![subtask.0, task.0, project.0],
+        vec![named(subtask), named(task), named(project)],
         "children before parents"
     );
 
@@ -530,12 +540,12 @@ fn cascade_delete_removes_incident_edges_first() {
     let dir = test_dir("cascade_edges");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let p1 = create(&mut kernel, "project", None, vec![]);
     let p2 = create(&mut kernel, "project", None, vec![]);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -580,7 +590,7 @@ fn wpt_7_4_action_error_shape_then_success() {
     let dir = test_dir("wpt_7_4");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(
@@ -603,7 +613,13 @@ fn wpt_7_4_action_error_shape_then_success() {
     );
 
     set(&mut kernel, task, "amount", Value::I64(20));
-    set(&mut kernel, task, "owner", Value::NodeRef(project));
+    let project_reference = kernel.reference_of(project).unwrap();
+    set(
+        &mut kernel,
+        task,
+        "owner",
+        Value::NodeRef(project_reference),
+    );
     let reply = action(&mut kernel, task, "close").expect("same command now succeeds");
     assert_eq!(
         reply,
@@ -631,7 +647,7 @@ fn sgt_9_2_state_motion_is_one_journaled_action_record() {
     let dir = test_dir("sgt_9_2");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project.0), vec![]);
@@ -647,7 +663,7 @@ fn sgt_9_2_state_motion_is_one_journaled_action_record() {
         Value::str("kernel assembly").unwrap(),
     );
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -674,7 +690,7 @@ fn sgt_9_2_state_motion_is_one_journaled_action_record() {
     else {
         panic!("last record must be an ACTION");
     };
-    assert_eq!(*node, task.0);
+    assert_eq!(*node, kernel.reference_of(task).unwrap());
     assert_eq!(*transition, key("agent_start"));
     assert_eq!(*actor, ActorClass::Agent);
     assert_eq!(subject, "test-subject");
@@ -691,7 +707,7 @@ fn sgt_9_5_spawn_effect_journals_engine_add_vertex_in_same_txn() {
     let dir = test_dir("sgt_9_5");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project.0), vec![]);
@@ -736,7 +752,9 @@ fn sgt_9_5_spawn_effect_journals_engine_add_vertex_in_same_txn() {
             node_type,
             authored: icelatte_tx::records::Author::Engine,
             ..
-        } if *node == child.0 && *parent == task.0 && node_type == &key("subtask")
+        } if *node == kernel.reference_of(child).unwrap()
+            && *parent == kernel.reference_of(task).unwrap()
+            && node_type == &key("subtask")
     ));
 
     let live = digest(kernel.state());
@@ -760,7 +778,7 @@ fn sft_6_4_append_after_torn_tail_continues_gap_free() {
     let dir = test_dir("sft_6_4");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(
         &mut kernel,
@@ -824,7 +842,7 @@ fn cell_conformance_refusals_leave_the_store_untouched() {
     let dir = test_dir("conformance");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project.0), vec![]);
@@ -834,7 +852,7 @@ fn cell_conformance_refusals_leave_the_store_untouched() {
     // SGT-1.1: write with an undeclared attribute key → SCHEMA (R6), DB
     // state unchanged (epoch + node cell count).
     let err = refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -858,7 +876,7 @@ fn cell_conformance_refusals_leave_the_store_untouched() {
     );
     // Type mismatch.
     refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -871,7 +889,7 @@ fn cell_conformance_refusals_leave_the_store_untouched() {
     );
     // ATTR_SET on a vector column → NOT_APPENDABLE.
     refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -885,7 +903,7 @@ fn cell_conformance_refusals_leave_the_store_untouched() {
     // R7: increasing attribute accepts no lower value.
     set(&mut kernel, task, "amount", Value::I64(10));
     let err = refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -908,7 +926,7 @@ fn cell_conformance_refusals_leave_the_store_untouched() {
     );
     // R12: k at or below the axis max.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CellsAppend {
@@ -919,7 +937,7 @@ fn cell_conformance_refusals_leave_the_store_untouched() {
         )
         .expect("append");
     let err = refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::CellsAppend {
@@ -946,7 +964,7 @@ fn state_lock_refuses_writes_to_the_locked_set_only() {
     let dir = test_dir("state_lock");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(
@@ -959,7 +977,7 @@ fn state_lock_refuses_writes_to_the_locked_set_only() {
     action(&mut kernel, task, "start").expect("start → running (the locked state)");
 
     let err = refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -985,7 +1003,7 @@ fn state_lock_refuses_writes_to_the_locked_set_only() {
         "the locked write did not land"
     );
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CellsAppend {
@@ -1004,16 +1022,17 @@ fn node_ref_target_cannot_be_deleted_while_referenced() {
     let dir = test_dir("node_ref");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let owner = create(&mut kernel, "project", None, vec![]);
     let other = create(&mut kernel, "project", None, vec![]);
     // The referencing node sits OUTSIDE the owner's subtree.
+    let owner_reference = kernel.reference_of(owner).unwrap();
     let task = create(
         &mut kernel,
         "task",
         Some(other.0),
-        vec![("owner", Value::NodeRef(owner))],
+        vec![("owner", Value::NodeRef(owner_reference))],
     );
     for cascade in [false, true] {
         let err = refused(delete(&mut kernel, owner, cascade), codes::HAS_DEPENDENTS);
@@ -1024,7 +1043,8 @@ fn node_ref_target_cannot_be_deleted_while_referenced() {
     }
     assert!(kernel.state().arrays().is_alive(owner));
     // Point the reference elsewhere, then the owner goes.
-    set(&mut kernel, task, "owner", Value::NodeRef(other));
+    let other_reference = kernel.reference_of(other).unwrap();
+    set(&mut kernel, task, "owner", Value::NodeRef(other_reference));
     delete(&mut kernel, owner, true).expect("delete once unreferenced");
     assert!(!kernel.state().arrays().is_alive(owner));
 }
@@ -1038,7 +1058,7 @@ fn structure_refusals_follow_the_hint_law() {
     let dir = test_dir("hints");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let lsn_before = kernel.last_lsn();
     let project = create(&mut kernel, "project", None, vec![]);
@@ -1046,10 +1066,11 @@ fn structure_refusals_follow_the_hint_law() {
 
     // Containment: a task cannot nest under another task's parent slot.
     let err = refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("subtask"),
                 parent: Some(project),
@@ -1061,10 +1082,11 @@ fn structure_refusals_follow_the_hint_law() {
     assert!(err.hint.contains("requires parent type `task`"), "{err}");
     // A child type created as a root.
     refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("task"),
                 parent: None,
@@ -1075,10 +1097,11 @@ fn structure_refusals_follow_the_hint_law() {
     );
     // Unknown graph / type.
     let err = refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("no_graph"),
                 node_type: key("project"),
                 parent: None,
@@ -1092,7 +1115,7 @@ fn structure_refusals_follow_the_hint_law() {
     let a = create(&mut kernel, "task", Some(project.0), vec![]);
     let b = create(&mut kernel, "task", Some(other.0), vec![]);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -1105,7 +1128,7 @@ fn structure_refusals_follow_the_hint_law() {
         )
         .expect("link a→b");
     let err = refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -1137,13 +1160,13 @@ fn one_key_axis_per_node_spans_every_table_set() {
     let dir = test_dir("one_key_axis");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project.0), vec![]);
     let append = |kernel: &mut Kernel, set: &str, attr: &str, values: &[i64]| -> u64 {
         match kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::RowAppend {
@@ -1211,12 +1234,13 @@ fn an_oversized_record_is_refused_before_anything_is_journaled() {
     let mut limits = limits();
     limits.journal_max_record_bytes = 4 * 1024;
     let limited = KernelOptions {
+        reference_source: icelatte_tx::state::os_reference_source(),
         limits,
         ..options()
     };
     let mut kernel = Kernel::create(&dir, 1, limited.clone()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project.0), vec![]);
@@ -1233,11 +1257,11 @@ fn an_oversized_record_is_refused_before_anything_is_journaled() {
     let lsn0 = kernel.last_lsn();
 
     kernel
-        .execute(0, &subject(), &batch(50))
+        .execute_slots(0, &subject(), &batch(50))
         .expect("a small batch fits");
     let lsn1 = kernel.last_lsn();
     let err = kernel
-        .execute(0, &subject(), &batch(1000))
+        .execute_slots(0, &subject(), &batch(1000))
         .expect_err("too large");
     assert_eq!(err.code, codes::LIMIT_EXCEEDED, "{err}");
     assert!(err.detail.contains("journal record limit"), "{err}");
@@ -1250,9 +1274,11 @@ fn an_oversized_record_is_refused_before_anything_is_journaled() {
 
     // Inside an explicit txn the command is refused and the txn aborted.
     kernel.begin_txn(0).expect("begin");
-    kernel.execute(0, &subject(), &batch(10)).expect("fits");
+    kernel
+        .execute_slots(0, &subject(), &batch(10))
+        .expect("fits");
     let err = kernel
-        .execute(0, &subject(), &batch(1000))
+        .execute_slots(0, &subject(), &batch(1000))
         .expect_err("too large");
     assert_eq!(err.code, codes::LIMIT_EXCEEDED);
     assert!(!kernel.in_txn(0), "the failing command aborts the txn");
@@ -1278,7 +1304,7 @@ fn a_graph_with_live_nodes_cannot_be_dropped() {
     let dir = test_dir("drop_graph");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project.0), vec![]);
@@ -1286,7 +1312,7 @@ fn a_graph_with_live_nodes_cannot_be_dropped() {
         ops: vec![icelatte_schema::txn::SchemaOp::DropGraph { key: key("pm") }],
     };
     let err = kernel
-        .execute(0, &subject(), &drop_pm())
+        .execute_slots(0, &subject(), &drop_pm())
         .expect_err("live nodes");
     assert_eq!(err.code, codes::R13_IN_USE, "{err}");
     assert!(
@@ -1301,7 +1327,7 @@ fn a_graph_with_live_nodes_cannot_be_dropped() {
     );
 
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -1311,7 +1337,7 @@ fn a_graph_with_live_nodes_cannot_be_dropped() {
         )
         .expect("drain");
     kernel
-        .execute(0, &subject(), &drop_pm())
+        .execute_slots(0, &subject(), &drop_pm())
         .expect("drained: the drop succeeds");
     assert!(kernel.state().schema.catalog.graphs.is_empty());
     // The refused drop bumped nothing: install (1), then the accepted drop (2).
@@ -1326,16 +1352,17 @@ fn ed_96_create_node_with_nonexistent_or_deleted_parent_is_not_found_never_a_pan
     let dir = test_dir("ed-96-parent");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
 
     // Empty database: parent 0 and parent 999 are both out of bounds.
     for bad in [0u32, 999] {
         let err = kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::CreateNode {
+                    reference: None,
                     graph: key("pm"),
                     node_type: key("task"),
                     parent: Some(NodeId(bad)),
@@ -1349,7 +1376,7 @@ fn ed_96_create_node_with_nonexistent_or_deleted_parent_is_not_found_never_a_pan
     // Deleted parent: also NOT_FOUND.
     let project = create(&mut kernel, "project", None, vec![]);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -1359,10 +1386,11 @@ fn ed_96_create_node_with_nonexistent_or_deleted_parent_is_not_found_never_a_pan
         )
         .expect("delete project");
     let err = kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("task"),
                 parent: Some(project),

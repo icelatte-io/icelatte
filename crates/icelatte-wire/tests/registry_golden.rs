@@ -12,6 +12,7 @@ use icelatte_wire::commands::tags as write;
 use icelatte_wire::control::operator_tags as operator;
 use icelatte_wire::control::tags as control;
 use icelatte_wire::frame::{Frame, FrameType};
+use icelatte_wire::handle::address_book;
 use icelatte_wire::handshake::Capabilities;
 use icelatte_wire::reads::arrow_tags as arrow;
 use icelatte_wire::reads::cursor_tags as cursor;
@@ -225,6 +226,26 @@ const NOTICE: &[(u16, u16, &str)] = &[
     (notice::WATCH_ID, 0x0171, "notice: watch_id"),
 ];
 
+/// §12.65: the address book's block of tags — one block, so that an SDK
+/// holds one enum.
+const ADDRESS_BOOK: &[(u16, u16, &str)] = &[
+    (address_book::NAME, 0x01C0, "address book: name"),
+    (address_book::REFERENCE, 0x01C1, "address book: reference"),
+    (address_book::ALIAS, 0x01C2, "address book: alias"),
+    (address_book::PATH, 0x01C3, "address book: path"),
+    (
+        address_book::CONTEXT_KEY,
+        0x01C4,
+        "address book: context_key",
+    ),
+    (
+        address_book::CONTEXT_VALUE,
+        0x01C5,
+        "address book: context_value",
+    ),
+    (address_book::CONTEXT, 0x01C6, "address book: context"),
+];
+
 const CODES: &[(u16, u16, &str)] = &[
     (codes::AUTH_FAILED, 0x0301, "AUTH_FAILED"),
     (codes::FORBIDDEN, 0x0302, "FORBIDDEN"),
@@ -256,6 +277,13 @@ const CODES: &[(u16, u16, &str)] = &[
     (codes::IN_USE, 0x031C, "IN_USE"),
     (codes::INTERNAL, 0x03FF, "INTERNAL"),
 ];
+
+/// The test's naming: a slot names the reference whose low 32 bits it is.
+fn names(slot: u32) -> Result<icelatte_core::ids::NodeRef, icelatte_wire::arrow::PayloadError> {
+    Ok(icelatte_core::ids::NodeRef::from_random_bits(u128::from(
+        slot,
+    )))
+}
 
 fn check(name: &str, table: &[(u16, u16, &str)]) -> Vec<u16> {
     let mut numbers = Vec::new();
@@ -292,6 +320,7 @@ fn every_number_is_the_specs() {
     check("node", NODE);
     check("arrow", ARROW);
     check("notice", NOTICE);
+    check("address book", ADDRESS_BOOK);
     check("operator", OPERATOR);
     check("codes", CODES);
     for (code, _, name) in CODES {
@@ -538,7 +567,9 @@ fn the_event_references_are_the_registry() {
             cancelled: vec![icelatte_core::ids::NodeId(3)],
             armed: Some(icelatte_schema::key::Key::parse("linger").expect("a key")),
         },
-    );
+        &names,
+    )
+    .expect("every node of the event is named");
     let mut keys = written.keys();
     keys.sort();
     assert_eq!(keys, numbers, "every reference, under its own number");
@@ -550,7 +581,10 @@ fn the_event_references_are_the_registry() {
     assert_eq!(read.from.as_deref(), Some("open"));
     assert_eq!(read.actor_class.as_deref(), Some("guard"));
     assert_eq!(read.what.as_deref(), Some("edge_linked"));
-    assert_eq!(read.cancel_siblings, vec![3]);
+    assert_eq!(
+        read.cancel_siblings,
+        vec![icelatte_core::ids::NodeRef::from_random_bits(3)]
+    );
     assert_eq!(read.armed.as_deref(), Some("linger"));
 }
 
@@ -648,6 +682,9 @@ fn frame_types_are_the_registry() {
         (FrameType::TxnBegin, 0x10),
         (FrameType::TxnCommit, 0x11),
         (FrameType::TxnRollback, 0x12),
+        // §12.65, DEC-70: the address book — the context, and the three
+        // verbs on a node's name, its place and its alias.
+        (FrameType::Context, 0x13),
         (FrameType::CreateNode, 0x20),
         (FrameType::DeleteNode, 0x21),
         (FrameType::Link, 0x22),
@@ -658,6 +695,9 @@ fn frame_types_are_the_registry() {
         (FrameType::Action, 0x27),
         (FrameType::Grant, 0x28),
         (FrameType::Revoke, 0x29),
+        (FrameType::RenameNode, 0x2A),
+        (FrameType::MoveNode, 0x2B),
+        (FrameType::SetAlias, 0x2C),
         (FrameType::Snapshot, 0x30),
         (FrameType::NodeRead, 0x31),
         (FrameType::CursorOpen, 0x32),
@@ -769,7 +809,7 @@ fn the_inline_value_codec_is_the_registry() {
         Value::Timestamp(5),
         Value::Duration(6),
         Value::bytes(vec![1, 2]).expect("bytes"),
-        Value::NodeRef(icelatte_core::ids::NodeId(9)),
+        Value::NodeRef(icelatte_core::ids::NodeRef::from_random_bits(9)),
         Value::Enum(4),
         record,
     ] {

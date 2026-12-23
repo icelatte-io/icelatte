@@ -12,7 +12,7 @@
 //! | `6` | timestamp | i64, microseconds since the Unix epoch, UTC |
 //! | `7` | duration | i64, microseconds |
 //! | `8` | bytes | raw, the rest of the value |
-//! | `9` | node_ref | `u32` |
+//! | `9` | node_ref | `u8` form, then the reference's 16 bytes (`form = 0`): a handle (SPEC-02 §12.64 (a)) |
 //! | `10` | enum | `u8`: the index into the enum type's values in declaration order — the attribute's type names the enum |
 //! | `11` | record | `u8` declared field count, `u64` presence bits, then each present field in position order |
 //!
@@ -48,7 +48,7 @@ pub const TYPE_BYTES: [u8; 11] = [
 fn width(ty: u8) -> Option<usize> {
     match ty {
         BOOL | ENUM => Some(1),
-        NODE_REF => Some(4),
+        NODE_REF => Some(17),
         I64 | F64 | TIMESTAMP | DURATION => Some(8),
         DECIMAL => Some(18),
         _ => None,
@@ -70,6 +70,10 @@ pub enum ValueError {
     Cell(String),
     /// A record's bytes do not describe its fields.
     Record(&'static str),
+    /// A handle's form byte is none of the registry's.
+    Handle {
+        form: u8,
+    },
 }
 
 impl fmt::Display for ValueError {
@@ -87,6 +91,12 @@ impl fmt::Display for ValueError {
             Self::NotUtf8 => write!(f, "string: the bytes are not utf8"),
             Self::Cell(reason) => write!(f, "{reason}"),
             Self::Record(what) => write!(f, "record: {what}"),
+            Self::Handle { form } => {
+                write!(
+                    f,
+                    "handle: form {form} is none of the registry's (0 a reference)"
+                )
+            }
         }
     }
 }
@@ -141,9 +151,13 @@ pub fn decode_inline(bytes: &[u8]) -> Result<Value, ValueError> {
         TIMESTAMP => Ok(Value::Timestamp(i64::from_le_bytes(fixed::<8>(ty, body)?))),
         DURATION => Ok(Value::Duration(i64::from_le_bytes(fixed::<8>(ty, body)?))),
         BYTES => Value::bytes(body).map_err(cell),
-        NODE_REF => Ok(Value::NodeRef(icelatte_core::ids::NodeId(
-            u32::from_le_bytes(fixed::<4>(ty, body)?),
-        ))),
+        NODE_REF => {
+            let [form, reference @ ..] = fixed::<17>(ty, body)?;
+            if form != crate::handle::FORM_REFERENCE {
+                return Err(ValueError::Handle { form });
+            }
+            Ok(Value::NodeRef(icelatte_core::ids::NodeRef(reference)))
+        }
         ENUM => body
             .first()
             .map(|i| Value::Enum(*i))
@@ -274,7 +288,8 @@ pub fn encode_inline(value: &Value, out: &mut Vec<u8>) {
         }
         Value::NodeRef(n) => {
             out.push(NODE_REF);
-            out.extend_from_slice(&n.0.to_le_bytes());
+            out.push(crate::handle::FORM_REFERENCE);
+            out.extend_from_slice(&n.0);
         }
         Value::Enum(i) => {
             out.push(ENUM);
@@ -333,7 +348,7 @@ pub fn inline(value: &Value) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use icelatte_core::ids::NodeId;
+    use icelatte_core::ids::NodeRef;
 
     fn round_trip(value: Value) {
         let bytes = inline(&value);
@@ -359,7 +374,7 @@ mod tests {
         round_trip(Value::Timestamp(1_700_000_000_000_123));
         round_trip(Value::Duration(-7));
         round_trip(Value::bytes(vec![0, 255, 7]).expect("bytes"));
-        round_trip(Value::NodeRef(NodeId(42)));
+        round_trip(Value::NodeRef(NodeRef::from_random_bits(42)));
         round_trip(Value::Enum(0));
         round_trip(Value::Enum(255));
     }
@@ -390,7 +405,7 @@ mod tests {
                 record(&[(0, Value::Decimal(Decimal::new(7, 5, 2).expect("decimal")))]),
             ),
             (3, Value::Enum(3)),
-            (4, Value::NodeRef(NodeId(1))),
+            (4, Value::NodeRef(NodeRef::from_random_bits(1))),
         ]));
         let inner = record(&[(0, record(&[]))]);
         round_trip(record(&[(3, inner)]));
@@ -409,7 +424,7 @@ mod tests {
             Value::Timestamp(1),
             Value::Duration(1),
             Value::bytes([1]).expect("bytes"),
-            Value::NodeRef(NodeId(1)),
+            Value::NodeRef(NodeRef::from_random_bits(1)),
             Value::Enum(1),
             record(&[]),
         ];

@@ -426,6 +426,8 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
             "--format",
             "json",
             "create-node",
+            "--reference",
+            "00000000-0000-4000-8000-000000000000",
             "--graph",
             "pm",
             "--type",
@@ -435,12 +437,12 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
     );
     assert_eq!(code, 0, "create-node over TCP+TLS: {err}");
     let created: Json = serde_json::from_str(out.trim()).expect("json");
-    assert_eq!(created["node"], 0);
+    assert_eq!(created["node"], reference(0));
 
     // 2. Streaming `script -` over UDS SCRAM with multi-line txn.
     let script_in = "txn begin\n\
-                     create-node --graph pm --type task --parent 0 title=StreamTask\n\
-                     set-attr 1 amount 99\n\
+                     create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=StreamTask\n\
+                     set-attr 00000000-0000-4000-8000-000000000001 amount 99\n\
                      txn commit\n";
     let (code, out, err) = run_bin(
         &cli_bin(),
@@ -481,7 +483,16 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
     assert_eq!(sub_json["subscribed"], true, "{sub_json}");
 
     // Second client process fires action over UDS; shell over TCP+TLS sees it LIVE!
-    let (code, _, err) = run_cli(&pw_env, &["--connect", &uds_url, "action", "1", "start"]);
+    let (code, _, err) = run_cli(
+        &pw_env,
+        &[
+            "--connect",
+            &uds_url,
+            "action",
+            "00000000-0000-4000-8000-000000000001",
+            "start",
+        ],
+    );
     assert_eq!(code, 0, "action over UDS: {err}");
 
     let deadline = Instant::now() + STEP_TIMEOUT;
@@ -497,7 +508,7 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
             };
             if v["event"] == "watch"
                 && v["kind"] == "action"
-                && v["node"] == 1
+                && v["node"] == reference(1)
                 && v["transition"] == "start"
             {
                 saw_live_action = line;
@@ -1070,13 +1081,19 @@ fn snapshot_rows(out: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The titles a snapshot holds, by node.
-fn titles(rows: &[Json]) -> BTreeMap<u64, String> {
+/// The reference of the node a test calls `k`: a UUID in version 4's layout
+/// whose random bits are `k` (SPEC-01 §19 DEC-70 (1)).
+fn reference(k: u64) -> String {
+    icelatte_core::ids::NodeRef::from_random_bits(u128::from(k)).text()
+}
+
+/// The titles a snapshot holds, by the reference of the node holding them.
+fn titles(rows: &[Json]) -> BTreeMap<String, String> {
     rows.iter()
         .filter(|row| row["kind"] == "scalar" && row["attr"] == "title")
         .map(|row| {
             (
-                row["node"].as_u64().expect("a node"),
+                row["node"].as_str().expect("a node").to_string(),
                 row["value"].as_str().expect("a title").to_string(),
             )
         })
@@ -1085,24 +1102,27 @@ fn titles(rows: &[Json]) -> BTreeMap<u64, String> {
 
 /// Two databases take two writers at once over one running `icelatte serve`
 /// (TASKS.md T-426). A database is an isolated storage domain — its own
-/// catalog, journal and node-id space (MODEL §1, SPEC-03 §1) — and a session
+/// catalog, journal and reference space (MODEL §1, SPEC-03 §1) — and a session
 /// is bound to the database its HELLO named (SPEC-02 §3, §12.54). `alpha`
 /// and `beta` are created over the wire on one Host (§12.56: born owned,
 /// served at once), and then:
 ///
 /// 1. a writer on each opens a transaction — both open at once — and each
-///    database's first node is its own node 0;
+///    database's first node takes the same reference: a reference is unique
+///    in one database, and two databases are two spaces (SPEC-01 §19
+///    DEC-70 (1));
 /// 2. while alpha's transaction stays open, beta commits and reads its own
 ///    write back: an open transaction in one database holds the other
 ///    neither up nor back. A reader of alpha sees nothing yet: alpha's write
-///    is not committed, and beta's node 0 is not alpha's;
-/// 3. alpha commits — its transaction was open all along — and node 0 is
-///    `Alpha0` through alpha and `Beta0` through beta;
+///    is not committed, and beta's node — the same reference — is not
+///    alpha's;
+/// 3. alpha commits — its transaction was open all along — and the reference
+///    is `Alpha0` through alpha and `Beta0` through beta;
 /// 4. the two writers write at the same time, each on its own thread: every
-///    answer names the node its own database gave, and the two runs of node
-///    ids are the same numbers in two databases;
-/// 5. an action on alpha moves alpha's node and leaves beta's node, the
-///    same number, where it was;
+///    answer names the node its own database gave, and one reference is
+///    given to a node in each database;
+/// 5. an action on alpha moves alpha's node and leaves beta's node — the
+///    same reference, another node — where it was;
 /// 6. alpha's writes do not move beta's journal: beta's `last_lsn` is the
 ///    same before and after;
 /// 7. a watch on alpha hears nothing of beta's writes and exactly one event
@@ -1143,8 +1163,10 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
 
     // Two databases over the wire, on the one Host: born owned, served at
     // once, each with the schema of its own catalog.
-    let mut expected_alpha = BTreeMap::new();
-    let mut expected_beta = BTreeMap::new();
+    let (mut expected_alpha, mut expected_beta): (
+        BTreeMap<String, String>,
+        BTreeMap<String, String>,
+    ) = (BTreeMap::new(), BTreeMap::new());
     for (key, id) in [("alpha", 2), ("beta", 3)] {
         let (code, out, err) = once(&url("demo"), &["database", "create", key]);
         assert_eq!(code, 0, "database create {key}: {err}");
@@ -1174,20 +1196,29 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
             "{name}: both transactions are open at once"
         );
     }
+    // The two databases give one reference to two nodes: a reference is
+    // unique in a database, and two databases are two spaces (SPEC-01 §19
+    // DEC-70 (1)) — `reference(k)` is alpha's node `k` and beta's.
     assert_eq!(
         command(
             &mut alpha,
-            "create-node --graph pm --type project title=Alpha0"
+            &format!(
+                "create-node --reference {} --graph pm --type project title=Alpha0",
+                reference(0)
+            )
         )["node"],
-        0
+        reference(0)
     );
     assert_eq!(
         command(
             &mut beta,
-            "create-node --graph pm --type project title=Beta0"
+            &format!(
+                "create-node --reference {} --graph pm --type project title=Beta0",
+                reference(0)
+            )
         )["node"],
-        0,
-        "each database's first node is its own node 0"
+        reference(0),
+        "each database's first node is its own"
     );
 
     // 2. Beta commits and goes on writing while alpha's transaction stays open.
@@ -1199,12 +1230,19 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
     assert_eq!(
         command(
             &mut beta,
-            "create-node --graph pm --type task --parent 0 title=Beta1"
+            &format!(
+                "create-node --reference {} --graph pm --type task --parent {} title=Beta1",
+                reference(1),
+                reference(0)
+            )
         )["node"],
-        1
+        reference(1)
     );
-    assert_eq!(command(&mut beta, "set-attr 1 amount 11")["set"], true);
-    let read = command(&mut beta, "read-node 1");
+    assert_eq!(
+        command(&mut beta, &format!("set-attr {} amount 11", reference(1)))["set"],
+        true
+    );
+    let read = command(&mut beta, &format!("read-node {}", reference(1)));
     assert_eq!(
         (
             read["scalars"]["title"].as_str(),
@@ -1213,13 +1251,13 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
         (Some("Beta1"), Some(11)),
         "beta reads its own committed write: {read}"
     );
-    // A reader of alpha sees none of it: alpha's node 0 is not committed,
-    // and beta's committed node 0 is not alpha's.
-    let (code, out, err) = once(&url("alpha"), &["read-node", "0"]);
-    assert_eq!(code, 1, "alpha's node 0 is not committed yet: {out}");
+    // A reader of alpha sees none of it: alpha's node is not committed, and
+    // beta's committed node — the same reference — is not alpha's.
+    let (code, out, err) = once(&url("alpha"), &["read-node", &reference(0)]);
+    assert_eq!(code, 1, "alpha's node is not committed yet: {out}");
     assert!(err.contains("NOT_FOUND"), "{err}");
-    let (code, out, err) = once(&url("beta"), &["read-node", "0"]);
-    assert_eq!(code, 0, "beta's node 0 through beta: {err}");
+    let (code, out, err) = once(&url("beta"), &["read-node", &reference(0)]);
+    assert_eq!(code, 0, "beta's node through beta: {err}");
     let node: Json = serde_json::from_str(out.trim()).expect("json");
     assert_eq!(node["scalars"]["title"], "Beta0", "{node}");
 
@@ -1230,19 +1268,23 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
         "alpha's transaction stayed open through beta's commit"
     );
     assert_eq!(
-        command(&mut alpha, "read-node 0")["scalars"]["title"],
+        command(&mut alpha, &format!("read-node {}", reference(0)))["scalars"]["title"],
         "Alpha0"
     );
     assert_eq!(
-        command(&mut beta, "read-node 0")["scalars"]["title"],
+        command(&mut beta, &format!("read-node {}", reference(0)))["scalars"]["title"],
         "Beta0"
     );
     assert_eq!(
         command(
             &mut alpha,
-            "create-node --graph pm --type task --parent 0 title=Alpha1"
+            &format!(
+                "create-node --reference {} --graph pm --type task --parent {} title=Alpha1",
+                reference(1),
+                reference(0)
+            )
         )["node"],
-        1
+        reference(1)
     );
 
     // 4. Two writers at the same time, each on a thread of its own.
@@ -1251,51 +1293,76 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
         let mut beta = beta;
         let mut nodes = Vec::new();
         for i in 2..=last {
-            let line = format!("create-node --graph pm --type task --parent 0 title=Beta{i}");
-            nodes.push(command(&mut beta, &line)["node"].as_u64().expect("a node"));
+            let line = format!(
+                "create-node --reference {} --graph pm --type task --parent {} title=Beta{i}",
+                reference(i),
+                reference(0)
+            );
+            nodes.push(
+                command(&mut beta, &line)["node"]
+                    .as_str()
+                    .expect("a node")
+                    .to_string(),
+            );
         }
         (beta, nodes)
     });
     let mut alpha_nodes = Vec::new();
     for i in 2..=last {
-        let line = format!("create-node --graph pm --type task --parent 0 title=Alpha{i}");
-        alpha_nodes.push(command(&mut alpha, &line)["node"].as_u64().expect("a node"));
+        let line = format!(
+            "create-node --reference {} --graph pm --type task --parent {} title=Alpha{i}",
+            reference(i),
+            reference(0)
+        );
+        alpha_nodes.push(
+            command(&mut alpha, &line)["node"]
+                .as_str()
+                .expect("a node")
+                .to_string(),
+        );
     }
     let (mut beta, beta_nodes) = match beta_writer.join() {
         Ok(written) => written,
         Err(panic) => std::panic::resume_unwind(panic),
     };
-    let run: Vec<u64> = (2..=last).collect();
-    assert_eq!(alpha_nodes, run, "alpha answered its own node ids in order");
+    let run: Vec<String> = (2..=last).map(reference).collect();
     assert_eq!(
-        beta_nodes, run,
-        "beta answered the same ids: two node-id spaces"
+        alpha_nodes, run,
+        "alpha answered its own references, in order"
     );
     assert_eq!(
-        command(&mut alpha, "read-node 3")["scalars"]["title"],
+        beta_nodes, run,
+        "beta answered the same references: two spaces"
+    );
+    assert_eq!(
+        command(&mut alpha, &format!("read-node {}", reference(3)))["scalars"]["title"],
         "Alpha3"
     );
     assert_eq!(
-        command(&mut beta, "read-node 3")["scalars"]["title"],
+        command(&mut beta, &format!("read-node {}", reference(3)))["scalars"]["title"],
         "Beta3"
     );
 
-    // 5. An action on alpha moves alpha's node 1 and leaves beta's node 1.
-    let moved = command(&mut alpha, "action 1 start");
+    // 5. An action on alpha moves alpha's node and leaves beta's — the same
+    // reference, another node.
+    let moved = command(&mut alpha, &format!("action {} start", reference(1)));
     assert_eq!(
-        (moved["node"].as_u64(), moved["to"].as_str()),
-        (Some(1), Some("running")),
+        (moved["node"].as_str(), moved["to"].as_str()),
+        (Some(reference(1).as_str()), Some("running")),
         "{moved}"
     );
-    assert_eq!(command(&mut alpha, "read-node 1")["state"], "running");
-    let untouched = command(&mut beta, "read-node 1");
+    assert_eq!(
+        command(&mut alpha, &format!("read-node {}", reference(1)))["state"],
+        "running"
+    );
+    let untouched = command(&mut beta, &format!("read-node {}", reference(1)));
     assert_eq!(
         (
             untouched["state"].as_str(),
             untouched["scalars"]["amount"].as_i64()
         ),
         (Some("open"), Some(11)),
-        "beta's node 1 is where it was: {untouched}"
+        "beta's node is where it was: {untouched}"
     );
 
     // 6. Alpha's writes do not move beta's journal.
@@ -1307,9 +1374,16 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
             .expect("last_lsn")
     };
     let (alpha_before, beta_before) = (lsn("alpha"), lsn("beta"));
+    // Alpha's tail: three roots whose references the kernel draws.
+    let mut alpha_tail = Vec::new();
     for i in 0..3 {
         let line = format!("create-node --graph pm --type project title=AlphaTail{i}");
-        command(&mut alpha, &line);
+        alpha_tail.push(
+            command(&mut alpha, &line)["node"]
+                .as_str()
+                .expect("a node")
+                .to_string(),
+        );
     }
     assert_eq!(
         lsn("beta"),
@@ -1326,28 +1400,43 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
     let subscribed = command(&mut watch, "watch sub --kinds struct");
     assert_eq!(subscribed["subscribed"], true, "{subscribed}");
     let watch_id = subscribed["watch_id"].as_u64().expect("a watch id");
+    let mut beta_unseen = Vec::new();
     for i in 0..3 {
         let line = format!("create-node --graph pm --type project title=BetaUnseen{i}");
-        command(&mut beta, &line);
+        beta_unseen.push(
+            command(&mut beta, &line)["node"]
+                .as_str()
+                .expect("a node")
+                .to_string(),
+        );
     }
     if let Some(line) = watch.next_line(Duration::from_millis(400)) {
         panic!("a watch on alpha heard a write on beta: {line}");
     }
     let seen = command(
         &mut alpha,
-        "create-node --graph pm --type project title=AlphaSeen",
+        &format!(
+            "create-node --reference {} --graph pm --type project title=AlphaSeen",
+            reference(1_000)
+        ),
     )["node"]
-        .as_u64()
-        .expect("a node");
+        .as_str()
+        .expect("a node")
+        .to_string();
     let event = answered(&watch, "alpha's own write reaches its watch");
     assert_eq!(
         (
             event["event"].as_str(),
             event["kind"].as_str(),
-            event["node"].as_u64(),
+            event["node"].as_str(),
             event["watch_id"].as_u64()
         ),
-        (Some("watch"), Some("struct"), Some(seen), Some(watch_id)),
+        (
+            Some("watch"),
+            Some("struct"),
+            Some(seen.as_str()),
+            Some(watch_id)
+        ),
         "{event}"
     );
     if let Some(line) = watch.next_line(Duration::from_millis(400)) {
@@ -1390,19 +1479,19 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
     );
 
     // What each database holds, read through fresh sessions.
-    expected_alpha.insert(0, "Alpha0".to_string());
-    expected_alpha.insert(1, "Alpha1".to_string());
-    expected_beta.insert(0, "Beta0".to_string());
-    expected_beta.insert(1, "Beta1".to_string());
+    expected_alpha.insert(reference(0), "Alpha0".to_string());
+    expected_alpha.insert(reference(1), "Alpha1".to_string());
+    expected_beta.insert(reference(0), "Beta0".to_string());
+    expected_beta.insert(reference(1), "Beta1".to_string());
     for i in 2..=last {
-        expected_alpha.insert(i, format!("Alpha{i}"));
-        expected_beta.insert(i, format!("Beta{i}"));
+        expected_alpha.insert(reference(i), format!("Alpha{i}"));
+        expected_beta.insert(reference(i), format!("Beta{i}"));
     }
-    for i in 0..3 {
-        expected_alpha.insert(last + 1 + i, format!("AlphaTail{i}"));
+    for (i, tail) in alpha_tail.iter().enumerate() {
+        expected_alpha.insert(tail.clone(), format!("AlphaTail{i}"));
     }
-    for i in 0..3 {
-        expected_beta.insert(last + 1 + i, format!("BetaUnseen{i}"));
+    for (i, unseen) in beta_unseen.iter().enumerate() {
+        expected_beta.insert(unseen.clone(), format!("BetaUnseen{i}"));
     }
     expected_alpha.insert(seen, "AlphaSeen".to_string());
     let (code, out, err) = once(&url("alpha"), &["snapshot"]);
@@ -1424,20 +1513,22 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
             *expected,
             "{name} holds its own nodes and no other's"
         );
-        let nodes: Vec<u64> = rows
+        let nodes: Vec<&str> = rows
             .iter()
             .filter(|row| row["kind"] == "node")
-            .map(|row| row["node"].as_u64().expect("a node"))
+            .map(|row| row["node"].as_str().expect("a node"))
             .collect();
-        assert_eq!(
-            nodes,
-            expected.keys().copied().collect::<Vec<u64>>(),
-            "{name}: one node row per node"
-        );
+        // The rows come in the nodes' order of the database — the slots'
+        // —, so the two are compared as sets.
+        let mut held: Vec<&str> = expected.keys().map(String::as_str).collect();
+        let mut listed = nodes.clone();
+        listed.sort();
+        held.sort();
+        assert_eq!(listed, held, "{name}: one node row per node");
         let one = rows
             .iter()
-            .find(|row| row["kind"] == "node" && row["node"] == 1)
-            .expect("node 1");
+            .find(|row| row["kind"] == "node" && row["node"] == reference(1))
+            .expect("the node 1");
         assert_eq!(
             one["state"],
             if running { "running" } else { "open" },

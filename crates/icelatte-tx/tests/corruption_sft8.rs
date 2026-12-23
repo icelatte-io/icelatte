@@ -20,15 +20,19 @@ use icelatte_storage::journal::{self, RecordKind};
 use icelatte_storage::manifest::ManifestSource;
 use icelatte_storage::part::Part;
 use icelatte_tx::read::Selector;
-use icelatte_tx::{Budget, Command, CursorFilter, Kernel, Read, ReadReply, Reply, Row};
+use icelatte_tx::{Budget, CursorFilter, Kernel, ReadReply, Row};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::path::{Path, PathBuf};
 
 fn create(kernel: &mut Kernel, node_type: &str, parent: Option<NodeId>, title: &str) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent,
@@ -53,7 +57,7 @@ fn populated(
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("schema");
     let project = create(&mut kernel, "project", None, "p");
     let mut cells = Vec::new();
@@ -61,7 +65,7 @@ fn populated(
         let task = create(&mut kernel, "task", Some(project), &format!("t{i}"));
         let values: Vec<i64> = (0..n).map(|j| 100 * i as i64 + j as i64).collect();
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::RowAppend {
@@ -88,7 +92,7 @@ fn populated(
 /// Every `log` cell as `(node, k, value)`, through the kernel's cursor.
 fn log_cells(kernel: &mut Kernel) -> Vec<(u32, u64, i64)> {
     let cursor = match kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorOpen {
                 attr: key("log"),
@@ -105,7 +109,7 @@ fn log_cells(kernel: &mut Kernel) -> Vec<(u32, u64, i64)> {
     let mut out = Vec::new();
     for _ in 0..1_000 {
         let ReadReply::Batch(batch) = kernel
-            .read(
+            .read_slots(
                 0,
                 &Read::CursorFetch {
                     cursor,
@@ -131,7 +135,7 @@ fn log_cells(kernel: &mut Kernel) -> Vec<(u32, u64, i64)> {
         }
     }
     kernel
-        .read(0, &Read::CursorClose { cursor })
+        .read_slots(0, &Read::CursorClose { cursor })
         .expect("close");
     out
 }
@@ -229,7 +233,7 @@ fn sft_8_1_a_damaged_part_is_rebuilt_from_the_journal() {
     }
     assert_eq!(same_cells, 1, "exactly one part with the column's cells");
     kernel
-        .execute(0, &subject(), &Command::AdvanceTime { to_us: 1 })
+        .execute_slots(0, &subject(), &Command::AdvanceTime { to_us: 1 })
         .expect("the healed database takes writes");
     kernel.close().expect("close");
     // And the next open is an ordinary one.

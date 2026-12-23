@@ -17,9 +17,12 @@ use icelatte_schema::txn::SchemaOp;
 use icelatte_storage::journal::{self, RecordKind};
 use icelatte_tx::read::{AlignedFilter, KeyScope, Selector};
 use icelatte_tx::{
-    Budget, Command, CursorFilter, Kernel, KernelError, OpKind, Read, ReadReply, Record,
-    RecordData, Reply, Row, Subject, codes,
+    Budget, CursorFilter, Kernel, KernelError, OpKind, ReadReply, Record, RecordData, Row, Subject,
+    codes,
 };
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use icelatte_validate::RequiredScope as S;
 use std::collections::BTreeSet;
 
@@ -88,17 +91,18 @@ fn open(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel) {
     let mut ops = schema_ops();
     ops.extend(roles());
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect("schema");
     (dir, kernel)
 }
 
 fn create(kernel: &mut Kernel, node_type: &str, parent: Option<NodeId>, title: &str) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key_of("pm"),
                 node_type: key_of(node_type),
                 parent,
@@ -123,7 +127,7 @@ fn two_subtrees(kernel: &mut Kernel) -> [NodeId; 4] {
 }
 
 fn grant(kernel: &mut Kernel, role: &str, who: &str, target: GrantTarget) -> Refusal {
-    kernel.execute(
+    kernel.execute_slots(
         0,
         &subject(),
         &Command::Grant {
@@ -151,7 +155,7 @@ fn scoped(id: &str, ceiling: &[S]) -> Subject {
 }
 
 fn as_(kernel: &mut Kernel, who: &Subject, cmd: &Command) -> Refusal {
-    kernel.execute(0, who, cmd)
+    kernel.execute_slots(0, who, cmd)
 }
 
 fn action(node: NodeId, transition: &str) -> Command {
@@ -173,6 +177,7 @@ fn set_title(node: NodeId, text: &str) -> Command {
 
 fn create_cmd(node_type: &str, parent: Option<NodeId>) -> Command {
     Command::CreateNode {
+        reference: None,
         graph: key_of("pm"),
         node_type: key_of(node_type),
         parent,
@@ -228,7 +233,8 @@ fn state_of(kernel: &Kernel, node: NodeId) -> String {
 fn sgt_14_1_a_read_only_subject_cannot_act_and_the_journal_holds_the_deny() {
     let (dir, mut kernel) = open("authz-14-1");
     let [p, t, ..] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "reader", "bob", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "reader", "bob", GrantTarget::Node(p_reference)).expect("grant");
     let bob = scoped("bob", &ALL);
     let lsn = kernel.last_lsn();
     refused(
@@ -258,7 +264,11 @@ fn sgt_14_1_a_read_only_subject_cannot_act_and_the_journal_holds_the_deny() {
     assert!(!*allow);
     assert_eq!(command, "ACTION");
     assert_eq!(scopes, &vec!["invoke_action".to_string()]);
-    assert_eq!(targets, &vec![format!("node {}", t.0)]);
+    // The target names the node by its reference (SPEC-02 §12.64).
+    assert_eq!(
+        targets,
+        &vec![format!("node {}", common::named(&kernel, t))]
+    );
     assert_eq!(missing.as_deref(), Some("invoke_action"));
     // The unit is BEGIN + AUTHZ + COMMIT: three frames, no fact.
     assert_eq!(kernel.last_lsn(), lsn + 3);
@@ -272,7 +282,8 @@ fn sgt_14_1_a_read_only_subject_cannot_act_and_the_journal_holds_the_deny() {
 fn sgt_14_2_a_subtree_grant_lets_writes_inside_and_rejects_the_sibling() {
     let (dir, mut kernel) = open("authz-14-2");
     let [p, t, q, _u] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant");
     let w = scoped("w", &ALL);
     as_(&mut kernel, &w, &set_title(t, "inside")).expect("inside S");
     refused(
@@ -330,9 +341,12 @@ fn sgt_14_2_a_subtree_grant_lets_writes_inside_and_rejects_the_sibling() {
 fn the_boundaries_crossing_edges_derived_effects_and_cascades() {
     let (_dir, mut kernel) = open("authz-boundaries");
     let [p, t, q, u] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant");
-    grant(&mut kernel, "actor", "w", GrantTarget::Node(p)).expect("grant");
-    grant(&mut kernel, "writer", "w2", GrantTarget::Node(q)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "actor", "w", GrantTarget::Node(p_reference)).expect("grant");
+    let q_reference = kernel.reference_of(q).unwrap();
+    grant(&mut kernel, "writer", "w2", GrantTarget::Node(q_reference)).expect("grant");
     let (w, w2) = (scoped("w", &ALL), scoped("w2", &ALL));
     // Crossing, either way.
     for (who, src, dst) in [(&w, t, u), (&w2, u, t)] {
@@ -371,10 +385,10 @@ fn the_boundaries_crossing_edges_derived_effects_and_cascades() {
     // the subject's action on its node inside S makes the engine fire
     // outside — the engine's, authorized at the link.
     kernel
-        .execute(0, &subject(), &action(u, "start"))
+        .execute_slots(0, &subject(), &action(u, "start"))
         .expect("the host starts the outside node");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -417,7 +431,8 @@ fn the_boundaries_crossing_edges_derived_effects_and_cascades() {
 fn write_scope_administer_and_journal_time() {
     let (dir, mut kernel) = open("authz-scopes");
     let [p, t, q, _u] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant");
     grant(&mut kernel, "admin", "boss", GrantTarget::Database).expect("grant");
     grant(&mut kernel, "chief", "chief", GrantTarget::Database).expect("grant");
     let (w, boss, chief) = (
@@ -443,7 +458,14 @@ fn write_scope_administer_and_journal_time() {
     );
     as_(&mut kernel, &chief, &secret).expect("both scopes on the node");
     // administer at a node target is refused when used (DEC-17).
-    grant(&mut kernel, "admin", "nobody", GrantTarget::Node(q)).expect("grant");
+    let q_reference = kernel.reference_of(q).unwrap();
+    grant(
+        &mut kernel,
+        "admin",
+        "nobody",
+        GrantTarget::Node(q_reference),
+    )
+    .expect("grant");
     let nobody = scoped("nobody", &ALL);
     refused(
         as_(&mut kernel, &nobody, &Command::SchemaTxn { ops: vec![] }),
@@ -552,7 +574,7 @@ fn write_scope_administer_and_journal_time() {
     drop(reopened);
     let mut kernel = reopen(&dir);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &common::subject(),
             &Command::AdvanceTime { to_us: 5_000 },
@@ -568,7 +590,8 @@ fn write_scope_administer_and_journal_time() {
 fn sgt_14_3_a_revoke_applies_to_the_next_command() {
     let (dir, mut kernel) = open("authz-14-3");
     let [p, t, ..] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant");
     let w = scoped("w", &ALL);
     as_(&mut kernel, &w, &set_title(t, "one")).expect("allowed");
     let units = journal_units(&dir);
@@ -576,14 +599,15 @@ fn sgt_14_3_a_revoke_applies_to_the_next_command() {
         units.last().expect("the unit").last().expect("the allow"),
         RecordData::Authz { allow: true, .. }
     ));
+    let p_ref_599 = kernel.reference_of(p).unwrap();
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Revoke {
                 role: key_of("writer"),
                 subject: String::from("w"),
-                target: GrantTarget::Node(p),
+                target: GrantTarget::Node(p_ref_599),
             },
         )
         .expect("revoke");
@@ -595,15 +619,17 @@ fn sgt_14_3_a_revoke_applies_to_the_next_command() {
     // The explicit txn begun before another unit cannot commit after it.
     kernel.close().expect("close");
     let mut again = Kernel::open(&dir, options()).expect("reopen").0;
-    grant(&mut again, "writer", "w", GrantTarget::Node(p)).expect("grant");
+    let p_reference = again.reference_of(p).unwrap();
+    grant(&mut again, "writer", "w", GrantTarget::Node(p_reference)).expect("grant");
     again.begin_txn(0).expect("begin");
     as_(&mut again, &w, &set_title(t, "three")).expect("on the scratch");
     // Another session's unit reaches the live state.
+    let p_ref_620 = again.reference_of(p).unwrap();
     again
-        .execute(
+        .execute_slots(
             7,
             &subject(),
-            &grant_cmd("reader", "w", GrantTarget::Node(p)),
+            &grant_cmd("reader", "w", GrantTarget::Node(p_ref_620)),
         )
         .expect("a unit reaches the live state");
     assert_eq!(
@@ -621,16 +647,18 @@ fn wpt_7_5_the_grant_round_trip_leaves_two_decisions_in_the_journal() {
     let (dir, mut kernel) = open("authz-7-5");
     let [p, t, ..] = two_subtrees(&mut kernel);
     let w = scoped("w", &ALL);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant");
     as_(&mut kernel, &w, &set_title(t, "x")).expect("allow");
+    let p_ref_648 = kernel.reference_of(p).unwrap();
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Revoke {
                 role: key_of("writer"),
                 subject: String::from("w"),
-                target: GrantTarget::Node(p),
+                target: GrantTarget::Node(p_ref_648),
             },
         )
         .expect("revoke");
@@ -661,7 +689,8 @@ fn wpt_7_5_the_grant_round_trip_leaves_two_decisions_in_the_journal() {
     ));
 
     // The ceiling bounds everything (SPEC-02 §4).
-    grant(&mut kernel, "writer", "low", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "low", GrantTarget::Node(p_reference)).expect("grant");
     refused(
         as_(
             &mut kernel,
@@ -680,13 +709,15 @@ fn who_may_grant() {
     let (_dir, mut kernel) = open("authz-grants");
     let [p, ..] = two_subtrees(&mut kernel);
     grant(&mut kernel, "admin", "boss", GrantTarget::Database).expect("grant");
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant");
     let (boss, w) = (scoped("boss", &[S::Administer]), scoped("w", &ALL));
+    let p_ref_706 = kernel.reference_of(p).unwrap();
     let give = |who: &str| Command::Grant {
         grant: Grant {
             role: key_of("writer"),
             subject: who.to_string(),
-            target: GrantTarget::Node(p),
+            target: GrantTarget::Node(p_ref_706),
         },
     };
     as_(&mut kernel, &boss, &give("x"))
@@ -701,24 +732,25 @@ fn who_may_grant() {
 fn reads_are_refused_by_name_or_filtered() {
     let (_dir, mut kernel) = open("authz-reads");
     let [p, t, q, u] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "reader", "r", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "reader", "r", GrantTarget::Node(p_reference)).expect("grant");
     let r = scoped("r", &ALL);
     // By name.
     let err = kernel
-        .read_as(0, &r, &Read::NodeRead { node: u })
+        .read_as_slots(0, &r, &Read::NodeRead { node: u })
         .expect_err("outside");
     assert_eq!(err.code, codes::FORBIDDEN, "{err}");
     assert!(err.hint.contains("may not `read_subtree`"), "{err}");
     kernel
-        .read_as(0, &r, &Read::NodeRead { node: t })
+        .read_as_slots(0, &r, &Read::NodeRead { node: t })
         .expect("inside");
     let err = kernel
-        .read_as(0, &r, &Read::Blockers { node: u })
+        .read_as_slots(0, &r, &Read::Blockers { node: u })
         .expect_err("outside");
     assert_eq!(err.code, codes::FORBIDDEN);
     // A cursor over every node: only the covered ones — `p` and `t`.
     let cursor = match kernel
-        .read_as(
+        .read_as_slots(
             0,
             &r,
             &Read::CursorOpen {
@@ -736,7 +768,7 @@ fn reads_are_refused_by_name_or_filtered() {
     let mut nodes = BTreeSet::new();
     loop {
         let ReadReply::Batch(batch) = kernel
-            .read_as(
+            .read_as_slots(
                 0,
                 &r,
                 &Read::CursorFetch {
@@ -760,7 +792,7 @@ fn reads_are_refused_by_name_or_filtered() {
     assert_eq!(nodes, BTreeSet::from([p.0, t.0]), "filtered to the subtree");
     // The other subtree, named: refused.
     let err = kernel
-        .read_as(
+        .read_as_slots(
             0,
             &r,
             &Read::Snapshot {
@@ -773,7 +805,7 @@ fn reads_are_refused_by_name_or_filtered() {
     assert_eq!(err.code, codes::FORBIDDEN);
     // A graph-scoped read needs the graph: the node grant is not enough.
     let err = kernel
-        .read_as(
+        .read_as_slots(
             0,
             &r,
             &Read::Snapshot {
@@ -786,7 +818,7 @@ fn reads_are_refused_by_name_or_filtered() {
     assert_eq!(err.code, codes::FORBIDDEN);
     // Unscoped: filtered — only the subtree's nodes, never an error.
     let ReadReply::Snapshot(view) = kernel
-        .read_as(
+        .read_as_slots(
             0,
             &r,
             &Read::Snapshot {
@@ -809,7 +841,7 @@ fn reads_are_refused_by_name_or_filtered() {
     // With the graph granted, the graph-scoped read lands.
     grant(&mut kernel, "reader", "r", GrantTarget::Graph(key_of("pm"))).expect("grant");
     kernel
-        .read_as(
+        .read_as_slots(
             0,
             &r,
             &Read::Snapshot {
@@ -840,19 +872,21 @@ fn a_filtered_snapshot_counts_no_vector_outside_the_grant() {
             .collect(),
     };
     kernel
-        .execute(0, &subject(), &rows(t, &[1, 2]))
+        .execute_slots(0, &subject(), &rows(t, &[1, 2]))
         .expect("rows on the granted task");
     kernel
-        .execute(0, &subject(), &rows(u, &[3]))
+        .execute_slots(0, &subject(), &rows(u, &[3]))
         .expect("rows on the other task");
-    grant(&mut kernel, "reader", "r", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "reader", "r", GrantTarget::Node(p_reference)).expect("grant");
     let r = scoped("r", &ALL);
     let unscoped = Read::Snapshot {
         graph: None,
         subtree: None,
         at_epoch: None,
     };
-    let ReadReply::Snapshot(view) = kernel.read_as(0, &r, &unscoped).expect("filtered") else {
+    let ReadReply::Snapshot(view) = kernel.read_as_slots(0, &r, &unscoped).expect("filtered")
+    else {
         panic!("a snapshot");
     };
     let counted: BTreeSet<u32> = view.vectors.keys().map(|(node, _)| *node).collect();
@@ -861,7 +895,7 @@ fn a_filtered_snapshot_counts_no_vector_outside_the_grant() {
         BTreeSet::from([t.0]),
         "only the granted subtree's task is counted"
     );
-    let ReadReply::Snapshot(all) = kernel.read(0, &unscoped).expect("trusted") else {
+    let ReadReply::Snapshot(all) = kernel.read_slots(0, &unscoped).expect("trusted") else {
         panic!("a snapshot");
     };
     let counted: BTreeSet<u32> = all.vectors.keys().map(|(node, _)| *node).collect();
@@ -880,9 +914,10 @@ fn the_trusted_subject_leaves_no_decision_and_the_digest_ignores_them() {
     let (dir_a, mut trusted) = open("authz-trusted-a");
     let [p, t, ..] = two_subtrees(&mut trusted);
     // The same work, grant included — the host makes the grant in both.
-    grant(&mut trusted, "writer", "w", GrantTarget::Node(p)).expect("grant");
+    let p_reference = trusted.reference_of(p).unwrap();
+    grant(&mut trusted, "writer", "w", GrantTarget::Node(p_reference)).expect("grant");
     trusted
-        .execute(0, &subject(), &set_title(t, "same"))
+        .execute_slots(0, &subject(), &set_title(t, "same"))
         .expect("trusted");
     let digest_a = digest(trusted.state());
     trusted.close().expect("close");
@@ -895,10 +930,11 @@ fn the_trusted_subject_leaves_no_decision_and_the_digest_ignores_them() {
 
     let (dir_b, mut kernel) = open("authz-trusted-b");
     let [p2, t2, ..] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p2)).expect("grant");
+    let p2_reference = kernel.reference_of(p2).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p2_reference)).expect("grant");
     let w = scoped("w", &ALL);
     kernel
-        .execute(0, &w, &set_title(t2, "same"))
+        .execute_slots(0, &w, &set_title(t2, "same"))
         .expect("allowed");
     assert_eq!(digest(kernel.state()), digest_a, "one state, two subjects");
     kernel.close().expect("close");
@@ -913,11 +949,12 @@ fn the_trusted_subject_leaves_no_decision_and_the_digest_ignores_them() {
 fn a_grant_on_a_deleted_node_is_inert() {
     let (_dir, mut kernel) = open("authz-dead-grant");
     let [p, t, ..] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(t)).expect("grant");
+    let t_reference = kernel.reference_of(t).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(t_reference)).expect("grant");
     let w = scoped("w", &ALL);
     as_(&mut kernel, &w, &set_title(t, "x")).expect("covered");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -940,11 +977,13 @@ fn a_grant_on_a_deleted_node_is_inert() {
 fn two_grants_union_their_roles() {
     let (_dir, mut kernel) = open("authz-union");
     let [p, t, ..] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "reader", "w", GrantTarget::Node(p)).expect("grant");
-    grant(&mut kernel, "actor", "w", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "reader", "w", GrantTarget::Node(p_reference)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "actor", "w", GrantTarget::Node(p_reference)).expect("grant");
     let w = scoped("w", &ALL);
     kernel
-        .read_as(0, &w, &Read::NodeRead { node: t })
+        .read_as_slots(0, &w, &Read::NodeRead { node: t })
         .expect("read_subtree from the reader grant");
     as_(&mut kernel, &w, &action(t, "start")).expect("invoke_action from the actor grant");
 }
@@ -955,7 +994,8 @@ fn two_grants_union_their_roles() {
 fn a_denial_inside_a_txn_aborts_it() {
     let (_dir, mut kernel) = open("authz-txn");
     let [p, t, ..] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant");
     let w = scoped("w", &ALL);
     kernel.begin_txn(0).expect("begin");
     as_(&mut kernel, &w, &set_title(t, "x")).expect("allowed on the scratch");
@@ -988,7 +1028,8 @@ fn a_grant_names_its_subject_by_a_key() {
     let [p, ..] = two_subtrees(&mut kernel);
     let before = kernel.last_lsn();
     for name in ["agent-7", "Alice", "svc.alice", "bob@example", "7even", ""] {
-        let err = grant(&mut kernel, "reader", name, GrantTarget::Node(p))
+        let p_ref_1021 = kernel.reference_of(p).unwrap();
+        let err = grant(&mut kernel, "reader", name, GrantTarget::Node(p_ref_1021))
             .expect_err("refused by the grammar");
         assert_eq!(err.code, codes::INVALID_KEY, "{name:?}: {err}");
         assert!(
@@ -997,14 +1038,15 @@ fn a_grant_names_its_subject_by_a_key() {
             "{name:?}: {err}"
         );
     }
+    let p_ref_1033 = kernel.reference_of(p).unwrap();
     let err = kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Revoke {
                 role: key("reader"),
                 subject: "agent-7".into(),
-                target: GrantTarget::Node(p),
+                target: GrantTarget::Node(p_ref_1033),
             },
         )
         .expect_err("refused by the grammar");
@@ -1019,7 +1061,14 @@ fn a_grant_names_its_subject_by_a_key() {
             .all(|g| g.subject != "agent-7"),
         "no grant for a name that cannot exist"
     );
-    grant(&mut kernel, "reader", "agent_7", GrantTarget::Node(p)).expect("a key is granted");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(
+        &mut kernel,
+        "reader",
+        "agent_7",
+        GrantTarget::Node(p_reference),
+    )
+    .expect("a key is granted");
 }
 
 /// An operator's verb that is no command — `CHECKPOINT`, `REINDEX` over the
@@ -1143,7 +1192,7 @@ fn a_subject_with_no_grant_is_refused_the_catalog_and_the_refusal_is_journaled()
 
     for at_epoch in [None, Some(1)] {
         let err = kernel
-            .read_as(1, &nobody, &Read::SchemaRead { at_epoch })
+            .read_as_slots(1, &nobody, &Read::SchemaRead { at_epoch })
             .expect_err("no grant at all");
         assert_eq!(err.code, codes::FORBIDDEN, "{err}");
         assert!(
@@ -1186,14 +1235,15 @@ fn a_subject_with_no_grant_is_refused_the_catalog_and_the_refusal_is_journaled()
     // The trusted subject reads the catalog, and so does a subject with any
     // grant; neither read writes a record.
     kernel
-        .read_as(0, &subject(), &Read::SchemaRead { at_epoch: None })
+        .read_as_slots(0, &subject(), &Read::SchemaRead { at_epoch: None })
         .expect("the trusted host reads the catalog");
-    grant(&mut kernel, "reader", "r", GrantTarget::Node(t)).expect("grant r");
+    let t_reference = kernel.reference_of(t).unwrap();
+    grant(&mut kernel, "reader", "r", GrantTarget::Node(t_reference)).expect("grant r");
     let r = scoped("r", &ALL);
     let lsn = kernel.last_lsn();
     let units_before = journal_units(&dir).len();
     kernel
-        .read_as(1, &r, &Read::SchemaRead { at_epoch: None })
+        .read_as_slots(1, &r, &Read::SchemaRead { at_epoch: None })
         .expect("a subject with a grant reads the catalog");
     assert_eq!(kernel.last_lsn(), lsn, "an allowed read takes no LSN");
     assert_eq!(journal_units(&dir).len(), units_before);
@@ -1212,19 +1262,22 @@ fn refusals_of_the_catalog_replay_as_they_were_written_across_a_checkpoint() {
     fn run(name: &str) -> (String, u64, Vec<(String, Vec<u8>)>) {
         let (dir, mut kernel) = open(name);
         let [p, t, _q, _u] = two_subtrees(&mut kernel);
-        grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant w");
+        let p_reference = kernel.reference_of(p).unwrap();
+        grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant w");
         let w = scoped("w", &ALL);
         let stranger = scoped("stranger", &ALL);
         let catalog = Read::SchemaRead { at_epoch: None };
 
         assert!(
-            kernel.read_as(2, &stranger, &catalog).is_err(),
+            kernel.read_as_slots(2, &stranger, &catalog).is_err(),
             "alone, before any txn"
         );
         kernel.begin_txn(1).expect("begin");
-        kernel.execute(1, &w, &set_title(t, "v1")).expect("stage");
+        kernel
+            .execute_slots(1, &w, &set_title(t, "v1"))
+            .expect("stage");
         assert!(
-            kernel.read_as(2, &stranger, &catalog).is_err(),
+            kernel.read_as_slots(2, &stranger, &catalog).is_err(),
             "inside another session's open txn"
         );
         assert!(kernel.in_txn(1), "the refusal leaves the txn open");
@@ -1236,14 +1289,14 @@ fn refusals_of_the_catalog_replay_as_they_were_written_across_a_checkpoint() {
 
         kernel.checkpoint().expect("checkpoint");
         kernel
-            .execute(1, &w, &set_title(t, "v2"))
+            .execute_slots(1, &w, &set_title(t, "v2"))
             .expect("after the checkpoint");
         assert!(
-            kernel.read_as(2, &stranger, &catalog).is_err(),
+            kernel.read_as_slots(2, &stranger, &catalog).is_err(),
             "after the checkpoint"
         );
         kernel
-            .read_as(1, &w, &catalog)
+            .read_as_slots(1, &w, &catalog)
             .expect("a subject with a grant reads the catalog");
         let live = (digest(kernel.state()), kernel.last_lsn());
         let denials = journal_units(&dir)
@@ -1311,7 +1364,7 @@ fn a_sessions_open_cursors_are_counted_for_its_status() {
     let (_dir, mut kernel) = open("authz-cursors");
     let [_p, t, _q, _u] = two_subtrees(&mut kernel);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -1324,7 +1377,7 @@ fn a_sessions_open_cursors_are_counted_for_its_status() {
             },
         )
         .expect("a cell to read");
-    let open_cursor = |kernel: &mut Kernel, session: u64| match kernel.read(
+    let open_cursor = |kernel: &mut Kernel, session: u64| match kernel.read_slots(
         session,
         &Read::CursorOpen {
             attr: key("log"),
@@ -1348,7 +1401,7 @@ fn a_sessions_open_cursors_are_counted_for_its_status() {
     assert_eq!(kernel.cursors_of(0), 0, "a session with none");
 
     kernel
-        .read(7, &Read::CursorClose { cursor: a })
+        .read_slots(7, &Read::CursorClose { cursor: a })
         .expect("close");
     assert_eq!(kernel.cursors_of(7), 1, "a closed cursor is not open");
 
@@ -1366,14 +1419,15 @@ fn a_sessions_open_cursors_are_counted_for_its_status() {
 fn dec_55_refused_reads_inside_own_txn_do_not_conflict_and_commit_succeeds() {
     let (dir, mut kernel) = open("dec55-own-reads");
     let [p, t, q, u] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant writer on p");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant writer on p");
     let w = scoped("w", &ALL);
 
     let lsn_before = kernel.last_lsn();
     let seq_before = kernel.state().write_seq;
     kernel.begin_txn(1).expect("begin");
     kernel
-        .execute(1, &w, &set_title(t, "committed-after-refused-reads"))
+        .execute_slots(1, &w, &set_title(t, "committed-after-refused-reads"))
         .expect("staged write");
 
     let denied_reads = [
@@ -1403,7 +1457,7 @@ fn dec_55_refused_reads_inside_own_txn_do_not_conflict_and_commit_succeeds() {
     ];
     for read in &denied_reads {
         let err = kernel
-            .read_as(1, &w, read)
+            .read_as_slots(1, &w, read)
             .expect_err("uncovered read is refused");
         assert_eq!(err.code, codes::FORBIDDEN, "{read:?}: {err}");
     }
@@ -1432,7 +1486,7 @@ fn dec_55_refused_reads_inside_own_txn_do_not_conflict_and_commit_succeeds() {
         "the committed txn advances the conflict clock once"
     );
     let ReadReply::Node(view) = kernel
-        .read_as(1, &w, &Read::NodeRead { node: t })
+        .read_as_slots(1, &w, &Read::NodeRead { node: t })
         .expect("read back")
     else {
         panic!("expected Node");
@@ -1467,19 +1521,20 @@ fn dec_55_refused_reads_inside_own_txn_do_not_conflict_and_commit_succeeds() {
 fn dec_55_and_ed_95_another_sessions_refusal_leaves_open_txn_intact_and_commits() {
     let (dir, mut kernel) = open("dec55-ed95-other-session");
     let [p, t, _q, u] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant w on p");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant w on p");
     let w = scoped("w", &ALL);
     let stranger = scoped("stranger", &ALL);
 
     let seq_before = kernel.state().write_seq;
     kernel.begin_txn(1).expect("session 1 begins");
     kernel
-        .execute(1, &w, &set_title(t, "staged-1"))
+        .execute_slots(1, &w, &set_title(t, "staged-1"))
         .expect("session 1 stages first write");
 
     // P1: another session's refused READ.
     let err = kernel
-        .read_as(2, &stranger, &Read::NodeRead { node: t })
+        .read_as_slots(2, &stranger, &Read::NodeRead { node: t })
         .expect_err("stranger cannot read t");
     assert_eq!(err.code, codes::FORBIDDEN);
     assert!(kernel.in_txn(1), "P1: session 1 still holds its txn");
@@ -1487,7 +1542,7 @@ fn dec_55_and_ed_95_another_sessions_refusal_leaves_open_txn_intact_and_commits(
 
     // P2 (ED-95): another session's refused COMMAND.
     let err = kernel
-        .execute(2, &stranger, &set_title(t, "intruder"))
+        .execute_slots(2, &stranger, &set_title(t, "intruder"))
         .expect_err("stranger cannot write t");
     assert_eq!(err.code, codes::FORBIDDEN);
     assert!(
@@ -1505,7 +1560,7 @@ fn dec_55_and_ed_95_another_sessions_refusal_leaves_open_txn_intact_and_commits(
     // Session 1's next write MUST still join the txn — NOT auto-commit.
     let lsn_before_second_write = kernel.last_lsn();
     kernel
-        .execute(1, &w, &set_title(t, "staged-2"))
+        .execute_slots(1, &w, &set_title(t, "staged-2"))
         .expect("session 1 stages second write inside same txn");
     assert_eq!(
         kernel.last_lsn(),
@@ -1513,7 +1568,7 @@ fn dec_55_and_ed_95_another_sessions_refusal_leaves_open_txn_intact_and_commits(
         "ED-95: second write joined the txn and did NOT auto-commit"
     );
     let ReadReply::Node(scratch_before_commit) = kernel
-        .read_as(1, &w, &Read::NodeRead { node: t })
+        .read_as_slots(1, &w, &Read::NodeRead { node: t })
         .expect("session 1 reads its own scratch")
     else {
         panic!("expected Node");
@@ -1527,7 +1582,7 @@ fn dec_55_and_ed_95_another_sessions_refusal_leaves_open_txn_intact_and_commits(
         scratch_before_commit.scalars
     );
     let ReadReply::Node(live_before_commit) = kernel
-        .read(0, &Read::NodeRead { node: t })
+        .read_slots(0, &Read::NodeRead { node: t })
         .expect("read live committed state before commit")
     else {
         panic!("expected Node");
@@ -1546,7 +1601,7 @@ fn dec_55_and_ed_95_another_sessions_refusal_leaves_open_txn_intact_and_commits(
         .expect("COMMIT succeeds after another session's refused read and command");
     assert_eq!(kernel.state().write_seq, seq_before + 1);
     let ReadReply::Node(after) = kernel
-        .read_as(1, &w, &Read::NodeRead { node: t })
+        .read_as_slots(1, &w, &Read::NodeRead { node: t })
         .expect("read after commit")
     else {
         panic!("expected Node");
@@ -1589,10 +1644,10 @@ fn dec_55_and_ed_95_another_sessions_refusal_leaves_open_txn_intact_and_commits(
         .rolled_back;
     kernel.begin_txn(1).expect("begin");
     kernel
-        .execute(1, &w, &set_title(t, "will-roll-back"))
+        .execute_slots(1, &w, &set_title(t, "will-roll-back"))
         .expect("staged");
     let own_deny = kernel
-        .execute(1, &w, &set_title(u, "outside"))
+        .execute_slots(1, &w, &set_title(u, "outside"))
         .expect_err("own denied command");
     assert_eq!(own_deny.code, codes::FORBIDDEN);
     assert!(
@@ -1624,7 +1679,8 @@ fn dec_55_and_ed_95_another_sessions_refusal_leaves_open_txn_intact_and_commits(
 fn dec_55_refused_operator_verbs_commit_rollback_is_clean_and_revoke_still_conflicts() {
     let (_dir, mut kernel) = open("dec55-p3-p4-sgt143");
     let [p, t, _q, u] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant w");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant w");
     grant(&mut kernel, "admin", "boss", GrantTarget::Database).expect("grant boss");
     let w = scoped("w", &ALL);
     let boss = scoped("boss", &ALL);
@@ -1633,7 +1689,7 @@ fn dec_55_refused_operator_verbs_commit_rollback_is_clean_and_revoke_still_confl
     let seq_before = kernel.state().write_seq;
     kernel.begin_txn(1).expect("begin");
     kernel
-        .execute(1, &w, &set_title(t, "after-operator-denies"))
+        .execute_slots(1, &w, &set_title(t, "after-operator-denies"))
         .expect("staged");
     for verb in ["CHECKPOINT", "REINDEX", "DATABASE_CREATE", "DATABASE_DROP"] {
         let err = kernel
@@ -1654,33 +1710,34 @@ fn dec_55_refused_operator_verbs_commit_rollback_is_clean_and_revoke_still_confl
     // P4: refused read inside a txn -> ROLLBACK -> new txn commits cleanly.
     kernel.begin_txn(1).expect("begin");
     kernel
-        .execute(1, &w, &set_title(t, "rolled-back"))
+        .execute_slots(1, &w, &set_title(t, "rolled-back"))
         .expect("staged");
     let err = kernel
-        .read_as(1, &w, &Read::NodeRead { node: u })
+        .read_as_slots(1, &w, &Read::NodeRead { node: u })
         .expect_err("refused read");
     assert_eq!(err.code, codes::FORBIDDEN);
     kernel.rollback_txn(1).expect("rollback after refused read");
     kernel.begin_txn(1).expect("clean new txn");
     kernel
-        .execute(1, &w, &set_title(t, "fresh-commit"))
+        .execute_slots(1, &w, &set_title(t, "fresh-commit"))
         .expect("staged");
     kernel.commit_txn(1).expect("fresh txn commits");
 
     // SGT-14.3 unchanged: REVOKE changes state and still conflicts.
     kernel.begin_txn(1).expect("begin");
     kernel
-        .execute(1, &w, &set_title(t, "raced-by-revoke"))
+        .execute_slots(1, &w, &set_title(t, "raced-by-revoke"))
         .expect("staged");
     let seq_before_revoke = kernel.state().write_seq;
+    let p_ref_1717 = kernel.reference_of(p).unwrap();
     kernel
-        .execute(
+        .execute_slots(
             2,
             &boss,
             &Command::Revoke {
                 role: key_of("writer"),
                 subject: String::from("w"),
-                target: GrantTarget::Node(p),
+                target: GrantTarget::Node(p_ref_1717),
             },
         )
         .expect("boss revokes w");
@@ -1703,34 +1760,45 @@ fn dec_55_refused_operator_verbs_commit_rollback_is_clean_and_revoke_still_confl
 fn dec_55_replay_identity_with_denials_inside_txns() {
     let (dir, mut kernel) = open("dec55-replay");
     let [p, t, _q, u] = two_subtrees(&mut kernel);
-    grant(&mut kernel, "writer", "w", GrantTarget::Node(p)).expect("grant w");
+    let p_reference = kernel.reference_of(p).unwrap();
+    grant(&mut kernel, "writer", "w", GrantTarget::Node(p_reference)).expect("grant w");
     let w = scoped("w", &ALL);
     let stranger = scoped("stranger", &ALL);
 
     // Interleave denials (own read, other session read & command, operator
     // verb) inside explicit txns, then commit and roll back.
     kernel.begin_txn(1).expect("begin 1");
-    kernel.execute(1, &w, &set_title(t, "v1")).expect("stage 1");
-    assert!(kernel.read_as(1, &w, &Read::NodeRead { node: u }).is_err());
+    kernel
+        .execute_slots(1, &w, &set_title(t, "v1"))
+        .expect("stage 1");
     assert!(
         kernel
-            .execute(2, &stranger, &set_title(t, "denied"))
+            .read_as_slots(1, &w, &Read::NodeRead { node: u })
+            .is_err()
+    );
+    assert!(
+        kernel
+            .execute_slots(2, &stranger, &set_title(t, "denied"))
             .is_err()
     );
     assert!(kernel.authorize_admin(&w, "CHECKPOINT").is_err());
     kernel.commit_txn(1).expect("commit 1");
 
     kernel.begin_txn(1).expect("begin 2");
-    kernel.execute(1, &w, &set_title(t, "v2")).expect("stage 2");
+    kernel
+        .execute_slots(1, &w, &set_title(t, "v2"))
+        .expect("stage 2");
     assert!(
         kernel
-            .read_as(2, &stranger, &Read::NodeRead { node: t })
+            .read_as_slots(2, &stranger, &Read::NodeRead { node: t })
             .is_err()
     );
     kernel.rollback_txn(1).expect("rollback 2");
 
     kernel.begin_txn(1).expect("begin 3");
-    kernel.execute(1, &w, &set_title(t, "v3")).expect("stage 3");
+    kernel
+        .execute_slots(1, &w, &set_title(t, "v3"))
+        .expect("stage 3");
     assert!(kernel.schema_plan_as(&stranger, &[]).is_err());
     kernel.commit_txn(1).expect("commit 3");
 
@@ -1751,11 +1819,11 @@ fn dec_55_replay_identity_with_denials_inside_txns() {
     // Post-reopen: a new txn interleaved with denials still commits cleanly.
     reopened.begin_txn(1).expect("post-reopen begin");
     reopened
-        .execute(1, &w, &set_title(t, "v4"))
+        .execute_slots(1, &w, &set_title(t, "v4"))
         .expect("post-reopen stage");
     assert!(
         reopened
-            .execute(2, &stranger, &set_title(t, "denied-after-reopen"))
+            .execute_slots(2, &stranger, &set_title(t, "denied-after-reopen"))
             .is_err()
     );
     reopened

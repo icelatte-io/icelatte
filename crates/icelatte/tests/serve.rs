@@ -13,7 +13,7 @@ mod common;
 
 include!("support/harness.rs");
 
-use icelatte_tx::Reply;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::time::Instant;
 
 /// WPT-1.1 (the UDS leg), WPT-10.1: HELLO → PARAMS → AUTH → READY with the
@@ -30,7 +30,10 @@ fn uds_hello_auth_ready_then_create_node_is_journaled() {
     let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
     let mut s = Session::connect_uds(&fx, &tune, 1);
     let node = node_of(&s.create("project", None));
-    assert_eq!(node, 0, "the first node of a fresh database");
+    assert!(
+        node.is_version4(),
+        "the first node of a fresh database is named by a reference"
+    );
     assert_eq!(s.set_title(node, "P").frame_type, FrameType::Ack);
     let kernel = handle.shutdown().expect("kernel back");
     assert_eq!(state_of(&kernel, node), "open");
@@ -108,7 +111,10 @@ fn a_major_version_mismatch_creates_no_session() {
     let map = tlv(&[
         (REQUEST_ID, u64le(7)),
         (DATABASE, b"db".to_vec()),
-        (PROTOCOL_VERSION, u32le(2 << 16)),
+        (
+            PROTOCOL_VERSION,
+            u32le((u32::from(icelatte_wire::handshake::WIRE_PROTOCOL_MAJOR) + 1) << 16),
+        ),
         (CAPABILITIES, u64le(PIPELINE)),
     ]);
     conn.send(FrameType::Hello, &map);
@@ -123,6 +129,37 @@ fn a_major_version_mismatch_creates_no_session() {
     assert!(conn.closes_within(Duration::from_secs(2)));
     let s = Session::connect_uds(&fx, &tune, 1);
     assert_eq!(s.session_id(), 1);
+    handle.shutdown().expect("kernel back");
+}
+
+/// The address book's frames are of the registry (SPEC-02 §12.65): one that
+/// arrives is refused by name — never an unknown type, which closes the
+/// connection — and the session goes on.
+#[test]
+fn a_frame_of_the_address_book_is_refused_by_name_and_the_session_stays() {
+    let fx = database("address-book");
+    let tune = Tune::default();
+    let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
+    let mut s = Session::connect_uds(&fx, &tune, 1);
+    for (ft, name) in [
+        (FrameType::RenameNode, "RENAME_NODE"),
+        (FrameType::MoveNode, "MOVE_NODE"),
+        (FrameType::SetAlias, "SET_ALIAS"),
+        (FrameType::Context, "CONTEXT"),
+    ] {
+        let reply = s.request(
+            ft,
+            tlv(&[(w::NODE, node_handle(NodeRef::from_random_bits(1)))]),
+        );
+        let (code, _, detail) = error_of(&reply);
+        assert_eq!(code, codes::INVALID_KEY, "{name}: {detail}");
+        assert!(
+            detail.contains(name) && detail.contains("address book"),
+            "{name}: {detail}"
+        );
+    }
+    assert_eq!(s.ping().frame_type, FrameType::Pong, "the session stays");
+    s.bye();
     handle.shutdown().expect("kernel back");
 }
 
@@ -147,7 +184,7 @@ fn a_pipeline_of_mixed_commands_is_answered_in_order_with_its_request_ids() {
             ),
             2 => (
                 tlv(&[
-                    (w::NODE, u32le(9_999)),
+                    (w::NODE, node_handle(NodeRef::from_random_bits(9_999))),
                     (w::ATTR, b"title".to_vec()),
                     (w::VALUE, vec![5, b'x']),
                 ]),
@@ -250,7 +287,10 @@ fn ping_pong_then_silence_reclaims_the_session() {
     assert!(a.conn().closes_within(Duration::from_secs(1)));
     // The place is free again.
     let mut b = connect_eventually(&fx, 2);
-    assert_eq!(node_of(&b.create("project", None)), 0);
+    assert!(
+        node_of(&b.create("project", None)).is_version4(),
+        "a reference in version 4's layout"
+    );
     handle.shutdown().expect("kernel back");
 }
 
@@ -298,7 +338,10 @@ fn a_reply_is_held_until_the_credit_is_renewed() {
     let mut s = Session::connect_uds(&fx, &tune, 1);
     // The window is pinned here: the client renews by hand.
     s.set_auto_renew(false);
-    assert_eq!(node_of(&s.create("project", None)), 0);
+    assert!(
+        node_of(&s.create("project", None)).is_version4(),
+        "a reference in version 4's layout"
+    );
     s.send(
         FrameType::CreateNode,
         tlv(&[
@@ -318,7 +361,10 @@ fn a_reply_is_held_until_the_credit_is_renewed() {
         .conn()
         .recv_within(Duration::from_secs(2))
         .expect("the held ACK");
-    assert_eq!(node_of(&held), 1);
+    assert!(
+        node_of(&held).is_version4(),
+        "a reference in version 4's layout"
+    );
     let kernel = handle.shutdown().expect("kernel back");
     assert_eq!(nodes(&kernel), 2, "the held reply's command was committed");
 }
@@ -399,7 +445,7 @@ fn a_watch_delivers_other_sessions_events_in_epoch_order_and_filters_kinds() {
         .find(|e| kind_of(e) == Some(KIND_ACTION))
         .expect("the action event");
     assert_eq!(
-        get_u32(action, EVENT_NODE),
+        get_node(action, EVENT_NODE),
         Some(task),
         "the event names the node"
     );
@@ -417,9 +463,9 @@ fn a_watch_delivers_other_sessions_events_in_epoch_order_and_filters_kinds() {
         state_only.iter().all(|e| kind_of(e) == Some(KIND_STATE)),
         "nothing but state events pass a state-only filter"
     );
-    let mut state_nodes: Vec<u32> = state_only
+    let mut state_nodes: Vec<NodeRef> = state_only
         .iter()
-        .filter_map(|e| get_u32(e, EVENT_NODE))
+        .filter_map(|e| get_node(e, EVENT_NODE))
         .collect();
     state_nodes.sort();
     assert_eq!(state_nodes, vec![task, task], "the creation and the action");
@@ -442,9 +488,9 @@ fn a_watch_delivers_other_sessions_events_in_epoch_order_and_filters_kinds() {
         .filter(|e| e.get_u64(WATCH_ID) == Some(watch_state))
         .collect();
     // The new project's initial state and `fail`'s state change.
-    let mut still_nodes: Vec<u32> = still
+    let mut still_nodes: Vec<NodeRef> = still
         .iter()
-        .filter_map(|e| get_u32(e, EVENT_NODE))
+        .filter_map(|e| get_node(e, EVENT_NODE))
         .collect();
     still_nodes.sort();
     let mut expected = vec![fresh, task];
@@ -608,11 +654,7 @@ fn transactions_over_the_wire_commit_as_one_lsn_range_or_roll_back() {
         vec![(0, Value::str("T").expect("value"))]
     );
     assert!(
-        kernel
-            .state()
-            .machine()
-            .state_key_of(NodeId(rolled))
-            .is_err(),
+        kernel.slot_of(&rolled).is_err(),
         "the rolled-back node was never applied"
     );
     assert_eq!(kernel.last_lsn(), last, "the rollback wrote nothing");
@@ -636,14 +678,16 @@ fn the_session_cap_refuses_the_extra_session_and_keeps_the_rest() {
     let err = c.recv().expect("refused");
     assert_eq!(error_of(&err).0, codes::LIMIT_EXCEEDED);
     assert!(c.closes_within(Duration::from_secs(2)));
-    assert_eq!(
-        node_of(&a.create("project", None)),
-        0,
+    assert!(
+        node_of(&a.create("project", None)).is_version4(),
         "the first session is unaffected"
     );
     b.bye();
     let mut c = connect_eventually(&fx, 3);
-    assert_eq!(node_of(&c.create("project", None)), 1);
+    assert!(
+        node_of(&c.create("project", None)).is_version4(),
+        "a reference in version 4's layout"
+    );
     handle.shutdown().expect("kernel back");
 }
 
@@ -655,7 +699,10 @@ fn shutdown_rolls_back_the_open_txn_and_returns_the_kernel() {
     let tune = Tune::default();
     let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
     let mut a = Session::connect_uds(&fx, &tune, 1);
-    assert_eq!(node_of(&a.create("project", None)), 0);
+    assert!(
+        node_of(&a.create("project", None)).is_version4(),
+        "a reference in version 4's layout"
+    );
     assert_eq!(
         a.request(FrameType::TxnBegin, TlvMap::new()).frame_type,
         FrameType::Ack
@@ -702,7 +749,10 @@ fn scram_happy_path_ends_in_ready() {
         "no password byte on the wire"
     );
     let mut s = Session::from_ready(conn, &decode(&frames[2]), 1);
-    assert_eq!(node_of(&s.create("project", None)), 0);
+    assert!(
+        node_of(&s.create("project", None)).is_version4(),
+        "a reference in version 4's layout"
+    );
     let kernel = handle.shutdown().expect("kernel back");
     assert_eq!(nodes(&kernel), 1);
 }
@@ -776,9 +826,8 @@ fn a_grant_then_a_revoke_over_the_wire_change_what_a_subject_may_do() {
     };
     let granted = alice.request(FrameType::Grant, change("bob"));
     assert_eq!(granted.frame_type, FrameType::Ack, "{}", describe(&granted));
-    assert_eq!(
-        node_of(&bob.create("project", None)),
-        0,
+    assert!(
+        node_of(&bob.create("project", None)).is_version4(),
         "the grant admits bob"
     );
     let revoked = alice.request(FrameType::Revoke, change("bob"));
@@ -842,8 +891,12 @@ fn a_pong_answering_the_keepalive_is_taken_and_leaves_nothing_on_the_stream() {
     // The answers were taken: the next request's reply is its own — not an
     // ERROR left over from them.
     let project = node_of(&a.create("project", None));
-    assert_eq!(project, 0);
-    assert_eq!(node_of(&a.create("task", Some(project))), 1);
+    assert!(project.is_version4());
+    assert_ne!(
+        node_of(&a.create("task", Some(project))),
+        project,
+        "another node, another reference"
+    );
     let kernel = handle.shutdown().expect("kernel back");
     assert_eq!(nodes(&kernel), 2, "both creations were committed");
 }
@@ -883,13 +936,15 @@ fn a_tcp_reply_and_the_frames_behind_it_go_out_back_to_back() {
     }
     // The gap between a create's ACK and the first event of its unit.
     let mut gaps = Vec::new();
-    for i in 0..7u32 {
+    let mut made = Vec::new();
+    for _ in 0..7u32 {
         let acked = Instant::now();
-        assert_eq!(
-            node_of(&a.create("project", None)),
-            i,
+        let node = node_of(&a.create("project", None));
+        assert!(
+            node.is_version4() && !made.contains(&node),
             "one project a create"
         );
+        made.push(node);
         let mut gap = None;
         while let Some(f) = a.conn().recv_within(Duration::from_secs(2)) {
             if f.frame_type == FrameType::Event {
@@ -975,9 +1030,8 @@ fn a_tls_requiring_rule_refuses_a_plaintext_tcp_connection() {
     assert!(conn.closes_within(Duration::from_secs(2)));
     drop(conn);
     let mut s = scram_session(&fx, "alice", "a", 1);
-    assert_eq!(
-        node_of(&s.create("project", None)),
-        0,
+    assert!(
+        node_of(&s.create("project", None)).is_version4(),
         "admitted over UDS, with alice's grant"
     );
     handle.shutdown().expect("kernel back");
@@ -998,7 +1052,7 @@ fn a_tls_requiring_rule_refuses_a_plaintext_tcp_connection() {
     assert_eq!(frames.len(), 3, "server-first, server-final, READY");
     assert_eq!(frames[2].frame_type, FrameType::Ready);
     let mut s = Session::from_ready(conn, &decode(&frames[2]), 1);
-    assert_eq!(node_of(&s.create("project", None)), 1);
+    assert!(node_of(&s.create("project", None)).is_version4());
     handle.shutdown().expect("kernel back");
 }
 
@@ -1104,7 +1158,10 @@ fn what_is_not_carried_is_refused_by_name_and_malformed_commands_by_field() {
     assert_eq!(code, codes::INVALID_KEY, "{detail}");
     let (code, _, detail) = error_of(&s.request(
         FrameType::Link,
-        tlv(&[(w::SRC, u32le(0)), (w::DST, u32le(1))]),
+        tlv(&[
+            (w::SRC, node_handle(NodeRef::from_random_bits(0))),
+            (w::DST, node_handle(NodeRef::from_random_bits(1))),
+        ]),
     ));
     assert_eq!(code, codes::INVALID_KEY, "a LINK names its kind: {detail}");
     let project = node_of(&s.create("project", None));
@@ -1121,7 +1178,7 @@ fn what_is_not_carried_is_refused_by_name_and_malformed_commands_by_field() {
     let (code, _, detail) = error_of(&s.request(
         FrameType::AttrSet,
         tlv(&[
-            (w::NODE, u32le(project)),
+            (w::NODE, node_handle(project)),
             (w::ATTR, b"title".to_vec()),
             (w::VALUE, vec![9, 1]),
         ]),
@@ -1130,7 +1187,7 @@ fn what_is_not_carried_is_refused_by_name_and_malformed_commands_by_field() {
     let (code, _, detail) = error_of(&s.request(
         FrameType::Action,
         tlv(&[
-            (w::NODE, u32le(project)),
+            (w::NODE, node_handle(project)),
             (w::TRANSITION, b"start".to_vec()),
             (w::ACTOR_HINT, b"timer".to_vec()),
         ]),
@@ -1149,7 +1206,7 @@ fn what_is_not_carried_is_refused_by_name_and_malformed_commands_by_field() {
     let map = tlv(&[
         (w::GRAPH, b"pm".to_vec()),
         (w::TYPE_KEY, b"task".to_vec()),
-        (w::PARENT, u32le(project)),
+        (w::PARENT, node_handle(project)),
         (w::INITIAL_ATTRS, attrs),
     ]);
     let task = node_of(&s.request(FrameType::CreateNode, map));
@@ -1157,7 +1214,7 @@ fn what_is_not_carried_is_refused_by_name_and_malformed_commands_by_field() {
     let map = tlv(&[
         (w::GRAPH, b"pm".to_vec()),
         (w::TYPE_KEY, b"task".to_vec()),
-        (w::PARENT, u32le(project)),
+        (w::PARENT, node_handle(project)),
         (w::INITIAL_ATTRS, vec![7, 0, 0, 0, b'x']),
     ]);
     let (code, _, _) = error_of(&s.request(FrameType::CreateNode, map));
@@ -1393,7 +1450,7 @@ fn an_open_txn_is_reattached_by_a_resume() {
         Reconnect::Expired { error, .. } => panic!("{}", describe(&error)),
     };
     let second = node_of(&a2.create("project", None));
-    assert_eq!(second, planned + 1, "the txn's scratch is where it was");
+    assert_ne!(second, planned, "the txn's scratch is where it was");
     let commit = decode(&a2.request(FrameType::TxnCommit, TlvMap::new()));
     let (first, last) = (
         commit.get_u64(FIRST_LSN).expect("first"),
@@ -1453,12 +1510,8 @@ fn a_token_past_its_ttl_expires_and_frees_the_session() {
     }
     let kernel = handle.shutdown().expect("kernel back");
     assert!(
-        kernel
-            .state()
-            .machine()
-            .state_key_of(NodeId(rolled))
-            .is_err(),
-        "the expired session's txn rolled back"
+        kernel.slot_of(&rolled).is_err(),
+        "the expired session's txn rolled back: no node holds the reference it was answered with"
     );
     assert!(!kernel.in_txn(1), "nothing is held for the dead session");
 }
@@ -1524,9 +1577,8 @@ fn a_token_belongs_to_its_subject_and_its_transport() {
         }
     };
     assert_eq!(back.session_id(), 1);
-    assert_eq!(
-        node_of(&back.create("project", None)),
-        0,
+    assert!(
+        node_of(&back.create("project", None)).is_version4(),
         "alice's grants came back with it"
     );
     handle.shutdown().expect("kernel back");
@@ -1713,9 +1765,15 @@ fn a_host_serves_several_databases_and_hello_picks_one() {
 
     // A write under each key: two databases, two first nodes.
     let mut in_beta = connect_key(&fx_a, "beta", 1);
-    assert_eq!(node_of(&in_beta.create("project", None)), 0);
+    assert!(
+        node_of(&in_beta.create("project", None)).is_version4(),
+        "a reference in version 4's layout"
+    );
     let mut in_alpha = connect_key(&fx_a, "alpha", 2);
-    assert_eq!(node_of(&in_alpha.create("project", None)), 0);
+    assert!(
+        node_of(&in_alpha.create("project", None)).is_version4(),
+        "a reference in version 4's layout"
+    );
     // A watch in alpha never hears of beta's writes: another kernel.
     let sub = decode(&in_alpha.request(FrameType::WatchSub, TlvMap::new()));
     let alpha_watch = sub.get_u64(WATCH_ID).expect("watch id");
@@ -1734,7 +1792,7 @@ fn a_host_serves_several_databases_and_hello_picks_one() {
         .expect("the clock's call");
     assert_eq!(
         advanced,
-        Reply::Advanced {
+        icelatte_tx::Reply::<NodeRef>::Advanced {
             to_us: 5_000,
             fired: Vec::new()
         }
@@ -1826,7 +1884,10 @@ fn a_database_joins_a_running_listener_and_leaves_it() {
         .expect("beta joins");
     assert_eq!(handle.keys(), vec!["alpha".to_string(), "beta".to_string()]);
     let mut in_beta = connect_key(&fx_a, "beta", 1);
-    assert_eq!(node_of(&in_beta.create("project", None)), 0, "beta's first");
+    assert!(
+        node_of(&in_beta.create("project", None)).is_version4(),
+        "beta's first"
+    );
     // A key already served is refused, and nothing changes.
     match handle.live().attach("alpha".into(), opened(&fx_c)) {
         Err(ServeError::Kernel(reason)) => {
@@ -1844,7 +1905,10 @@ fn a_database_joins_a_running_listener_and_leaves_it() {
         }
         other => panic!("{other:?}"),
     }
-    assert_eq!(node_of(&in_beta.create("project", None)), 1, "served on");
+    assert!(
+        node_of(&in_beta.create("project", None)).is_version4(),
+        "served on"
+    );
     in_beta.bye();
     // A connection that picked `beta` just before it left, and has not
     // opened its session yet: no session of the kernel thread's, so it does
@@ -1900,9 +1964,8 @@ fn a_database_joins_a_running_listener_and_leaves_it() {
 
     // The rest is served on.
     let mut in_alpha = connect_key(&fx_a, "alpha", 2);
-    assert_eq!(
-        node_of(&in_alpha.create("project", None)),
-        0,
+    assert!(
+        node_of(&in_alpha.create("project", None)).is_version4(),
         "alpha's first"
     );
     in_alpha.bye();

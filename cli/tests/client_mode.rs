@@ -37,6 +37,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const KEY: &str = "demo";
 const PW: &str = "client-mode-s3cret";
 
+/// The references the tests give their nodes (SPEC-01 §19 DEC-70 (1)): a
+/// twin database of either mode names a node alike, so both answer the same.
+const R0: &str = "00000000-0000-4000-8000-000000000000";
+const R1: &str = "00000000-0000-4000-8000-000000000001";
+const R2: &str = "00000000-0000-4000-8000-000000000002";
+/// The node `1` as a cursor's scope names it: `node:<address>`.
+const NODE_R1: &str = "node:00000000-0000-4000-8000-000000000001";
+/// A reference no node was ever given.
+const R_MISSING: &str = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+
 fn scratch(name: &str) -> icelatte_tests::scratch::Scratch {
     icelatte_tests::scratch::Scratch::made(&format!("client-mode-{name}"))
 }
@@ -423,6 +433,8 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
         "text",
         &[
             "create-node",
+            "--reference",
+            R0,
             "--graph",
             "pm",
             "--type",
@@ -430,7 +442,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
             "task_title=Alpha",
         ],
     );
-    bundles_lab.same_ok("text", &["action", "0", "task_start"]);
+    bundles_lab.same_ok("text", &["action", R0, "task_start"]);
     bundles_lab.stop();
 
     // 2. Full data, schema, read, cursor, ops, watch and script parity.
@@ -524,6 +536,8 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
         "json",
         &[
             "create-node",
+            "--reference",
+            R0,
             "--graph",
             "pm",
             "--type",
@@ -535,12 +549,14 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
         "text",
         &[
             "create-node",
+            "--reference",
+            R1,
             "--graph",
             "pm",
             "--type",
             "task",
             "--parent",
-            "0",
+            R0,
             "prio=high",
         ],
     );
@@ -548,12 +564,14 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
         "json",
         &[
             "create-node",
+            "--reference",
+            R2,
             "--graph",
             "pm",
             "--type",
             "task",
             "--parent",
-            "0",
+            R0,
             "title=Second",
             "amount=20",
         ],
@@ -562,23 +580,34 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     lab.same_err(
         "text",
         1,
-        &["action", "1", "start"],
+        &["action", R1, "start"],
         &["REQUIREMENTS_UNMET", "has_title"],
     );
-    lab.same_ok("text", &["blockers", "1"]);
-    lab.same_ok("json", &["blockers", "1"]);
+    lab.same_ok("text", &["blockers", R1]);
+    lab.same_ok("json", &["blockers", R1]);
     // T-430.16 (DEC-69): a node that is not there is `NOT_FOUND` by name in
     // both modes — `history` as `read-node` and `blockers` already were.
+    // A reference no node was ever given: `NOT_FOUND`, naming it (DEC-70 (1)).
     for args in [
-        ["history", "999"],
-        ["blockers", "999"],
-        ["read-node", "999"],
+        ["history", R_MISSING],
+        ["blockers", R_MISSING],
+        ["read-node", R_MISSING],
     ] {
-        lab.same_err("text", 1, &args, &["NOT_FOUND", "node 999 not found"]);
-        lab.same_err("json", 1, &args, &["NOT_FOUND", "node 999 not found"]);
+        lab.same_err(
+            "text",
+            1,
+            &args,
+            &["NOT_FOUND", "no node has the reference"],
+        );
+        lab.same_err(
+            "json",
+            1,
+            &args,
+            &["NOT_FOUND", "no node has the reference"],
+        );
     }
-    lab.same_ok("text", &["set-attr", "1", "title", "First"]);
-    lab.same_ok("json", &["set-attr", "1", "amount", "15"]);
+    lab.same_ok("text", &["set-attr", R1, "title", "First"]);
+    lab.same_ok("json", &["set-attr", R1, "amount", "15"]);
     // Valid record payload crosses the wire (tag 0x0052) and succeeds identically!
     // Below, after shutdown, we inspect the served database's journal to prove
     // the exact RecordValue payload landed on disk (not silently dropped to None).
@@ -586,7 +615,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
         "json",
         &[
             "action",
-            "1",
+            R1,
             "start",
             "--payload",
             "{ author = \"alice\", score = 99 }",
@@ -596,39 +625,39 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
         "json",
         &[
             "append-rows",
-            "1",
+            R1,
             "--set",
             "task_table",
             "--rows",
             "log=10,reading=1.5;skip=1,log=30,reading=3.5",
         ],
     );
-    lab.same_ok("text", &["append-cells", "1", "log", "40", "10=50"]);
+    lab.same_ok("text", &["append-cells", R1, "log", "40", "10=50"]);
     lab.same_ok(
         "json",
         &[
             "link",
-            "0",
-            "1",
+            R0,
+            R1,
             "--kind",
             "guard",
             "--guard",
             "running,auto_done,predicate=has_title",
         ],
     );
-    let edge_out = lab.same_ok("json", &["link", "1", "2", "--kind", "and"]);
+    let edge_out = lab.same_ok("json", &["link", R1, R2, "--kind", "and"]);
     let edge_id = json_lines(&edge_out)[0]["edge"].as_u64().expect("edge id");
     lab.same_ok("text", &["unlink", &edge_id.to_string()]);
 
     // Action with spawn effect (node 2 spawns subtask 3).
-    lab.same_ok("text", &["action", "2", "spawn_sub"]);
-    lab.same_json_ignoring_lsns(&["read-node", "1"]);
+    lab.same_ok("text", &["action", R2, "spawn_sub"]);
+    lab.same_json_ignoring_lsns(&["read-node", R1]);
 
     // WPT-8.2: checkpoint -> mutate -> time-travel snapshot at checkpoint epoch!
     let (cp_emb, cp_cli) = lab.same_json_ignoring_lsns(&["checkpoint"]);
     let cp_lsn_emb = cp_emb[0]["created_lsn"].as_u64().expect("emb cp lsn");
     let cp_lsn_cli = cp_cli[0]["created_lsn"].as_u64().expect("cli cp lsn");
-    lab.same_ok("text", &["set-attr", "0", "title", "RootAfterCheckpoint"]);
+    lab.same_ok("text", &["set-attr", R0, "title", "RootAfterCheckpoint"]);
 
     // Time-travel at each database's own checkpoint epoch returns identical graph state.
     let (c1, o1, e1) =
@@ -656,7 +685,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
 
     lab.same_json_ignoring_lsns(&["snapshot"]);
     lab.same_json_ignoring_lsns(&["snapshot", "--graph", "pm"]);
-    lab.same_json_ignoring_lsns(&["snapshot", "--subtree", "1"]);
+    lab.same_json_ignoring_lsns(&["snapshot", "--subtree", R1]);
 
     // Cursors: column, kernels, filters, selectors, shared_key aligned!
     lab.same_json_ignoring_lsns(&["cursor", "--attr", "log"]);
@@ -670,7 +699,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--type", "task"]);
     lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--set", "task_meta"]);
     lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--attr-presence", "title"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--subtree", "0"]);
+    lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--subtree", R0]);
     lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--graph", "pm"]);
     lab.same_json_ignoring_lsns(&["cursor", "--key-type", "ordinal"]);
     lab.same_json_ignoring_lsns(&[
@@ -680,13 +709,13 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
         "--attrs",
         "log,reading",
         "--scope",
-        "node:1",
+        NODE_R1,
         "--where",
         "log=10..40",
     ]);
 
     // History, ops (reindex, advance-time, status), grant & revoke.
-    lab.same_json_ignoring_lsns(&["history", "1"]);
+    lab.same_json_ignoring_lsns(&["history", R1]);
     let (r1, r2) = lab.both_ok("json", &["reindex"]);
     assert_eq!(json_lines(&r1)[0]["views"], json_lines(&r2)[0]["views"]);
     assert!(json_lines(&r2)[0]["rebuilds"].as_u64().unwrap_or(0) >= 1);
@@ -718,8 +747,8 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     lab.same_json_ignoring_lsns(&["status"]);
 
     // WPT-7.3: delete without cascade refused, then cascade deletes subtree.
-    lab.same_err("text", 1, &["delete-node", "2"], &["HAS_DEPENDENTS"]);
-    lab.same_ok("json", &["delete-node", "2", "--cascade"]);
+    lab.same_err("text", 1, &["delete-node", R2], &["HAS_DEPENDENTS"]);
+    lab.same_ok("json", &["delete-node", R2, "--cascade"]);
 
     // Script: schema apply + immediate write using the newly added attribute
     // in the SAME wire session (proves catalog cache refreshes after SchemaTxn),
@@ -733,13 +762,13 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
         &format!(
             "\
 schema apply {extra_schema}
-set-attr 1 tag freshly-added
+set-attr {R1} tag freshly-added
 txn begin
-set-attr 1 title TxnTitle
-append-cells 1 log 20=200
+set-attr {R1} title TxnTitle
+append-cells {R1} log 20=200
 txn commit
 txn begin
-set-attr 1 title RolledBack
+set-attr {R1} title RolledBack
 txn rollback
 watch --kinds attr,struct
 status
@@ -785,12 +814,14 @@ cursor close 1
     // Script failing inside a txn: aborts txn, stops at the failing line.
     let script_fail = lab.write_file(
         "fail.script",
-        "\
+        &format!(
+            "\
 txn begin
-set-attr 1 title BeforeFail
-delete-node 0
-set-attr 1 title NeverRuns
-",
+set-attr {R1} title BeforeFail
+delete-node {R0}
+set-attr {R1} title NeverRuns
+"
+        ),
     );
     lab.same_err(
         "text",
@@ -808,10 +839,10 @@ set-attr 1 title NeverRuns
         vec!["snapshot"],
         vec!["snapshot", "--at-epoch", &cp_arg],
         vec!["snapshot", "--graph", "pm"],
-        vec!["snapshot", "--subtree", "1"],
-        vec!["read-node", "1"],
-        vec!["blockers", "1"],
-        vec!["history", "1"],
+        vec!["snapshot", "--subtree", R1],
+        vec!["read-node", R1],
+        vec!["blockers", R1],
+        vec!["history", R1],
         vec!["cursor", "--attr", "log"],
         vec!["cursor", "--attr", "log", "--kernel", "latest"],
         vec!["cursor", "--attr", "log", "--kernel", "top:2:greatest"],
@@ -825,7 +856,7 @@ set-attr 1 title NeverRuns
             "--attrs",
             "log,reading",
             "--scope",
-            "node:1",
+            NODE_R1,
         ],
     ];
     let mut captured = Vec::new();
@@ -856,7 +887,7 @@ set-attr 1 title NeverRuns
             if rec.kind == icelatte_storage::journal::RecordKind::Action
                 && let Ok(decoded) = icelatte_tx::Record::decode(rec.kind, &rec.payload)
                 && let icelatte_tx::RecordData::Action {
-                    node: 1,
+                    node: _,
                     transition,
                     payload,
                     ..

@@ -16,20 +16,23 @@ mod common;
 use common::*;
 use icelatte_core::ids::NodeId;
 use icelatte_core::value::Value;
-use icelatte_tx::{
-    AlignedFilter, Budget, Command, CursorFilter, Kernel, KeyScope, Read, ReadReply, Reply, Row,
-    Selector,
-};
+use icelatte_tx::{AlignedFilter, Budget, CursorFilter, Kernel, ReadReply, Row};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type KeyScope = icelatte_tx::KeyScope<NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
+type Selector = icelatte_tx::Selector<NodeId>;
 
 const ANY_BYTES: usize = usize::MAX;
 const ROWS: u64 = 5;
 
 fn create(kernel: &mut Kernel, node_type: &str, parent: Option<u32>) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent: parent.map(NodeId),
@@ -48,7 +51,7 @@ fn create(kernel: &mut Kernel, node_type: &str, parent: Option<u32>) -> NodeId {
 
 fn append(kernel: &mut Kernel, node: NodeId, rows: Vec<Row>) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -75,7 +78,7 @@ fn populated(name: &str, nodes: usize) -> (icelatte_tests::scratch::Scratch, Ker
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None);
     let tasks: Vec<NodeId> = (0..nodes)
@@ -94,7 +97,7 @@ fn populated(name: &str, nodes: usize) -> (icelatte_tests::scratch::Scratch, Ker
 
 fn column_cursor(kernel: &mut Kernel) -> u64 {
     match kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorOpen {
                 attr: key("log"),
@@ -116,7 +119,7 @@ fn drain_column(kernel: &mut Kernel, cursor: u64, page: usize, fetches: usize) -
     let mut got = Vec::new();
     for _ in 0..fetches {
         match kernel
-            .read(
+            .read_slots(
                 0,
                 &Read::CursorFetch {
                     cursor,
@@ -166,7 +169,7 @@ fn a_paged_drain_seeks_each_stream_once_and_continues_it() {
         "one seek; the stream continued from node to node"
     );
     kernel
-        .read(0, &Read::CursorClose { cursor })
+        .read_slots(0, &Read::CursorClose { cursor })
         .expect("close");
 
     // Larger pages, the same opens: a reader is opened when the cursor
@@ -182,13 +185,13 @@ fn a_paged_drain_seeks_each_stream_once_and_continues_it() {
         "one seek, one continuation per further node — page size irrelevant"
     );
     kernel
-        .read(0, &Read::CursorClose { cursor })
+        .read_slots(0, &Read::CursorClose { cursor })
         .expect("close");
 
     // The shared cursor over two columns: one stream per column, each
     // continued — and rows aligned across both.
     let cursor = match kernel
-        .read(
+        .read_slots(
             0,
             &Read::SharedCursorOpen {
                 key_type: key("ordinal"),
@@ -206,7 +209,7 @@ fn a_paged_drain_seeks_each_stream_once_and_continues_it() {
     let mut spent = false;
     for _ in 0..10_000 {
         match kernel
-            .read(
+            .read_slots(
                 0,
                 &Read::CursorFetch {
                     cursor,
@@ -316,7 +319,7 @@ fn a_column_cursor_spans_graphs_in_node_k_order() {
         },
     ));
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect("install schema");
     let mut tasks = Vec::new();
     // Interleave the graphs: (graph, node) order is not node order. A child
@@ -325,10 +328,11 @@ fn a_column_cursor_spans_graphs_in_node_k_order() {
     for i in 0..6u32 {
         let graph = if i % 2 == 0 { "pm" } else { "pm2" };
         let project = match kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::CreateNode {
+                    reference: None,
                     graph: key(graph),
                     node_type: key("project"),
                     parent: None,
@@ -341,10 +345,11 @@ fn a_column_cursor_spans_graphs_in_node_k_order() {
             other => panic!("{other:?}"),
         };
         let task = match kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::CreateNode {
+                    reference: None,
                     graph: key(graph),
                     node_type: key("task"),
                     parent: Some(project),

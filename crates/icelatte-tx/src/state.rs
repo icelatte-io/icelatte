@@ -22,7 +22,7 @@ use crate::error::{KernelError, TxError, codes, invariant};
 use crate::index::IndexStore;
 use crate::records::{Author, Record, RecordData};
 use icelatte_core::arrays::GraphArrays;
-use icelatte_core::ids::{AttrId, EdgeId, GraphId, KeyIndex, Lsn, NodeId, NodeIdSpace};
+use icelatte_core::ids::{AttrId, EdgeId, GraphId, KeyIndex, Lsn, NodeId, NodeIdSpace, NodeRef};
 use icelatte_core::value::Value;
 use icelatte_engine::algebra::{GuardParams, validate_guard_params};
 use icelatte_engine::blockers::Blocker;
@@ -268,7 +268,7 @@ pub enum Verdict {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Planned {
     pub records: Vec<Record>,
-    pub reply: Reply,
+    pub reply: Reply<NodeId>,
 }
 
 /// How a planned deadline firing ended.
@@ -303,6 +303,57 @@ struct WriteCtx<'a> {
 /// checkpoint; a column read is parts ⊕ staging (ARCHITECTURE §8 "staging").
 pub type Staging = BTreeMap<(u32, u16), BTreeMap<u64, (u64, Value)>>;
 
+/// The source a new node's reference is drawn from (SPEC-01 §19 DEC-70 (1);
+/// SPEC-03 §9.17 (e)) — an option, as the clock is. The operating system's
+/// secure source by default; the determinism oracle feeds a seeded one.
+///
+/// The source is asked with a *floor*: how many nodes the database was ever
+/// given before this one. The operating system's source hears it and answers
+/// from entropy. A seeded one counts its own draws from the floor up — never
+/// below it — so that two fresh databases fed one seed and one sequence of
+/// commands draw the same references, a creation that was rolled back never
+/// makes the next one repeat its reference, and a database reopened under a
+/// seed draws none a committed node holds (SFT-1.4). An error says the
+/// source answered nothing: the command is refused, never a default
+/// reference.
+pub type ReferenceSource = std::sync::Arc<dyn Fn(u64) -> Result<NodeRef, String> + Send + Sync>;
+
+/// A seeded source of references — the determinism oracle's (SFT-1.4): the
+/// reference at one position is a function of the seed and the position, the
+/// same on every machine; the positions count up with each draw and never
+/// back below the floor.
+pub fn seeded_reference_source(seed: u64) -> ReferenceSource {
+    let next = std::sync::Mutex::new(0u64);
+    std::sync::Arc::new(move |floor| {
+        let mut next = next
+            .lock()
+            .map_err(|_| "the seeded source's counter is poisoned".to_string())?;
+        // A fresh source starts at the floor; one that has drawn before
+        // stays ahead of it.
+        let position = (*next).max(floor);
+        position
+            .checked_add(1)
+            .ok_or_else(|| "the seeded source's positions are exhausted".to_string())?;
+        *next = position + 1;
+        let mut state = seed.wrapping_add(position.wrapping_mul(crate::reference::SPLITMIX_GAMMA));
+        let lo = crate::reference::splitmix64(&mut state);
+        let hi = crate::reference::splitmix64(&mut state);
+        Ok(NodeRef::from_random_bits(
+            (u128::from(hi) << 64) | u128::from(lo),
+        ))
+    })
+}
+
+/// The operating system's secure source of references: 16 bytes of
+/// `getrandom`, in version 4's layout.
+pub fn os_reference_source() -> ReferenceSource {
+    std::sync::Arc::new(|_position| {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+        Ok(NodeRef::from_random_bits(u128::from_be_bytes(bytes)))
+    })
+}
+
 /// The in-memory database: schema + engine (structure, cells, FSM, timers).
 #[derive(Clone)]
 pub struct EngineState {
@@ -326,7 +377,8 @@ pub struct EngineState {
     regate: BTreeSet<NodeId>,
     /// Vertices the last applied ACTION creates, in order — the
     /// engine-authored `ADD_VERTEX` records that follow it must match exactly.
-    engine_spawns: VecDeque<(Option<u32>, Key)>,
+    engine_spawns: VecDeque<(Option<NodeRef>, NodeRef, Key)>,
+    reference_source: ReferenceSource,
     /// Views of the declared IndexDefs — derived, rebuilt by the same
     /// mutation path that replay runs.
     indices: IndexStore,
@@ -422,6 +474,7 @@ impl EngineState {
             enabled_index: BTreeMap::new(),
             regate: BTreeSet::new(),
             engine_spawns: VecDeque::new(),
+            reference_source: os_reference_source(),
             work: Workload::default(),
             indices: IndexStore::default(),
             touched: BTreeSet::new(),
@@ -429,6 +482,12 @@ impl EngineState {
             derived_from: 1,
             last_unit_derived: Vec::new(),
         })
+    }
+
+    /// The source a new node's reference is drawn from — the kernel's
+    /// option (SPEC-03 §9.17 (e)).
+    pub fn set_reference_source(&mut self, source: ReferenceSource) {
+        self.reference_source = source;
     }
 
     /// The state was opened from a checkpoint at `created_lsn`: only the
@@ -477,6 +536,97 @@ impl EngineState {
         &self.prop.machine.arrays
     }
 
+    /// The reference of a node the state holds — what a record names it by
+    /// (SPEC-03 §9.17 (a)). A slot with none was never given a node: an
+    /// invariant, never an answer.
+    pub fn reference_of(&self, slot: NodeId) -> Result<NodeRef, KernelError> {
+        self.arrays().reference_of(slot).ok_or_else(|| {
+            KernelError::new(
+                codes::INTERNAL,
+                "",
+                format!("node {} has no reference", slot.0),
+            )
+        })
+    }
+
+    /// The slot a reference names, at replay: the journal is trusted, so a
+    /// reference no creation gave is an invariant failure (SPEC-03 §9.17 (c)).
+    pub fn slot_of(&self, reference: &NodeRef) -> Result<NodeId, TxError> {
+        self.arrays()
+            .slot_of(reference)
+            .ok_or_else(|| invariant(format!("no node was given the reference {reference}")))
+    }
+
+    /// The reference a new node takes (SPEC-01 §19 DEC-70 (1)): the
+    /// caller's, or one the kernel draws from the source of references — the
+    /// operating system's, or a seeded one through an option, as the clock is
+    /// an option (SPEC-03 §9.17 (e)). A reference that is not one, or one a
+    /// node holds, is refused before anything is journaled.
+    fn new_reference(&self, supplied: Option<NodeRef>) -> Result<NodeRef, KernelError> {
+        let reference = match supplied {
+            Some(r) => r,
+            // A database holds at most 2^32 nodes: the count is a `u64` as it
+            // stands.
+            None => (self.reference_source)(self.arrays().len() as u64).map_err(|e| {
+                KernelError::new(
+                    codes::INTERNAL,
+                    "",
+                    format!("the source of references answered no reference: {e}"),
+                )
+            })?,
+        };
+        if !reference.is_version4() {
+            return Err(KernelError::new(
+                codes::INVALID_KEY,
+                "",
+                format!(
+                    "{} is not a reference: a reference is a UUID in version 4's layout",
+                    reference.text()
+                ),
+            ));
+        }
+        if let Some(holder) = self.arrays().slot_of(&reference) {
+            let holder = self.reference_of(holder)?;
+            return Err(KernelError::new(
+                codes::ALREADY_EXISTS,
+                format!("the reference is held by the node {}", holder.text()),
+                format!(
+                    "node {} already has the reference {}",
+                    holder.text(),
+                    reference.text()
+                ),
+            ));
+        }
+        Ok(reference)
+    }
+
+    /// A new node's name when its creator gives none (SPEC-01 §19 DEC-70
+    /// (2)): `n` and the reference's 32 hexadecimal digits.
+    pub fn derived_name(reference: &NodeRef) -> String {
+        format!("n{}", reference.text().replace('-', ""))
+    }
+
+    /// The reference of a node the engine will create under `parent` in the
+    /// slot `slot` — the engine's own derivation (`NodeRef::derived`), known
+    /// to the planner before the engine runs, so the record is complete
+    /// before it is journaled.
+    fn spawn_reference(
+        &self,
+        parent: NodeId,
+        instance_of: &Key,
+        slot: u32,
+    ) -> Result<NodeRef, KernelError> {
+        let parent_ref = self.reference_of(parent)?;
+        let code = self.machine().node_type_code(instance_of).ok_or_else(|| {
+            KernelError::new(
+                codes::SCHEMA,
+                "",
+                format!("`{instance_of}`: no node-type code in this epoch"),
+            )
+        })?;
+        Ok(NodeRef::derived(parent_ref, code, slot))
+    }
+
     /// The staging tail (read-only view for column reads).
     pub fn staging(&self) -> &Staging {
         &self.staging
@@ -520,7 +670,7 @@ impl EngineState {
     /// is never checked; a grant-checked one is, before anything is planned.
     /// The allow record rides with the command's records; a deny is the
     /// unit of its own that the kernel journals.
-    pub fn authorize(&self, subject: &Subject, cmd: &Command) -> Verdict {
+    pub fn authorize(&self, subject: &Subject, cmd: &Command<NodeId>) -> Verdict {
         use crate::authz::{Checked, Resource, check, record};
         use icelatte_validate::RequiredScope as S;
         if !subject.grant_checked {
@@ -731,14 +881,15 @@ impl EngineState {
         }
     }
 
-    pub fn plan(&self, cmd: &Command, subject: &Subject) -> Result<Planned, KernelError> {
+    pub fn plan(&self, cmd: &Command<NodeId>, subject: &Subject) -> Result<Planned, KernelError> {
         match cmd {
             Command::CreateNode {
                 graph,
                 node_type,
                 parent,
+                reference,
                 attrs,
-            } => self.plan_create_node(graph, node_type, *parent, attrs),
+            } => self.plan_create_node(graph, node_type, *parent, *reference, attrs),
             Command::DeleteNode { node, cascade } => self.plan_delete_node(*node, *cascade),
             Command::Link {
                 src,
@@ -762,7 +913,7 @@ impl EngineState {
                 )?;
                 Ok(Planned {
                     records: vec![Record::new(RecordData::SetAttr {
-                        node: node.0,
+                        node: self.reference_of(*node)?,
                         attr: attr.clone(),
                         value: value.clone(),
                     })],
@@ -792,7 +943,7 @@ impl EngineState {
                 }
                 Ok(Planned {
                     records: vec![Record::new(RecordData::AppendCells {
-                        node: node.0,
+                        node: self.reference_of(*node)?,
                         attr: attr.clone(),
                         cells: cells.clone(),
                     })],
@@ -933,7 +1084,7 @@ impl EngineState {
                     // place — known here, to the planner, and nowhere else
                     // once the record applies.
                     records.push(Record::new(RecordData::Action {
-                        node: due.node.0,
+                        node: scratch.reference_of(due.node)?,
                         transition: on_deadline.clone(),
                         actor: ActorClass::Timer,
                         subject: String::from("timer"),
@@ -943,11 +1094,16 @@ impl EngineState {
                         armed: Some(due.transition.clone()),
                     }));
                     for (offset, instance_of) in spawned.iter().enumerate() {
+                        // The scratch already holds the spawned node, its
+                        // reference derived by the engine: the record says it.
+                        let spawned_node = NodeId(first + offset as u32);
+                        let reference = scratch.reference_of(spawned_node)?;
                         records.push(Record::new(RecordData::AddVertex {
-                            node: first + offset as u32,
-                            parent: Some(due.node.0),
+                            node: reference,
+                            parent: Some(scratch.reference_of(due.node)?),
                             graph,
                             node_type: instance_of.clone(),
+                            name: Self::derived_name(&reference),
                             authored: Author::Engine,
                         }));
                     }
@@ -995,7 +1151,8 @@ impl EngineState {
             Err(DispatchError::StateMismatch { .. })
             | Err(DispatchError::RequirementsUnmet { .. }) => Err(PlanTimer::Dropped),
             Err(e) => Err(PlanTimer::Invariant(format!(
-                "timer-fired `{transition}` on node {node} failed to plan: {e}"
+                "timer-fired `{transition}` on node {} failed to plan: {e}",
+                self.arrays().text_of(node)
             ))),
         }
     }
@@ -1005,6 +1162,7 @@ impl EngineState {
         graph: &Key,
         node_type: &Key,
         parent: Option<NodeId>,
+        reference: Option<NodeRef>,
         attrs: &[(Key, Value)],
     ) -> Result<Planned, KernelError> {
         let graphs = self.schema.graph_ids();
@@ -1082,11 +1240,13 @@ impl EngineState {
         }
         let initial = self.initial_state_key(node_type)?;
         let id = self.machine().peek_next_node_id();
+        let reference = self.new_reference(reference)?;
         let mut records = vec![Record::new(RecordData::AddVertex {
-            node: id.0,
-            parent: parent.map(|p| p.0),
+            node: reference,
+            parent: parent.map(|p| self.reference_of(p)).transpose()?,
             graph: graph_id,
             node_type: node_type.clone(),
+            name: Self::derived_name(&reference),
             authored: Author::User,
         })];
         for (attr, value) in attrs {
@@ -1101,7 +1261,7 @@ impl EngineState {
                 value,
             )?;
             records.push(Record::new(RecordData::SetAttr {
-                node: id.0,
+                node: reference,
                 attr: attr.clone(),
                 value: value.clone(),
             }));
@@ -1150,9 +1310,10 @@ impl EngineState {
             return Err(KernelError::new(
                 codes::HAS_DEPENDENTS,
                 format!(
-                    "node {holder} holds a node_ref into the subtree — clear the reference first"
+                    "node {} holds a node_ref into the subtree — clear the reference first",
+                    self.arrays().text_of(holder)
                 ),
-                format!("node {node} is referenced"),
+                format!("node {} is referenced", self.arrays().text_of(node)),
             ));
         }
         let mut records = Vec::new();
@@ -1175,12 +1336,13 @@ impl EngineState {
             }));
         }
         // Children before parents (reversed pre-order).
-        records.extend(
-            subtree
-                .iter()
-                .rev()
-                .map(|n| Record::new(RecordData::DelVertex { node: n.0 })),
-        );
+        let mut deleted = Vec::with_capacity(subtree.len());
+        for n in subtree.iter().rev() {
+            deleted.push(Record::new(RecordData::DelVertex {
+                node: self.reference_of(*n)?,
+            }));
+        }
+        records.extend(deleted);
         Ok(Planned {
             records,
             reply: Reply::Ok,
@@ -1303,8 +1465,8 @@ impl EngineState {
         Ok(Planned {
             records: vec![Record::new(RecordData::AddEdge {
                 edge,
-                src: src.0,
-                dst: dst.0,
+                src: self.reference_of(src)?,
+                dst: self.reference_of(dst)?,
                 kind,
                 aux,
                 guard,
@@ -1401,7 +1563,7 @@ impl EngineState {
         let ks = self.row_ks(node, rows)?;
         Ok(Planned {
             records: vec![Record::new(RecordData::RowAppend {
-                node: node.0,
+                node: self.reference_of(node)?,
                 set: set.clone(),
                 rows: rows.to_vec(),
             })],
@@ -1546,7 +1708,8 @@ impl EngineState {
                         missing.join(", ")
                     ),
                     format!(
-                        "node {node} may not leave `{}` of model `{model}` before they have one",
+                        "node {} may not leave `{}` of model `{model}` before they have one",
+                        self.arrays().text_of(node),
                         check.from
                     ),
                 ));
@@ -1567,7 +1730,7 @@ impl EngineState {
             .collect();
         let mut records = Vec::with_capacity(1 + check.spawns.len());
         records.push(Record::new(RecordData::Action {
-            node: node.0,
+            node: self.reference_of(node)?,
             transition: transition.clone(),
             actor,
             subject: subject.id.clone(),
@@ -1577,11 +1740,13 @@ impl EngineState {
             armed: None,
         }));
         for (i, (instance_of, _)) in check.spawns.iter().enumerate() {
+            let reference = self.spawn_reference(node, instance_of, first + i as u32)?;
             records.push(Record::new(RecordData::AddVertex {
-                node: first + i as u32,
-                parent: Some(node.0),
+                node: reference,
+                parent: Some(self.reference_of(node)?),
                 graph,
                 node_type: instance_of.clone(),
+                name: Self::derived_name(&reference),
                 authored: Author::Engine,
             }));
         }
@@ -1609,6 +1774,11 @@ impl EngineState {
                 codes::NOT_FOUND,
                 "",
                 format!("node {} does not exist", node.0),
+            ),
+            UnknownReference { reference } => KernelError::new(
+                codes::NOT_FOUND,
+                format!("no node has the reference {reference}"),
+                format!("the reference {reference} names no node"),
             ),
             UnknownTransition { key } => KernelError::new(
                 codes::NOT_FOUND,
@@ -1681,7 +1851,11 @@ impl EngineState {
             NotABranch { node, selected } => KernelError::new(
                 codes::INVALID_KIND_PARAMS,
                 "",
-                format!("node {selected} is not an XOR branch of decision node {node}"),
+                format!(
+                    "node {} is not an XOR branch of decision node {}",
+                    self.arrays().text_of(*selected),
+                    self.arrays().text_of(*node)
+                ),
             ),
             MissingBranchSelection => KernelError::new(
                 codes::INVALID_KEY,
@@ -1723,7 +1897,10 @@ impl EngineState {
             KernelError::new(
                 codes::INTERNAL,
                 "",
-                format!("node {node} carries unknown type code {code}"),
+                format!(
+                    "node {} carries unknown type code {code}",
+                    arrays.text_of(node)
+                ),
             )
         })
     }
@@ -1899,7 +2076,10 @@ impl EngineState {
             ));
         }
         if let Value::NodeRef(target) = value
-            && !self.arrays().is_alive(*target)
+            && !self
+                .arrays()
+                .slot_of(target)
+                .is_some_and(|id| self.arrays().is_alive(id))
         {
             return Err(KernelError::new(
                 codes::SCHEMA,
@@ -2307,21 +2487,23 @@ impl EngineState {
                 parent,
                 graph,
                 node_type,
+                name: _,
                 authored,
             } => {
                 if *authored == Author::Engine {
                     let expected = self.engine_spawns.pop_front().ok_or_else(|| {
                         invariant("engine-authored ADD_VERTEX without a pending ACTION spawn")
                     })?;
-                    let got = (*parent, node_type.clone());
+                    let got = (*parent, *node, node_type.clone());
                     if expected != got {
                         return Err(invariant(format!(
                             "engine-authored ADD_VERTEX {parent:?}/{node_type} does not match the ACTION's spawn {expected:?}"
                         )));
                     }
-                    // The spawn's node: its initial state — an effect's
-                    // doing — and its `node_added` (SPEC-02 §12.34).
-                    let spawned = NodeId(*node);
+                    // The spawn's node — already created by the engine, under
+                    // the reference the record names: its initial state, an
+                    // effect's doing, and its `node_added` (SPEC-02 §12.34).
+                    let spawned = self.slot_of(node)?;
                     let (node_type, parent) = self.node_refs(spawned)?;
                     self.mark_state(
                         spawned,
@@ -2345,17 +2527,21 @@ impl EngineState {
                         "ADD_VERTEX `{node_type}`: no node-type code in this epoch"
                     )));
                 };
-                let made = match parent {
-                    None => self.prop.machine.arrays.add_root(GraphId(*graph), code),
-                    Some(p) => self.prop.machine.arrays.add_child(NodeId(*p), code),
+                // The slot is the order of the creation (SPEC-03 §9.17 (b));
+                // the reference is the record's.
+                let parent_slot = match parent {
+                    None => None,
+                    Some(p) => Some(self.slot_of(p)?),
+                };
+                let made = match parent_slot {
+                    None => self
+                        .prop
+                        .machine
+                        .arrays
+                        .add_root(GraphId(*graph), code, *node),
+                    Some(p) => self.prop.machine.arrays.add_child(p, code, *node),
                 }
                 .map_err(|e| invariant(format!("vertex creation failed after sequencing: {e}")))?;
-                if made.0 != *node {
-                    return Err(invariant(format!(
-                        "vertex id drift: journal says {node}, allocation gave {}",
-                        made.0
-                    )));
-                }
                 self.prop
                     .machine
                     .initialize_node(made)
@@ -2377,7 +2563,7 @@ impl EngineState {
                 ));
             }
             RecordData::DelVertex { node } => {
-                let node = NodeId(*node);
+                let node = self.slot_of(node)?;
                 // The parent's aggregation loses a child: its guards and its
                 // enabled set are read again.
                 // Read before the node dies: what it was is known only here.
@@ -2414,7 +2600,7 @@ impl EngineState {
                 aux,
                 guard,
             } => {
-                let (src, dst) = (NodeId(*src), NodeId(*dst));
+                let (src, dst) = (self.slot_of(src)?, self.slot_of(dst)?);
                 let made = match guard {
                     Some(guard) => {
                         let made_aux =
@@ -2486,15 +2672,17 @@ impl EngineState {
                 ));
             }
             RecordData::SetAttr { node, attr, value } => {
-                self.write_cell(*node, attr, 0, value.clone(), lsn)?;
+                let node = self.slot_of(node)?;
+                self.write_cell(node.0, attr, 0, value.clone(), lsn)?;
             }
             RecordData::AppendCells { node, attr, cells } => {
+                let node = self.slot_of(node)?.0;
                 for (k, value) in cells {
-                    self.write_cell(*node, attr, *k, value.clone(), lsn)?;
+                    self.write_cell(node, attr, *k, value.clone(), lsn)?;
                 }
             }
             RecordData::RowAppend { node, set: _, rows } => {
-                let node = NodeId(*node);
+                let node = self.slot_of(node)?;
                 let ks = self
                     .row_ks(node, rows)
                     .map_err(|e| invariant(format!("ROW_APPEND key axis: {e}")))?;
@@ -2514,7 +2702,7 @@ impl EngineState {
                 to,
                 armed,
             } => {
-                let node = NodeId(*node);
+                let node = self.slot_of(node)?;
                 let outcome = self
                     .prop
                     .machine
@@ -2530,16 +2718,27 @@ impl EngineState {
                         outcome.from, outcome.to
                     )));
                 }
-                self.engine_spawns = outcome
-                    .engine_facts
-                    .iter()
-                    .filter_map(|f| match f {
-                        EngineFact::AddVertex {
-                            parent, node_type, ..
-                        } => Some((Some(parent.0), node_type.clone())),
-                        _ => None,
-                    })
-                    .collect();
+                // The engine-authored records the planner wrote name each spawn
+                // by its reference and its parent's; the apply checks them.
+                self.engine_spawns.clear();
+                for fact in &outcome.engine_facts {
+                    if let EngineFact::AddVertex {
+                        reference,
+                        parent,
+                        node_type,
+                        ..
+                    } = fact
+                    {
+                        let parent_ref = self
+                            .reference_of(*parent)
+                            .map_err(|e| invariant(e.to_string()))?;
+                        self.engine_spawns.push_back((
+                            Some(parent_ref),
+                            *reference,
+                            node_type.clone(),
+                        ));
+                    }
+                }
                 // The record says all an action's events need (SPEC-02
                 // §12.34): the motion, who made it, and — for a deadline —
                 // the transition that fired in the armed one's place.
@@ -2896,11 +3095,16 @@ impl EngineState {
         for rec in records {
             match &rec.data {
                 RecordData::AddVertex { node, .. } | RecordData::DelVertex { node } => {
-                    nodes.insert(NodeId(*node));
+                    if let Some(slot) = self.arrays().slot_of(node) {
+                        nodes.insert(slot);
+                    }
                 }
                 RecordData::AddEdge { src, dst, .. } => {
-                    nodes.insert(NodeId(*src));
-                    nodes.insert(NodeId(*dst));
+                    for r in [src, dst] {
+                        if let Some(slot) = self.arrays().slot_of(r) {
+                            nodes.insert(slot);
+                        }
+                    }
                 }
                 RecordData::DelEdge { edge } => {
                     let eid = u32::try_from(*edge).map(EdgeId).ok();
@@ -2913,7 +3117,9 @@ impl EngineState {
                 | RecordData::AppendCells { node, .. }
                 | RecordData::RowAppend { node, .. }
                 | RecordData::Action { node, .. } => {
-                    nodes.insert(NodeId(*node));
+                    if let Some(slot) = self.arrays().slot_of(node) {
+                        nodes.insert(slot);
+                    }
                 }
                 RecordData::SchemaTxn { .. }
                 | RecordData::Grant { .. }

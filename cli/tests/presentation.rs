@@ -66,6 +66,12 @@ fn short_schema(host_dir: &Path, quickstart: &Path) -> PathBuf {
     short
 }
 
+/// The reference of the node a test calls `k`: a UUID in version 4's layout
+/// whose random bits are `k` (SPEC-01 §19 DEC-70 (1)).
+fn reference(k: u64) -> String {
+    icelatte_core::ids::NodeRef::from_random_bits(u128::from(k)).text()
+}
+
 fn plan_args(host_dir: &Path, schema: &Path, extra: &[&str]) -> Vec<String> {
     let mut args: Vec<String> = extra.iter().map(|w| (*w).to_string()).collect();
     args.extend([
@@ -275,6 +281,8 @@ fn an_empty_history_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
     let mut create: Vec<String> = base[..base.len() - 3].to_vec();
     create.extend([
         "create-node".to_string(),
+        "--reference".to_string(),
+        reference(0),
         "--graph".to_string(),
         "pm".to_string(),
         "--type".to_string(),
@@ -284,8 +292,8 @@ fn an_empty_history_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
     let (code, out, err) = run_piped(&create);
     assert_eq!(
         (code, out.as_str()),
-        (0, "node  0\n"),
-        "a node to have a history: {err}"
+        (0, format!("node  {}\n", reference(0)).as_str()),
+        "a node to have a history, answered by its reference: {err}"
     );
     let history = |args: &[&str]| -> Vec<String> {
         let mut argv: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
@@ -299,7 +307,7 @@ fn an_empty_history_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
             "--format".to_string(),
             "text".to_string(),
             "history".to_string(),
-            "0".to_string(),
+            reference(0),
             "--from".to_string(),
             "1000000".to_string(),
         ]);
@@ -324,18 +332,13 @@ fn an_empty_history_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
     // A node that is not there: refused by name, on a pipe and on a terminal.
     let mut missing = history(&[]);
     let at = missing.len() - 3;
-    missing[at] = "999".into();
+    missing[at] = reference(999);
     let (code, out, err) = run_piped(&missing);
     assert_eq!((code, out.as_str()), (1, ""), "{err}");
-    assert!(
-        err.contains("NOT_FOUND: node must exist — node 999 not found"),
-        "{err}"
-    );
+    let said = format!("no node has the reference {}", reference(999));
+    assert!(err.contains("NOT_FOUND") && err.contains(&said), "{err}");
     let raw = on_terminal(&missing, 60, &[]);
-    assert!(
-        raw.contains("node 999 not found") && raw.contains("NOT_FOUND"),
-        "{raw}"
-    );
+    assert!(raw.contains(&said) && raw.contains("NOT_FOUND"), "{raw}");
 }
 
 /// A terminal that reports no width — zero columns — is never wrapped: the

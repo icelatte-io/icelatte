@@ -30,6 +30,7 @@ pub mod metrics;
 pub mod process;
 pub mod read;
 pub mod records;
+pub mod reference;
 pub mod state;
 
 pub use command::{Command, Reply};

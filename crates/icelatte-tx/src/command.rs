@@ -6,8 +6,9 @@
 //! UDS and TCP (SPEC-02 §1, WPT-1.1). Schema transactions and grants ride
 //! the same surface — a command is whatever becomes one journal txn.
 
+use crate::kernel::NodeArg;
 use crate::records::{Cell, Row};
-use icelatte_core::ids::NodeId;
+use icelatte_core::ids::NodeRef;
 use icelatte_core::value::Value;
 use icelatte_engine::algebra::GuardParams;
 use icelatte_schema::entities::{ActorClass, Grant, GrantTarget};
@@ -16,23 +17,30 @@ use icelatte_schema::txn::SchemaOp;
 
 /// A write command. `Δstructure` · `Δattributes` · `εactions`, plus schema
 /// and authorization mutations (SPEC-02 §7).
+///
+/// A node is named by `N`: a [`NodeRef`] — what every surface and every
+/// caller names a node by (SPEC-01 §19 DEC-70 (1)) — or, inside the kernel
+/// and in its own tests, the slot the reference resolved to ([`NodeArg`]).
 #[derive(Debug, Clone, PartialEq)]
-pub enum Command {
-    /// `CREATE_NODE {graph, type_key, parent?, initial_attrs}`.
+pub enum Command<N: NodeArg = NodeRef> {
+    /// `CREATE_NODE {graph, type_key, parent?, reference?, initial_attrs}`
+    /// — `reference` is the caller's (SPEC-02 §12.65); absent, the kernel
+    /// draws one.
     CreateNode {
         graph: Key,
         node_type: Key,
-        parent: Option<NodeId>,
+        parent: Option<N>,
+        reference: Option<NodeRef>,
         attrs: Vec<(Key, Value)>,
     },
     /// `DELETE_NODE {node, cascade}`.
-    DeleteNode { node: NodeId, cascade: bool },
+    DeleteNode { node: N, cascade: bool },
     /// `LINK {src, dst, kind, params}`. `guard` = a GUARD edge's params —
     /// σ, τ, an optional lag from arming and an optional predicate on the
     /// source (SPEC-01 §19 DEC-13); other kinds carry their params in `aux`.
     Link {
-        src: NodeId,
-        dst: NodeId,
+        src: N,
+        dst: N,
         kind: u8,
         aux: u32,
         guard: Option<GuardParams>,
@@ -40,26 +48,18 @@ pub enum Command {
     /// `UNLINK {edge}`.
     Unlink { edge: u64 },
     /// `ATTR_SET {node, attr, value}` — scalar / enum / record cells (k = 0).
-    AttrSet {
-        node: NodeId,
-        attr: Key,
-        value: Value,
-    },
+    AttrSet { node: N, attr: Key, value: Value },
     /// `CELLS_APPEND {node, attr, cells}` — point appends to one column.
     CellsAppend {
-        node: NodeId,
+        node: N,
         attr: Key,
         cells: Vec<Cell>,
     },
     /// `ROW_APPEND {node, table_set, rows}`.
-    RowAppend {
-        node: NodeId,
-        set: Key,
-        rows: Vec<Row>,
-    },
+    RowAppend { node: N, set: Key, rows: Vec<Row> },
     /// `ACTION {node, transition_key, payload?, actor_hint}`.
     Action {
-        node: NodeId,
+        node: N,
         transition: Key,
         actor: ActorClass,
         payload: Option<Value>,
@@ -83,25 +83,27 @@ pub enum Command {
     AdvanceTime { to_us: u64 },
 }
 
-/// The reply to an accepted command (SPEC-04 §3 "Returns" column).
+/// The reply to an accepted command (SPEC-04 §3 "Returns" column). A node
+/// is named as the command named it — by its reference, what a surface
+/// prints and a frame carries (SPEC-01 §19 DEC-70 (1)), never otherwise.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Reply {
-    Created(NodeId),
+pub enum Reply<N: NodeArg = NodeRef> {
+    Created(N),
     Edge(u64),
     Attr {
-        node: NodeId,
+        node: N,
     },
     Rows {
-        node: NodeId,
+        node: N,
         first_k: u64,
         count: u32,
     },
     Action {
-        node: NodeId,
+        node: N,
         from: Key,
         to: Key,
-        spawned: Vec<NodeId>,
-        cancelled: Vec<(NodeId, String)>,
+        spawned: Vec<N>,
+        cancelled: Vec<(N, String)>,
     },
     Schema {
         epoch: u64,
@@ -109,7 +111,7 @@ pub enum Reply {
     /// The time reached and every deadline that fired, in firing order.
     Advanced {
         to_us: u64,
-        fired: Vec<(NodeId, Key)>,
+        fired: Vec<(N, Key)>,
     },
     Ok,
 }

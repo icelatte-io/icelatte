@@ -175,12 +175,32 @@ fn scenario() -> (Propagator, NodeId, NodeId, NodeId) {
         .machine
         .node_type_code(&key("mirror"))
         .expect("mirror code");
-    let t = prop.machine.arrays.add_root(tc.into(), tc).expect("task");
-    let mirror = prop.machine.arrays.add_root(mc.into(), mc).expect("mirror");
+    let t = prop
+        .machine
+        .arrays
+        .add_root(
+            tc.into(),
+            tc,
+            icelatte_core::ids::NodeRef::from_random_bits(1052),
+        )
+        .expect("task");
+    let mirror = prop
+        .machine
+        .arrays
+        .add_root(
+            mc.into(),
+            mc,
+            icelatte_core::ids::NodeRef::from_random_bits(1053),
+        )
+        .expect("mirror");
     let mirror2 = prop
         .machine
         .arrays
-        .add_root(mc.into(), mc)
+        .add_root(
+            mc.into(),
+            mc,
+            icelatte_core::ids::NodeRef::from_random_bits(1054),
+        )
         .expect("mirror2");
     prop.machine
         .add_guard_edge(t, mirror, &GuardParams::new(key("running"), key("kick")))
@@ -256,12 +276,32 @@ fn permutation_convergence() {
             .machine
             .node_type_code(&key("mirror"))
             .expect("mirror code");
-        let t = prop.machine.arrays.add_root(tc.into(), tc).expect("task");
-        let mirror = prop.machine.arrays.add_root(mc.into(), mc).expect("mirror");
+        let t = prop
+            .machine
+            .arrays
+            .add_root(
+                tc.into(),
+                tc,
+                icelatte_core::ids::NodeRef::from_random_bits(1055),
+            )
+            .expect("task");
+        let mirror = prop
+            .machine
+            .arrays
+            .add_root(
+                mc.into(),
+                mc,
+                icelatte_core::ids::NodeRef::from_random_bits(1056),
+            )
+            .expect("mirror");
         let mirror2 = prop
             .machine
             .arrays
-            .add_root(mc.into(), mc)
+            .add_root(
+                mc.into(),
+                mc,
+                icelatte_core::ids::NodeRef::from_random_bits(1057),
+            )
             .expect("mirror2");
         prop.machine
             .add_guard_edge(t, mirror, &GuardParams::new(key("running"), key("kick")))
@@ -330,7 +370,15 @@ fn read_set_dirty_tracking() {
         .machine
         .node_type_code(&key("task"))
         .expect("task code");
-    let t = prop.machine.arrays.add_root(tc.into(), tc).expect("task");
+    let t = prop
+        .machine
+        .arrays
+        .add_root(
+            tc.into(),
+            tc,
+            icelatte_core::ids::NodeRef::from_random_bits(1058),
+        )
+        .expect("task");
 
     // title is in start's read-set: write → mark → quiesce re-gates it.
     prop.machine

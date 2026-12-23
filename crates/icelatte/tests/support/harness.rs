@@ -1,6 +1,6 @@
 use common::{key, options, subject, test_dir};
 
-use icelatte_core::ids::NodeId;
+use icelatte_core::ids::{NodeId, NodeRef};
 
 use icelatte_core::value::Value;
 use icelatte_schema::entities::*;
@@ -10,7 +10,8 @@ use icelatte_schema::txn::SchemaOp;
 
 
 use icelatte_tx::records::{Record, RecordData};
-use icelatte_tx::{Command, Kernel, codes};
+use icelatte_tx::{Kernel, codes};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
 
 use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 
@@ -242,7 +243,7 @@ fn database_with(name: &str, options: icelatte_tx::KernelOptions) -> Fixture {
 
 fn grant(kernel: &mut Kernel, role: &str, who: &str) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Grant {
@@ -260,7 +261,7 @@ fn grant(kernel: &mut Kernel, role: &str, who: &str) {
 /// the UDS map resolves to — every scope at the database.
 fn install_fixture(kernel: &mut Kernel) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::SchemaTxn {
@@ -296,7 +297,7 @@ fn install_fixture(kernel: &mut Kernel) {
         role("reader", &[Scope::ReadSubtree]),
     ];
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect("roles");
     grant(kernel, "all_scopes", "alice");
 }
@@ -491,6 +492,11 @@ struct Conn {
     read: Vec<Frame>,
     /// The bytes of a frame the crate began.
     begun: Vec<u8>,
+    /// Every byte written on the connection, and every byte read from it —
+    /// the wire's own record of a session (WPT-7.6 reads it back as frames).
+    /// Plain sockets alone: under TLS the record would be ciphertext.
+    out_tape: Vec<u8>,
+    in_tape: Vec<u8>,
 }
 
 enum ReadOutcome {
@@ -516,6 +522,8 @@ impl Conn {
             params: None,
             read: Vec::new(),
             begun: Vec::new(),
+            out_tape: Vec::new(),
+            in_tape: Vec::new(),
         }
     }
 
@@ -600,6 +608,7 @@ impl Conn {
             Wire::Tls(s) => s.write_frame(bytes),
         };
         written.expect("write");
+        self.out_tape.extend_from_slice(bytes);
     }
 
     /// The TLS handshake of STARTTLS on this connection (§12.25): the
@@ -660,6 +669,10 @@ impl Conn {
 
     fn read(&mut self, buf: &mut [u8]) -> ReadOutcome {
         let mut filled = 0;
+        // What was read is the wire's record, whatever comes of the read.
+        let record = |filled: usize, tape: &mut Vec<u8>, buf: &[u8]| {
+            tape.extend_from_slice(&buf[..filled]);
+        };
         while filled < buf.len() {
             let got = match &mut self.wire {
                 Wire::Uds(s) => s.read(&mut buf[filled..]),
@@ -675,9 +688,13 @@ impl Conn {
                 }),
             };
             match got {
-                Ok(0) => return ReadOutcome::Eof,
+                Ok(0) => {
+                    record(filled, &mut self.in_tape, buf);
+                    return ReadOutcome::Eof;
+                }
                 Ok(n) => filled += n,
                 Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    record(filled, &mut self.in_tape, buf);
                     return ReadOutcome::Idle;
                 }
                 // The peer closed with data of ours still unread: TCP says
@@ -688,11 +705,13 @@ impl Conn {
                         ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
                     ) =>
                 {
+                    record(filled, &mut self.in_tape, buf);
                     return ReadOutcome::Eof;
                 }
                 Err(e) => panic!("read: {e}"),
             }
         }
+        record(filled, &mut self.in_tape, buf);
         ReadOutcome::Filled
     }
 
@@ -826,6 +845,9 @@ impl icelatte_client::Transport for Conn {
             // waiting for the server to speak.
             Wire::Tls(s) => s.write_frame(bytes),
         };
+        if sent.is_ok() {
+            self.out_tape.extend_from_slice(bytes);
+        }
         sent.map_err(icelatte_client::ClientError::Io)
     }
 
@@ -903,6 +925,51 @@ fn tlv(pairs: &[(u16, Vec<u8>)]) -> TlvMap {
         t.put(*tag, value.clone());
     }
     t
+}
+
+/// A node on the wire: its reference, as a handle (SPEC-02 §12.64 (a)).
+fn node_handle(node: NodeRef) -> Vec<u8> {
+    icelatte_wire::handle::Handle::Reference(node).encode()
+}
+
+/// The kernel's naming of a slot: its reference — what an expected batch
+/// is built with (SPEC-02 §12.64 (c)).
+fn kernel_names(kernel: &Kernel) -> impl Fn(u32) -> Result<NodeRef, icelatte_wire::arrow::PayloadError> + '_ {
+    move |slot| {
+        kernel.reference_of(NodeId(slot)).map_err(|e| {
+            icelatte_wire::arrow::PayloadError::Frame(leak(&e.to_string()))
+        })
+    }
+}
+
+/// A string that lives for the program: an error text's `'static` form.
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_string().into_boxed_str())
+}
+
+/// The reference at a row of a node column.
+fn ref_at(column: &dyn arrow::array::Array, row: usize) -> NodeRef {
+    use arrow::array::AsArray;
+    icelatte_wire::handle::decode_reference(column.as_fixed_size_binary().value(row))
+        .expect("a reference")
+}
+
+/// A node column of an Arrow batch: every value a reference (SPEC-02 §12.64
+/// (c)).
+fn node_column(column: &dyn arrow::array::Array) -> Vec<NodeRef> {
+    use arrow::array::AsArray;
+    let nodes = column.as_fixed_size_binary();
+    (0..column.len())
+        .map(|i| {
+            icelatte_wire::handle::decode_reference(nodes.value(i)).expect("a reference")
+        })
+        .collect()
+}
+
+/// A node of a reply: its reference, 16 bytes (SPEC-02 §12.64 (b)).
+fn get_node(t: &TlvMap, tag: u16) -> Option<icelatte_core::ids::NodeRef> {
+    t.get(tag)
+        .and_then(|b| icelatte_wire::handle::decode_reference(b).ok())
 }
 
 fn u32le(v: u32) -> Vec<u8> {
@@ -1117,31 +1184,31 @@ impl Session {
             .unwrap_or_else(|e| panic!("send {ft:?}: {e}"))
     }
 
-    fn create(&mut self, node_type: &str, parent: Option<u32>) -> Frame {
+    fn create(&mut self, node_type: &str, parent: Option<NodeRef>) -> Frame {
         let mut map = tlv(&[
             (w::GRAPH, b"pm".to_vec()),
             (w::TYPE_KEY, node_type.as_bytes().to_vec()),
         ]);
         if let Some(p) = parent {
-            map.put(w::PARENT, u32le(p));
+            map.put(w::PARENT, node_handle(p));
         }
         self.request(FrameType::CreateNode, map)
     }
 
-    fn set_title(&mut self, node: u32, text: &str) -> Frame {
+    fn set_title(&mut self, node: NodeRef, text: &str) -> Frame {
         let mut value = vec![5];
         value.extend_from_slice(text.as_bytes());
         let map = tlv(&[
-            (w::NODE, u32le(node)),
+            (w::NODE, node_handle(node)),
             (w::ATTR, b"title".to_vec()),
             (w::VALUE, value),
         ]);
         self.request(FrameType::AttrSet, map)
     }
 
-    fn action(&mut self, node: u32, transition: &str) -> Frame {
+    fn action(&mut self, node: NodeRef, transition: &str) -> Frame {
         let map = tlv(&[
-            (w::NODE, u32le(node)),
+            (w::NODE, node_handle(node)),
             (w::TRANSITION, transition.as_bytes().to_vec()),
             (w::ACTOR_HINT, b"human".to_vec()),
         ]);
@@ -1150,6 +1217,14 @@ impl Session {
 
     fn ping(&mut self) -> Frame {
         self.request(FrameType::Ping, tlv(&[(NONCE, u64le(7))]))
+    }
+
+    /// The session's wire record: the bytes written on its connection and
+    /// the bytes read from it, in order — frames end to end, the
+    /// handshake's included (WPT-7.6).
+    fn wire_tape(&mut self) -> (Vec<u8>, Vec<u8>) {
+        let conn = self.inner.transport();
+        (conn.out_tape.clone(), conn.in_tape.clone())
     }
 
     fn bye(self) {
@@ -1239,9 +1314,10 @@ fn describe(frame: &Frame) -> String {
     format!("{:?} {payload}", frame.frame_type)
 }
 
-fn node_of(frame: &Frame) -> u32 {
+/// The node CREATE_NODE's ACK names: its reference.
+fn node_of(frame: &Frame) -> NodeRef {
     assert_eq!(frame.frame_type, FrameType::Ack, "{}", describe(frame));
-    icelatte_client::request::node_of(frame).expect("node id in the ACK")
+    icelatte_client::request::node_of(frame).expect("the node's reference in the ACK")
 }
 // -- state through the kernel the listener hands back ----------------------------
 
@@ -1249,7 +1325,8 @@ fn nodes(kernel: &Kernel) -> usize {
     kernel.state().arrays().len()
 }
 
-fn cells(kernel: &Kernel, node: u32, attr: &str) -> Vec<(u64, Value)> {
+fn cells(kernel: &Kernel, node: NodeRef, attr: &str) -> Vec<(u64, Value)> {
+    let node = kernel.slot_of(&node).expect("the node the reference names").0;
     let machine = kernel.state().machine();
     let attr_id = machine.compiled_ref().attr_ids.get(&key(attr)).copied();
     let Some(attr_id) = attr_id else {
@@ -1264,11 +1341,12 @@ fn cells(kernel: &Kernel, node: u32, attr: &str) -> Vec<(u64, Value)> {
     out
 }
 
-fn state_of(kernel: &Kernel, node: u32) -> String {
+fn state_of(kernel: &Kernel, node: NodeRef) -> String {
+    let node = kernel.slot_of(&node).expect("the node the reference names");
     kernel
         .state()
         .machine()
-        .state_key_of(NodeId(node))
+        .state_key_of(node)
         .expect("the node exists and has a state")
         .to_string()
 }
@@ -1724,14 +1802,21 @@ fn answer_describe(answer: &Answer) -> String {
     }
 }
 
-/// The `(node, k)` pairs and the third column of a column page.
-fn page_of(batch: &RecordBatch) -> (Vec<(u32, u64)>, Vec<String>) {
+/// The `(node, k)` pairs and the third column of a column page. A node is
+/// its reference: the `node_id` column holds 16 bytes (SPEC-02 §12.64 (c)).
+fn page_of(batch: &RecordBatch) -> (Vec<(NodeRef, u64)>, Vec<String>) {
     use arrow::array::AsArray;
-    use arrow::array::types::{UInt32Type, UInt64Type};
-    let nodes = batch.column(0).as_primitive::<UInt32Type>();
+    use arrow::array::types::UInt64Type;
+    let nodes = batch.column(0).as_fixed_size_binary();
     let ks = batch.column(1).as_primitive::<UInt64Type>();
-    let keys: Vec<(u32, u64)> = (0..batch.num_rows())
-        .map(|i| (nodes.value(i), ks.value(i)))
+    let keys: Vec<(NodeRef, u64)> = (0..batch.num_rows())
+        .map(|i| {
+            (
+                icelatte_wire::handle::decode_reference(nodes.value(i))
+                    .expect("a reference"),
+                ks.value(i),
+            )
+        })
         .collect();
     (keys, batch.schema().fields().iter().map(|f| format!("{}:{:?}", f.name(), f.data_type())).collect())
 }
@@ -1948,7 +2033,7 @@ fn proxy_v2(src: [u8; 4], sport: u16, dst: [u8; 4], dport: u16) -> Vec<u8> {
 /// Every EVENT of one watch on the connection, grouped by unit: the unit's
 /// epoch and its events `(kind, node, transition)`, sorted.
 /// One event as the tests compare them: kind, node, transition.
-type Event = (u8, u32, Option<String>);
+type Event = (u8, NodeRef, Option<String>);
 
 /// Units by epoch: the epoch and its events, sorted.
 type Units = Vec<(u64, Vec<Event>)>;
@@ -1969,7 +2054,7 @@ fn units_of(events: Vec<TlvMap>, watch: u64) -> Units {
             e.get(EVENT_KIND)
                 .and_then(|b| b.first().copied())
                 .expect("kind"),
-            get_u32(&e, EVENT_NODE).expect("node"),
+            get_node(&e, EVENT_NODE).expect("node"),
             e.get_str(EVENT_TRANSITION).map(str::to_string),
         );
         units.entry(epoch).or_default().push(event);

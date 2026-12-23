@@ -1,2 +1,2 @@
-create-node --graph pm --type task title="A task nobody starts"
-read-node 0
+create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task title="A task nobody starts"
+read-node 00000000-0000-4000-8000-000000000001

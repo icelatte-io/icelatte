@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 
 use icelatte_core::arrays::GraphArrays;
-use icelatte_core::ids::{GraphId, KeyIndex, Lsn, NodeId, NodeIdSpace};
+use icelatte_core::ids::{GraphId, KeyIndex, Lsn, NodeId, NodeIdSpace, NodeRef};
 use icelatte_core::value::Value;
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::txn::SchemaState;
@@ -41,10 +41,10 @@ fn workload(dir: &Path) -> Result<(Vec<u8>, Vec<u8>, u64), String> {
 
     let mut arrays = GraphArrays::new(NodeIdSpace::new());
     let t1 = arrays
-        .add_root(GraphId(1), 10)
+        .add_root(GraphId(1), 10, NodeRef::from_random_bits(1))
         .map_err(|e| format!("root: {e}"))?;
     let t2 = arrays
-        .add_child(t1, 10)
+        .add_child(t1, 10, NodeRef::from_random_bits(2))
         .map_err(|e| format!("child: {e}"))?;
     arrays.set_state(t1, 1).map_err(|e| format!("state: {e}"))?;
     arrays
@@ -137,6 +137,7 @@ fn workload(dir: &Path) -> Result<(Vec<u8>, Vec<u8>, u64), String> {
     swap_manifest(
         dir,
         &Manifest {
+            format: icelatte_storage::manifest::FORMAT,
             generation: 1,
             snapshot_id: 1,
             parts: vec![1, 2],

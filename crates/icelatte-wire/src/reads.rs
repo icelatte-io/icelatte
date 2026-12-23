@@ -20,6 +20,7 @@ use crate::commands::{CommandError, codes};
 use crate::frame::FrameType;
 use crate::tlv::{TlvError, TlvMap, decode_list, encode_list};
 use crate::value;
+use icelatte_core::ids::NodeRef;
 use icelatte_core::value::Value;
 use icelatte_schema::key::Key;
 use icelatte_tx::read::{
@@ -200,9 +201,11 @@ pub enum Options {
 }
 
 /// One decoded read frame.
+/// A read frame as the listener takes it: every node already resolved to
+/// the slot its handle named at the boundary (SPEC-02 §12.66).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReadRequest {
-    pub read: Read,
+    pub read: Read<NodeRef>,
     pub options: Options,
 }
 
@@ -265,13 +268,31 @@ fn byte(tlv: &TlvMap, tag: u16, what: &'static str) -> Result<Option<u8>, Comman
     }
 }
 
+/// A request's node tag: a handle (SPEC-02 §12.64 (a)) — a reference or an
+/// address — that `resolve` names a reference by, at the boundary (§12.66):
+/// an address is read into the reference it names, and what does not resolve
+/// is the resolver's `NOT_FOUND`, naming it. The read carries the reference;
+/// the kernel finds the node — in the state the session reads, so a session
+/// holding the explicit txn reads the nodes the txn made.
+pub type Resolve<'a> = &'a dyn Fn(&crate::handle::Handle) -> Result<NodeRef, CommandError>;
+
 fn node(
     tlv: &TlvMap,
     tag: u16,
     what: &'static str,
-) -> Result<Option<icelatte_core::ids::NodeId>, CommandError> {
-    Ok(number::<4>(tlv, tag, what)?
-        .map(|n| icelatte_core::ids::NodeId(u32::try_from(n).unwrap_or(u32::MAX))))
+    resolve: Resolve,
+) -> Result<Option<NodeRef>, CommandError> {
+    tlv.get(tag)
+        .map(|bytes| {
+            let handle =
+                crate::handle::Handle::decode(bytes).map_err(|e| invalid(what, e.to_string()))?;
+            resolve(&handle).map_err(|e| CommandError {
+                code: e.code,
+                hint: format!("{what}: {}", e.hint),
+                detail: e.detail,
+            })
+        })
+        .transpose()
 }
 
 fn inline(tlv: &TlvMap, tag: u16, what: &'static str) -> Result<Option<Value>, CommandError> {
@@ -450,7 +471,11 @@ fn kernel(tlv: &TlvMap) -> Result<Option<Kernel>, CommandError> {
 
 /// Decode one read frame. The schema plane's frames (`SCHEMA_PLAN`,
 /// `SCHEMA_TXN`) are not reads: §12.33's codec carries them.
-pub fn decode_read(frame_type: FrameType, tlv: &TlvMap) -> Result<ReadRequest, CommandError> {
+pub fn decode_read(
+    frame_type: FrameType,
+    tlv: &TlvMap,
+    resolve: Resolve,
+) -> Result<ReadRequest, CommandError> {
     use icelatte_tx::read::{KeyScope, Selector};
     if tlv.get(read_tags::ORDER).is_some() {
         return Err(invalid(
@@ -458,9 +483,10 @@ pub fn decode_read(frame_type: FrameType, tlv: &TlvMap) -> Result<ReadRequest, C
             "CURSOR_OPEN carries an order; the field is reserved for a minor version",
         ));
     }
-    let read = match frame_type {
+    // Resolved here: every node by the slot its handle named.
+    let read: Read<NodeRef> = match frame_type {
         FrameType::Snapshot => {
-            let subtree = node(tlv, read_tags::SUBTREE, "subtree")?;
+            let subtree = node(tlv, read_tags::SUBTREE, "subtree", resolve)?;
             let graph = string(tlv, read_tags::GRAPH, "graph")?;
             if subtree.is_some() && graph.is_some() {
                 return Err(invalid(
@@ -475,15 +501,15 @@ pub fn decode_read(frame_type: FrameType, tlv: &TlvMap) -> Result<ReadRequest, C
             }
         }
         FrameType::NodeRead => Read::NodeRead {
-            node: node(tlv, read_tags::NODE, "node")?
+            node: node(tlv, read_tags::NODE, "node", resolve)?
                 .ok_or_else(|| invalid("node is required", "NODE_READ names a node"))?,
         },
         FrameType::Blockers => Read::Blockers {
-            node: node(tlv, read_tags::NODE, "node")?
+            node: node(tlv, read_tags::NODE, "node", resolve)?
                 .ok_or_else(|| invalid("node is required", "BLOCKERS names a node"))?,
         },
         FrameType::History => {
-            let node = node(tlv, read_tags::NODE, "node")?
+            let node = node(tlv, read_tags::NODE, "node", resolve)?
                 .ok_or_else(|| invalid("node is required", "HISTORY names a node"))?;
             let range = match (
                 number::<8>(tlv, result_tags::RANGE_FROM, "range_from")?,
@@ -531,7 +557,7 @@ pub fn decode_read(frame_type: FrameType, tlv: &TlvMap) -> Result<ReadRequest, C
         }
         FrameType::CursorOpen => {
             let index = byte(tlv, read_tags::INDEX, "index")?;
-            let subtree = node(tlv, read_tags::SUBTREE, "subtree")?;
+            let subtree = node(tlv, read_tags::SUBTREE, "subtree", resolve)?;
             let graph = string(tlv, read_tags::GRAPH, "graph")?;
             let window = size(
                 cursor_tags::WINDOW_ROWS,
@@ -546,22 +572,23 @@ pub fn decode_read(frame_type: FrameType, tlv: &TlvMap) -> Result<ReadRequest, C
                         "a graph is not a shared_key cursor's scope",
                     ));
                 }
-                let scope =
-                    match byte(tlv, read_tags::SCOPE, "scope")? {
-                        None | Some(0) => KeyScope::KeyType,
-                        Some(1) => KeyScope::Subtree(subtree.ok_or_else(|| {
-                            invalid("subtree is required", "a subtree scope names its root")
-                        })?),
-                        Some(2) => KeyScope::Node(node(tlv, read_tags::NODE, "node")?.ok_or_else(
+                let scope = match byte(tlv, read_tags::SCOPE, "scope")? {
+                    None | Some(0) => KeyScope::KeyType,
+                    Some(1) => KeyScope::Subtree(subtree.ok_or_else(|| {
+                        invalid("subtree is required", "a subtree scope names its root")
+                    })?),
+                    Some(2) => {
+                        KeyScope::Node(node(tlv, read_tags::NODE, "node", resolve)?.ok_or_else(
                             || invalid("node is required", "a node scope names its node"),
-                        )?),
-                        Some(other) => {
-                            return Err(invalid(
-                                "scope: 0 key_type, 1 subtree, 2 node",
-                                format!("got {other}"),
-                            ));
-                        }
-                    };
+                        )?)
+                    }
+                    Some(other) => {
+                        return Err(invalid(
+                            "scope: 0 key_type, 1 subtree, 2 node",
+                            format!("got {other}"),
+                        ));
+                    }
+                };
                 return Ok(ReadRequest {
                     read: Read::SharedCursorOpen {
                         key_type: need(tlv, read_tags::KEY_TYPE, "key_type")?,
@@ -647,10 +674,19 @@ pub fn cursor_open_payload(cursor: u64, window: (u32, u64)) -> Vec<u8> {
     t.encode()
 }
 
+/// How a node of the kernel's read model — found by its slot — is named on
+/// the wire: by its reference (`arrow::Naming`).
+pub type Naming<'a> = crate::arrow::Naming<'a>;
+
 /// NODE_READ's ACK: the node's row, its scalars, a preview of every vector.
-pub fn node_read_payload(view: &NodeView) -> Result<Vec<u8>, CommandError> {
+/// The node and its parent are named by their references — 16 bytes (SPEC-02
+/// §12.64 (b)).
+pub fn node_read_payload(
+    view: &NodeView,
+    names: Naming,
+) -> Result<Vec<u8>, crate::arrow::PayloadError> {
     let mut t = TlvMap::new();
-    t.put_u64(read_tags::NODE, u64::from(view.node.node));
+    t.put(read_tags::NODE, names(view.node.node)?.0.to_vec());
     if let Some(graph) = &view.graph {
         t.put_str(read_tags::GRAPH, graph.as_str());
     }
@@ -661,7 +697,7 @@ pub fn node_read_payload(view: &NodeView) -> Result<Vec<u8>, CommandError> {
         t.put_str(read_tags::STATE, state.as_str());
     }
     if let Some(parent) = view.node.parent {
-        t.put_u64(node_tags::PARENT, u64::from(parent));
+        t.put(node_tags::PARENT, names(parent)?.0.to_vec());
     }
     // The node's row epoch (SPEC-02 §12.55, DEC-45).
     t.put_u64(node_tags::EPOCH, view.node.epoch);
@@ -820,13 +856,30 @@ mod tests {
         v.to_le_bytes().to_vec()
     }
 
-    /// A node id is a `u32` on the wire.
+    /// A node on the wire is a handle (SPEC-02 §12.64 (a)): here a
+    /// reference whose low 32 bits are the slot it will resolve to.
     fn node_id(v: u32) -> Vec<u8> {
-        v.to_le_bytes().to_vec()
+        crate::handle::Handle::Reference(icelatte_core::ids::NodeRef::from_random_bits(u128::from(
+            v,
+        )))
+        .encode()
     }
 
+    /// A reference made from a small number — what a node tag of the tests
+    /// carries.
+    fn reference(v: u32) -> NodeRef {
+        NodeRef::from_random_bits(u128::from(v))
+    }
+
+    /// The test's resolver: a reference is itself; an address names none.
     fn decode(ft: FrameType, pairs: &[(u16, Vec<u8>)]) -> Result<ReadRequest, CommandError> {
-        decode_read(ft, &map(pairs))
+        decode_read(ft, &map(pairs), &|handle| match handle {
+            crate::handle::Handle::Reference(r) => Ok(*r),
+            crate::handle::Handle::Address(a) => Err(invalid(
+                "an address",
+                format!("no node has the address `{a}`"),
+            )),
+        })
     }
 
     /// Every read frame decodes to the read it names.
@@ -861,7 +914,7 @@ mod tests {
                 options: Options::Plain,
                 read: Read::Snapshot {
                     graph: None,
-                    subtree: Some(icelatte_core::ids::NodeId(7)),
+                    subtree: Some(reference(7)),
                     at_epoch: None
                 }
             }
@@ -877,18 +930,14 @@ mod tests {
             decode(FrameType::NodeRead, &[(read_tags::NODE, node_id(3))]),
             Ok(ReadRequest {
                 options: Options::Plain,
-                read: Read::NodeRead {
-                    node: icelatte_core::ids::NodeId(3)
-                }
+                read: Read::NodeRead { node: reference(3) }
             })
         );
         assert_eq!(
             decode(FrameType::Blockers, &[(read_tags::NODE, node_id(3))]),
             Ok(ReadRequest {
                 options: Options::Plain,
-                read: Read::Blockers {
-                    node: icelatte_core::ids::NodeId(3)
-                }
+                read: Read::Blockers { node: reference(3) }
             })
         );
         assert_eq!(
@@ -903,7 +952,7 @@ mod tests {
             Ok(ReadRequest {
                 options: Options::Plain,
                 read: Read::History {
-                    node: icelatte_core::ids::NodeId(3),
+                    node: reference(3),
                     range: Some((10, 20))
                 }
             })
@@ -1007,9 +1056,9 @@ mod tests {
         assert!(matches!(
             under.read,
             Read::CursorOpen {
-                selector: Selector::Subtree(icelatte_core::ids::NodeId(4)),
+                selector: Selector::Subtree(node),
                 ..
-            }
+            } if node == reference(4)
         ));
         let in_graph = open(&[(read_tags::ATTR, s("amount")), (read_tags::GRAPH, s("pm"))]);
         assert!(matches!(
@@ -1099,7 +1148,7 @@ mod tests {
             Read::SharedCursorOpen {
                 key_type: key("ordinal"),
                 attrs: Some(vec![key("temp"), key("label")]),
-                scope: KeyScope::Subtree(icelatte_core::ids::NodeId(4)),
+                scope: KeyScope::Subtree(reference(4)),
                 filter: AlignedFilter {
                     k: Some((1, 2)),
                     values: BTreeMap::from([(key("temp"), (Value::F64(0.5), Value::F64(1.5)))])
@@ -1115,10 +1164,10 @@ mod tests {
         assert!(matches!(
             one_node.read,
             Read::SharedCursorOpen {
-                scope: KeyScope::Node(icelatte_core::ids::NodeId(8)),
+                scope: KeyScope::Node(node),
                 attrs: None,
                 ..
-            }
+            } if node == reference(8)
         ));
     }
 
@@ -1264,10 +1313,12 @@ mod tests {
             decode(FrameType::Snapshot, &[(read_tags::GRAPH, vec![0xFF])]).expect_err("not utf8");
         assert_eq!(err.code, codes::INVALID_KEY);
         assert!(err.detail.contains("not utf8"), "{err:?}");
-        let err = decode(FrameType::NodeRead, &[(read_tags::NODE, n(3))]).expect_err("a u64 node");
+        let err = decode(FrameType::NodeRead, &[(read_tags::NODE, n(3))])
+            .expect_err("a node tag that is not a handle");
+        assert_eq!(err.code, codes::INVALID_KEY);
         assert!(
-            err.hint.contains("node: 4 bytes"),
-            "a node id is a u32: {err:?}"
+            err.hint.contains("node") && err.detail.contains("form 3"),
+            "a node tag is a handle — never a slot in four bytes: {err:?}"
         );
         refused(FrameType::NodeRead, &[], "node is required");
         refused(
@@ -1340,12 +1391,33 @@ mod tests {
                 tail: vec![(999, Value::F64(3.0))],
             }],
         };
-        let t = TlvMap::decode(&node_read_payload(&view).expect("the payload")).expect("tlv");
-        assert_eq!(t.get_u64(read_tags::NODE), Some(7));
+        let names = |slot: u32| {
+            Ok(icelatte_core::ids::NodeRef::from_random_bits(u128::from(
+                slot,
+            )))
+        };
+        let t =
+            TlvMap::decode(&node_read_payload(&view, &names).expect("the payload")).expect("tlv");
+        // A node of a reply is its reference: 16 bytes (SPEC-02 §12.64 (b)).
+        assert_eq!(
+            t.get(read_tags::NODE),
+            Some(
+                icelatte_core::ids::NodeRef::from_random_bits(7)
+                    .0
+                    .as_slice()
+            )
+        );
         assert_eq!(t.get_str(read_tags::GRAPH), Some("pm"));
         assert_eq!(t.get_str(read_tags::TYPE_KEY), Some("task"));
         assert_eq!(t.get_str(read_tags::STATE), Some("open"));
-        assert_eq!(t.get_u64(node_tags::PARENT), Some(2));
+        assert_eq!(
+            t.get(node_tags::PARENT),
+            Some(
+                icelatte_core::ids::NodeRef::from_random_bits(2)
+                    .0
+                    .as_slice()
+            )
+        );
         assert_eq!(
             t.get_u64(node_tags::EPOCH),
             Some(3),

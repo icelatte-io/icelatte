@@ -16,7 +16,9 @@ use icelatte_core::value::Value;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{Command, KernelLimits, KernelOptions, Reply, Subject};
+use icelatte_tx::{KernelLimits, KernelOptions, Subject};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::path::Path;
 
 /// A scratch directory (TASKS.md T-525): never a name that exists,
@@ -33,6 +35,7 @@ fn key(s: &str) -> Key {
 /// wiring is T-316.
 fn options() -> KernelOptions {
     KernelOptions {
+        reference_source: icelatte_tx::state::os_reference_source(),
         limits: KernelLimits {
             journal_max_segment_bytes: 1 << 20,
             watch_buffer_events: 4096,
@@ -108,13 +111,14 @@ fn subject() -> Subject {
 /// Install the tiny schema and write one named node; returns the node id.
 fn write_named(kernel: &mut icelatte_tx::Kernel, name: &str) -> u32 {
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: tiny_schema() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: tiny_schema() })
         .expect("schema");
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("g"),
                 node_type: key("thing"),
                 parent: None,

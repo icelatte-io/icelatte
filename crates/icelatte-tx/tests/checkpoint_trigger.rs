@@ -17,7 +17,10 @@ use common::*;
 use icelatte_core::ids::NodeId;
 use icelatte_core::value::Value;
 use icelatte_schema::entities::ActorClass;
-use icelatte_tx::{Command, Kernel, KernelOptions, Read, Reply, Row};
+use icelatte_tx::{Kernel, KernelOptions, Row};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::path::Path;
 
 fn options_with_trigger(bytes: u64) -> KernelOptions {
@@ -30,7 +33,7 @@ fn fresh(dir: &Path, trigger: u64) -> Kernel {
     let mut kernel =
         Kernel::create(dir, 1, options_with_trigger(trigger)).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     kernel
 }
@@ -46,10 +49,11 @@ fn node(
     attrs: Vec<(&str, Value)>,
 ) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent,
@@ -111,10 +115,11 @@ fn run(dir: &Path, trigger: u64, units: usize) -> Run {
         let mut pick = || tasks[rng.below(tasks.len() as u64) as usize];
         let outcome = match (step, tasks.is_empty()) {
             (0, _) | (_, true) if tasks.len() < 40 => kernel
-                .execute(
+                .execute_slots(
                     0,
                     &subject(),
                     &Command::CreateNode {
+                        reference: None,
                         graph: key("pm"),
                         node_type: key("task"),
                         parent: Some(project),
@@ -129,7 +134,7 @@ fn run(dir: &Path, trigger: u64, units: usize) -> Run {
                         tasks.push(*id);
                     }
                 }),
-            (1, false) => kernel.execute(
+            (1, false) => kernel.execute_slots(
                 0,
                 &subject(),
                 &Command::AttrSet {
@@ -138,7 +143,7 @@ fn run(dir: &Path, trigger: u64, units: usize) -> Run {
                     value: Value::I64(i as i64),
                 },
             ),
-            (2, false) => kernel.execute(
+            (2, false) => kernel.execute_slots(
                 0,
                 &subject(),
                 &Command::RowAppend {
@@ -155,7 +160,7 @@ fn run(dir: &Path, trigger: u64, units: usize) -> Run {
                         .collect(),
                 },
             ),
-            _ => kernel.execute(
+            _ => kernel.execute_slots(
                 0,
                 &subject(),
                 &Command::Action {
@@ -408,7 +413,7 @@ fn a_failing_automatic_checkpoint_never_fails_the_command() {
     std::fs::set_permissions(&parts, locked).expect("make parts read-only");
 
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("the schema command is acked");
     assert_eq!(
         kernel.auto_checkpoints(),
@@ -438,7 +443,7 @@ fn a_failing_automatic_checkpoint_never_fails_the_command() {
     );
     assert!(
         kernel
-            .read(
+            .read_slots(
                 0,
                 &Read::Snapshot {
                     graph: None,

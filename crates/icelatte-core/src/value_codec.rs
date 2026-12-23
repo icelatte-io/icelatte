@@ -9,7 +9,7 @@
 //! Determinism (SPEC-03 D1): fixed field order, LE integers, byte-exact
 //! round-trip — `decode(encode(x)) == x`.
 
-use crate::ids::NodeId;
+use crate::ids::NodeRef;
 use crate::value::{Decimal, RecordValue, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,7 +74,7 @@ pub fn encode_value(v: &Value, out: &mut Vec<u8>) {
         }
         Value::NodeRef(n) => {
             out.push(9);
-            out.extend_from_slice(&n.0.to_le_bytes());
+            out.extend_from_slice(&n.0);
         }
         Value::Enum(x) => {
             out.push(10);
@@ -151,7 +151,7 @@ pub fn decode_value(data: &[u8]) -> Result<(Value, usize), ValueError> {
         6 => Value::Bytes(blob(data, &mut pos)?.to_vec().into_boxed_slice()),
         7 => Value::Timestamp(i64::from_le_bytes(take::<8>(data, &mut pos)?)),
         8 => Value::Duration(i64::from_le_bytes(take::<8>(data, &mut pos)?)),
-        9 => Value::NodeRef(NodeId(u32::from_le_bytes(take::<4>(data, &mut pos)?))),
+        9 => Value::NodeRef(NodeRef(take::<16>(data, &mut pos)?)),
         10 => Value::Enum(take::<1>(data, &mut pos)?[0]),
         11 => {
             let head = take::<12>(data, &mut pos)?;
@@ -195,7 +195,7 @@ mod tests {
         round_trip(Value::F64(-0.0));
         round_trip(Value::Timestamp(1_700_000_000_000_123));
         round_trip(Value::Duration(-42));
-        round_trip(Value::NodeRef(NodeId(0xDEAD_BEEF)));
+        round_trip(Value::NodeRef(NodeRef::from_random_bits(0xDEAD_BEEF)));
         round_trip(Value::Bool(true));
         round_trip(Value::Enum(200));
     }
@@ -213,7 +213,7 @@ mod tests {
         let values = [
             Value::I64(7),
             Value::Decimal(Decimal::new(305, 10, 2).unwrap()),
-            Value::NodeRef(NodeId(77)),
+            Value::NodeRef(NodeRef::from_random_bits(77)),
             Value::str("next").unwrap(),
         ];
         let mut buf = Vec::new();
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(decode_value(&[]), Err(ValueError::Truncated));
         // I64 needs 8 payload bytes.
         assert_eq!(decode_value(&[2, 0, 0]), Err(ValueError::Truncated));
-        // NodeRef needs 4.
+        // NodeRef needs 16 — a reference.
         assert_eq!(decode_value(&[9, 0, 0, 0]), Err(ValueError::Truncated));
         // Str length beyond the buffer.
         assert_eq!(

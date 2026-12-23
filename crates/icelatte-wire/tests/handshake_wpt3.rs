@@ -1,11 +1,12 @@
 //! T-302 acceptance: handshake + capabilities + PROXY v2 (SPEC-02 §3) —
 //! WPT-3.1 (negotiation masks), WPT-3.2 (major version gate), WPT-3.3
-//! (unexpected PROXY v2 guard), WPT-3.4 (proxy passthrough semantics, codec form).
+//! (unexpected PROXY v2 guard), WPT-3.4 (proxy passthrough semantics, codec
+//! form), WPT-3.5 (the major 2.0 gate — a node by its reference).
 
 use icelatte_wire::frame::{Frame, FrameType};
 use icelatte_wire::handshake::{
-    Capabilities, HandshakeError, WIRE_PROTOCOL_VERSION, client_check_capabilities,
-    looks_like_proxy_v2, process_hello, strip_proxy_v2,
+    Capabilities, HandshakeError, WIRE_PROTOCOL_MAJOR, WIRE_PROTOCOL_MINOR, WIRE_PROTOCOL_VERSION,
+    check_version, client_check_capabilities, looks_like_proxy_v2, process_hello, strip_proxy_v2,
 };
 
 fn caps(bits: u64) -> Capabilities {
@@ -59,19 +60,19 @@ fn wpt_3_1_negotiation_masks_to_intersection() {
     assert!(matches!(err, HandshakeError::CapabilityMismatch { .. }));
 }
 
-/// WPT-3.2: HELLO 2.0 against a 1.x server → VERSION_MISMATCH, no session
-/// state; higher minor accepted; lower minor accepted.
+/// WPT-3.2: a HELLO of another major → VERSION_MISMATCH, no session state;
+/// higher minor refused; lower minor taken.
 #[test]
 fn wpt_3_2_major_version_gate() {
-    let v2_0 = 2u32 << 16; // 2.0
-    let err = process_hello(v2_0, 0, server_caps(), 300, 1 << 24).expect_err("major mismatch");
+    let another_major = (u32::from(WIRE_PROTOCOL_MAJOR) + 1) << 16;
+    let err =
+        process_hello(another_major, 0, server_caps(), 300, 1 << 24).expect_err("major mismatch");
     assert!(matches!(err, HandshakeError::VersionMismatch { .. }));
     assert!(format!("{err}").contains("VERSION_MISMATCH"));
 
     // A HIGHER minor than the server's is refused (it accepts a lower or an
     // equal one only); a lower one is taken — additive types only. Said
-    // against the server's own version, not a literal: the minor is 1 since
-    // the operator block (DEC-44) and was 0 before it.
+    // against the server's own version, not a literal.
     let higher = WIRE_PROTOCOL_VERSION + 1;
     assert!(process_hello(higher, 0, server_caps(), 300, 1 << 24).is_err());
     let lower = WIRE_PROTOCOL_VERSION - 1;
@@ -86,6 +87,44 @@ fn wpt_3_2_major_version_gate() {
     let negotiated = process_hello(WIRE_PROTOCOL_VERSION, 0, server_caps(), 300, 1 << 24)
         .expect("the server's own version");
     assert_eq!(negotiated.protocol_version, WIRE_PROTOCOL_VERSION);
+}
+
+/// WPT-3.5: the major 2.0 gate (DEC-70 (1); SPEC-02 §12.64): HELLO 1.1 —
+/// the last version before the reference — against a 2.0 host, and HELLO
+/// 2.0 against a 1.1 host: `VERSION_MISMATCH` each way, naming both
+/// versions; the host's PARAMS never say a version but its own.
+#[test]
+fn wpt_3_5_the_major_2_0_gate() {
+    assert_eq!(
+        (WIRE_PROTOCOL_MAJOR, WIRE_PROTOCOL_MINOR),
+        (2, 0),
+        "the protocol is 2.0"
+    );
+    let former = (1u32 << 16) | 1;
+    let err = process_hello(former, 0, server_caps(), 300, 1 << 24).expect_err("a 1.1 client");
+    assert!(
+        matches!(
+            err,
+            HandshakeError::VersionMismatch { offered, supported }
+                if offered == former && supported == WIRE_PROTOCOL_VERSION
+        ),
+        "{err}"
+    );
+    let said = format!("{err}");
+    assert!(
+        said.contains("VERSION_MISMATCH: client 1.1 vs server 2.0"),
+        "both versions are named: {said}"
+    );
+    // The other way is the one rule read by the other peer: a 1.1 host
+    // answers a 2.0 HELLO with the same refusal, by the same function.
+    let err = check_version(WIRE_PROTOCOL_VERSION, former).expect_err("a 1.1 host");
+    assert!(
+        format!("{err}").contains("VERSION_MISMATCH: client 2.0 vs server 1.1"),
+        "{err}"
+    );
+    // Within the major: the host's own version, and a lower minor, pass.
+    assert!(check_version(WIRE_PROTOCOL_VERSION, WIRE_PROTOCOL_VERSION).is_ok());
+    assert!(check_version(WIRE_PROTOCOL_VERSION + 1, WIRE_PROTOCOL_VERSION).is_err());
 }
 
 /// WPT-3.3: PROXY v2 signature on a non-proxy listener — unexpected-header guard.

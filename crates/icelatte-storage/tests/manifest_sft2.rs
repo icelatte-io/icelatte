@@ -16,6 +16,7 @@ fn tmpdir(name: &str) -> icelatte_tests::scratch::Scratch {
 
 fn manifest_with_generation(generation: u64) -> Manifest {
     Manifest {
+        format: icelatte_storage::manifest::FORMAT,
         generation,
         snapshot_id: generation,
         parts: vec![generation * 10, generation * 10 + 1],

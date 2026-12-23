@@ -78,24 +78,26 @@ role create operator read-subtree write-structure write-attribute invoke-action 
 ";
 
 /// The writes and the ops, once each: the tool runs them as one script on
-/// its copy, the client sends them in this order on the served one. Node ids
-/// are 0 project · 1 a · 2 b · 3 c · 4 the spawned subtask · 5 d.
-const WORK: &str = "create-node --graph pm --type project title=P
-create-node --graph pm --type task --parent 0 title=a
-create-node --graph pm --type task --parent 0 title=b
-create-node --graph pm --type task --parent 0 title=c
-set-attr 2 amount 5
-append-rows 2 --set task_table --rows \"log=100,reading=0.5;skip=1,log=101\"
-append-cells 1 log 1 2 3
-append-rows 3 --set task_table --rows \"skip=2,log=7\"
-action 2 start
-action 1 spawn_sub
-link 0 1 --kind xor
-link 0 2 --kind xor
-action 1 win
+/// its copy, the client sends them in this order on the served one. Every
+/// creation supplies its reference (SPEC-02 §12.65), the same on both copies:
+/// creation 0 the project · 1 a · 2 b · 3 c · the spawned subtask's is derived
+/// from its parent's · creation 5 d.
+const WORK: &str = "create-node --reference 00000000-0000-4000-8000-000000000000 --graph pm --type project title=P
+create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=a
+create-node --reference 00000000-0000-4000-8000-000000000002 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=b
+create-node --reference 00000000-0000-4000-8000-000000000003 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=c
+set-attr 00000000-0000-4000-8000-000000000002 amount 5
+append-rows 00000000-0000-4000-8000-000000000002 --set task_table --rows \"log=100,reading=0.5;skip=1,log=101\"
+append-cells 00000000-0000-4000-8000-000000000001 log 1 2 3
+append-rows 00000000-0000-4000-8000-000000000003 --set task_table --rows \"skip=2,log=7\"
+action 00000000-0000-4000-8000-000000000002 start
+action 00000000-0000-4000-8000-000000000001 spawn_sub
+link 00000000-0000-4000-8000-000000000000 00000000-0000-4000-8000-000000000001 --kind xor
+link 00000000-0000-4000-8000-000000000000 00000000-0000-4000-8000-000000000002 --kind xor
+action 00000000-0000-4000-8000-000000000001 win
 advance-time 10000
-create-node --graph pm --type task --parent 0 title=d
-action 5 start
+create-node --reference 00000000-0000-4000-8000-000000000005 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=d
+action 00000000-0000-4000-8000-000000000005 start
 advance-time 100000
 reindex
 reindex
@@ -103,13 +105,11 @@ status
 checkpoint
 ";
 
-/// The reads, once each: the client on the served database, the tool on the
-/// same database after the listener stopped.
 const READS: &str = "cursor --attr log
 cursor --key-type ordinal --attrs log,reading
 cursor --attr title --state task,failed
 status
-read-node 2
+read-node 00000000-0000-4000-8000-000000000002
 snapshot
 ";
 
@@ -375,6 +375,19 @@ fn u32_at(batch: &RecordBatch, column: usize, row: usize) -> u32 {
     batch.column(column).as_primitive::<UInt32Type>().value(row)
 }
 
+/// The reference at a row of a node column: 16 bytes (SPEC-02 §12.64 (c)).
+fn node_at(batch: &RecordBatch, column: usize, row: usize) -> String {
+    icelatte_wire::handle::decode_reference(batch.column(column).as_fixed_size_binary().value(row))
+        .expect("a reference")
+        .text()
+}
+
+/// The reference a creation supplies — the tool's script and the client
+/// alike, so both copies name a node the same.
+fn reference(k: u32) -> icelatte_core::ids::NodeRef {
+    icelatte_core::ids::NodeRef::from_random_bits(u128::from(k))
+}
+
 fn u64_at(batch: &RecordBatch, column: usize, row: usize) -> u64 {
     batch.column(column).as_primitive::<UInt64Type>().value(row)
 }
@@ -419,7 +432,7 @@ fn column_rows(pages: &[RecordBatch]) -> Vec<Json> {
             (0..batch.num_rows())
                 .map(|row| {
                     json!({
-                        "node": u32_at(batch, 0, row),
+                        "node": node_at(batch, 0, row),
                         "k": u64_at(batch, 1, row),
                         "lsn": u64_at(batch, 3, row),
                         "value": cell_json(batch.column(2), row),
@@ -449,7 +462,7 @@ fn aligned_rows(pages: &[RecordBatch]) -> Vec<Json> {
             );
             (0..batch.num_rows())
                 .map(|row| {
-                    let mut json = json!({"node": u32_at(batch, 0, row), "k": u64_at(batch, 1, row)});
+                    let mut json = json!({"node": node_at(batch, 0, row), "k": u64_at(batch, 1, row)});
                     for (index, attr) in ["log", "reading"].iter().enumerate() {
                         let value = batch.column(2 + 2 * index);
                         let lsn = batch.column(3 + 2 * index);
@@ -470,12 +483,12 @@ fn aligned_rows(pages: &[RecordBatch]) -> Vec<Json> {
 /// A node's detail as the tool prints it.
 fn node_json(read: &icelatte_client::read::NodeRead) -> Json {
     json!({
-        "node": read.node,
+        "node": read.node.text(),
         "graph": read.graph,
         "type": read.type_key,
         "state": read.state,
         "epoch": read.epoch,
-        "parent": read.parent,
+        "parent": read.parent.map(|p| p.text()),
         "scalars": read
             .scalars
             .iter()
@@ -546,7 +559,7 @@ fn snapshot_json(snapshot: &Snapshot) -> (Json, Vec<Json>, Vec<Json>, Vec<Json>)
             };
             json!({
                 "kind": "node",
-                "node": u32_at(nodes, 0, row),
+                "node": node_at(nodes, 0, row),
                 "graph": text(1),
                 "type": text(2),
                 "state": text(3),
@@ -554,12 +567,12 @@ fn snapshot_json(snapshot: &Snapshot) -> (Json, Vec<Json>, Vec<Json>, Vec<Json>)
                 "parent": if nodes.column(4).is_null(row) {
                     Json::Null
                 } else {
-                    Json::from(u32_at(nodes, 4, row))
+                    Json::String(node_at(nodes, 4, row))
                 },
             })
         })
         .collect();
-    node_rows.sort_by_key(|row| row["node"].as_u64().expect("a node"));
+    node_rows.sort_by_key(|row| row["node"].as_str().expect("a node").to_string());
 
     let edges = &snapshot.edges;
     assert_eq!(
@@ -571,8 +584,8 @@ fn snapshot_json(snapshot: &Snapshot) -> (Json, Vec<Json>, Vec<Json>, Vec<Json>)
             json!({
                 "kind": "edge",
                 "edge": u64_at(edges, 0, row),
-                "src": u32_at(edges, 1, row),
-                "dst": u32_at(edges, 2, row),
+                "src": node_at(edges, 1, row),
+                "dst": node_at(edges, 2, row),
                 "kind_id": edges.column(5).as_primitive::<UInt8Type>().value(row),
                 "aux": u32_at(edges, 4, row),
             })
@@ -587,11 +600,11 @@ fn snapshot_json(snapshot: &Snapshot) -> (Json, Vec<Json>, Vec<Json>, Vec<Json>)
         names(spans),
         vec!["node_id", "attr", "count", "first_k", "last_k"]
     );
-    let spans: BTreeMap<(u32, String), (u64, u64, u64)> = (0..spans.num_rows())
+    let spans: BTreeMap<(String, String), (u64, u64, u64)> = (0..spans.num_rows())
         .map(|row| {
             (
                 (
-                    u32_at(spans, 0, row),
+                    node_at(spans, 0, row),
                     spans.column(1).as_string::<i32>().value(row).to_string(),
                 ),
                 (
@@ -604,11 +617,11 @@ fn snapshot_json(snapshot: &Snapshot) -> (Json, Vec<Json>, Vec<Json>, Vec<Json>)
         .collect();
     let cell_lsns = &snapshot.cell_lsns;
     assert_eq!(names(cell_lsns), vec!["node_id", "attr", "lsn"]);
-    let cell_lsns: BTreeMap<(u32, String), u64> = (0..cell_lsns.num_rows())
+    let cell_lsns: BTreeMap<(String, String), u64> = (0..cell_lsns.num_rows())
         .map(|row| {
             (
                 (
-                    u32_at(cell_lsns, 0, row),
+                    node_at(cell_lsns, 0, row),
                     cell_lsns
                         .column(1)
                         .as_string::<i32>()
@@ -628,10 +641,10 @@ fn snapshot_json(snapshot: &Snapshot) -> (Json, Vec<Json>, Vec<Json>, Vec<Json>)
         .skip(1)
         .map(|(index, field)| (field.name().as_str(), index))
         .collect();
-    let row_of: BTreeMap<u32, usize> = (0..scalars.num_rows())
-        .map(|row| (u32_at(scalars, 0, row), row))
+    let row_of: BTreeMap<String, usize> = (0..scalars.num_rows())
+        .map(|row| (node_at(scalars, 0, row), row))
         .collect();
-    let mut keys: BTreeSet<(u32, String)> = cell_lsns.keys().cloned().collect();
+    let mut keys: BTreeSet<(String, String)> = cell_lsns.keys().cloned().collect();
     keys.extend(spans.keys().cloned());
     let scalar_rows: Vec<Json> = keys
         .into_iter()
@@ -641,13 +654,16 @@ fn snapshot_json(snapshot: &Snapshot) -> (Json, Vec<Json>, Vec<Json>, Vec<Json>)
                 (!scalars.column(*column).is_null(row))
                     .then(|| cell_json(scalars.column(*column), row))
             });
-            let span = spans.get(&(node, attr.clone()));
+            let span = spans.get(&(node.clone(), attr.clone()));
             let mut json = json!({
                 "kind": if span.is_some() { "vector" } else { "scalar" },
                 "node": node,
                 "attr": attr,
                 "k": value.as_ref().map(|_| Json::from(0)),
-                "lsn": cell_lsns.get(&(node, attr.clone())).copied().map(Json::from),
+                "lsn": cell_lsns
+                    .get(&(node.clone(), attr.clone()))
+                    .copied()
+                    .map(Json::from),
                 "value": value,
             });
             if let Some((count, first_k, last_k)) = span {
@@ -713,15 +729,18 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
 
     // The writes, step by step: the tool's record beside the client's ACK.
     let mut said = tool_lines.into_iter();
-    let project = create(&mut session, "project", None, "P");
-    assert_eq!(said.next(), Some(json!({"node": project})));
-    let first = create(&mut session, "task", Some(project), "a");
-    assert_eq!(said.next(), Some(json!({"node": first})));
-    let second = create(&mut session, "task", Some(project), "b");
-    assert_eq!(said.next(), Some(json!({"node": second})));
-    let third = create(&mut session, "task", Some(project), "c");
-    assert_eq!(said.next(), Some(json!({"node": third})));
-    assert_eq!((project, first, second, third), (0, 1, 2, 3));
+    let project = create(&mut session, "project", None, "P", 0);
+    assert_eq!(said.next(), Some(json!({"node": project.text()})));
+    let first = create(&mut session, "task", Some(project), "a", 1);
+    assert_eq!(said.next(), Some(json!({"node": first.text()})));
+    let second = create(&mut session, "task", Some(project), "b", 2);
+    assert_eq!(said.next(), Some(json!({"node": second.text()})));
+    let third = create(&mut session, "task", Some(project), "c", 3);
+    assert_eq!(said.next(), Some(json!({"node": third.text()})));
+    assert_eq!(
+        (project, first, second, third),
+        (reference(0), reference(1), reference(2), reference(3))
+    );
 
     let ack = call(
         &mut session,
@@ -731,7 +750,10 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
             value: Value::I64(5),
         },
     );
-    assert_eq!(said.next(), Some(json!({"node": second, "set": true})));
+    assert_eq!(
+        said.next(),
+        Some(json!({"node": second.text(), "set": true}))
+    );
     assert_eq!(ack.node, Some(second));
 
     let ack = call(
@@ -756,7 +778,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     );
     assert_eq!(
         said.next(),
-        Some(json!({"node": second, "first_k": 0, "count": 2}))
+        Some(json!({"node": second.text(), "first_k": 0, "count": 2}))
     );
     assert_eq!(
         (ack.node, ack.appended),
@@ -778,7 +800,10 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
             cells: vec![(0, Value::I64(1)), (1, Value::I64(2)), (2, Value::I64(3))],
         },
     );
-    assert_eq!(said.next(), Some(json!({"node": first, "set": true})));
+    assert_eq!(
+        said.next(),
+        Some(json!({"node": first.text(), "set": true}))
+    );
     assert_eq!(ack.node, Some(first));
 
     // A vector no node holds a cell of at `k = 0` (ED-93).
@@ -795,7 +820,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     );
     assert_eq!(
         said.next(),
-        Some(json!({"node": third, "first_k": 2, "count": 1}))
+        Some(json!({"node": third.text(), "first_k": 2, "count": 1}))
     );
     assert_eq!(
         ack.appended,
@@ -809,19 +834,26 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     assert_eq!(
         said.next(),
         Some(
-            json!({"node": second, "from": "open", "to": "running", "spawned": [], "cancelled": 0})
+            json!({"node": second.text(), "from": "open", "to": "running", "spawned": [], "cancelled": 0})
         )
     );
     assert_action(&ack, second, "running", "open", &[], &[]);
 
+    // A spawn's reference is derived from its parent's (SPEC-01 §19 DEC-70
+    // (1)): known by the answer, and the tool's record says it as text.
     let ack = action(&mut session, first, "spawn_sub");
+    let spawned = ack.acted.as_ref().expect("the spawn").spawned[0];
+    assert!(
+        spawned.is_version4(),
+        "a spawn's reference is derived, in version 4's layout"
+    );
     assert_eq!(
         said.next(),
         Some(
-            json!({"node": first, "from": "open", "to": "running", "spawned": [4], "cancelled": 0})
+            json!({"node": first.text(), "from": "open", "to": "running", "spawned": [spawned.text()], "cancelled": 0})
         )
     );
-    assert_action(&ack, first, "running", "open", &[4], &[]);
+    assert_action(&ack, first, "running", "open", &[spawned], &[]);
 
     for (index, task) in [first, second].into_iter().enumerate() {
         let ack = call(
@@ -842,7 +874,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     assert_eq!(
         said.next(),
         Some(
-            json!({"node": first, "from": "running", "to": "done", "spawned": [], "cancelled": 1})
+            json!({"node": first.text(), "from": "running", "to": "done", "spawned": [], "cancelled": 1})
         )
     );
     assert_action(
@@ -853,7 +885,8 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
         &[],
         &[(
             second,
-            format!("cancel_siblings: superseded by NodeId({first})"),
+            // The reason names the acting node by its reference (§12.64).
+            format!("cancel_siblings: superseded by {first}"),
         )],
     );
 
@@ -872,21 +905,21 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     );
     // …and a task started at 10 ms has its deadline at 30 ms: on the way to
     // 100 ms it fires, in the word's own unit.
-    let fourth = create(&mut session, "task", Some(project), "d");
-    assert_eq!(said.next(), Some(json!({"node": fourth})));
-    assert_eq!(fourth, 5);
+    let fourth = create(&mut session, "task", Some(project), "d", 5);
+    assert_eq!(said.next(), Some(json!({"node": fourth.text()})));
+    assert_eq!(fourth, reference(5));
     let ack = action(&mut session, fourth, "start");
     assert_eq!(
         said.next(),
         Some(
-            json!({"node": fourth, "from": "open", "to": "running", "spawned": [], "cancelled": 0})
+            json!({"node": fourth.text(), "from": "open", "to": "running", "spawned": [], "cancelled": 0})
         )
     );
     assert_action(&ack, fourth, "running", "open", &[], &[]);
     let ack = call(&mut session, Request::AdvanceTime { to_us: 100_000 });
     assert_eq!(
         said.next(),
-        Some(json!({"to_us": 100000, "fired": 1, "firings": ["5:fail"]}))
+        Some(json!({"to_us": 100000, "fired": 1, "firings": [format!("{}:fail", fourth.text())]}))
     );
     assert_eq!(
         ack.advanced,
@@ -1069,11 +1102,11 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     let mut tool_edges = tool.by_ref().take(edges.len()).collect::<Vec<_>>();
     let mut tool_scalars: Vec<Json> = tool.collect();
     assert_eq!(tool_scalars.len(), scalars.len(), "{tool_scalars:?}");
-    tool_nodes.sort_by_key(|row| row["node"].as_u64().expect("a node"));
+    tool_nodes.sort_by_key(|row| row["node"].as_str().expect("a node").to_string());
     tool_edges.sort_by_key(|row| row["edge"].as_u64().expect("an edge"));
     let by_key = |row: &Json| {
         (
-            row["node"].as_u64().expect("a node"),
+            row["node"].as_str().expect("a node").to_string(),
             row["attr"].as_str().expect("an attribute").to_string(),
         )
     };
@@ -1092,7 +1125,11 @@ fn call(session: &mut Session<Stream>, request: Request) -> Ack {
     ack_of(&reply).expect("an ACK")
 }
 
-fn action(session: &mut Session<Stream>, node: u32, transition: &str) -> Ack {
+fn action(
+    session: &mut Session<Stream>,
+    node: icelatte_core::ids::NodeRef,
+    transition: &str,
+) -> Ack {
     call(
         session,
         Request::Action {
@@ -1104,13 +1141,22 @@ fn action(session: &mut Session<Stream>, node: u32, transition: &str) -> Ack {
     )
 }
 
-fn create(session: &mut Session<Stream>, node_type: &str, parent: Option<u32>, title: &str) -> u32 {
+/// A creation `k` of the script: its reference is supplied, as the tool's
+/// script supplies it.
+fn create(
+    session: &mut Session<Stream>,
+    node_type: &str,
+    parent: Option<icelatte_core::ids::NodeRef>,
+    title: &str,
+    k: u32,
+) -> icelatte_core::ids::NodeRef {
     call(
         session,
         Request::CreateNode {
             graph: "pm".into(),
             node_type: node_type.into(),
             parent,
+            reference: Some(reference(k)),
             attrs: vec![("title".into(), text(title))],
         },
     )
@@ -1121,11 +1167,11 @@ fn create(session: &mut Session<Stream>, node_type: &str, parent: Option<u32>, t
 /// What an ACTION's ACK says, beside what the tool prints for it.
 fn assert_action(
     ack: &Ack,
-    node: u32,
+    node: icelatte_core::ids::NodeRef,
     to: &str,
     from: &str,
-    spawned: &[u32],
-    cancelled: &[(u32, String)],
+    spawned: &[icelatte_core::ids::NodeRef],
+    cancelled: &[(icelatte_core::ids::NodeRef, String)],
 ) {
     assert_eq!(ack.node, Some(node));
     assert_eq!(ack.state.as_deref(), Some(to));

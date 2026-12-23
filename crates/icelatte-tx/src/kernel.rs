@@ -45,9 +45,10 @@ use crate::read::{
     select_nodes_from, value_bytes,
 };
 use crate::records::{Record, RecordData};
+use crate::reference::ReferenceTable;
 use crate::state::{DerivedMotion, EngineState, Event, Subject, Verdict};
 use icelatte_core::arrays::GraphArrays;
-use icelatte_core::ids::{AttrId, EdgeId, GraphId, NodeId};
+use icelatte_core::ids::{AttrId, EdgeId, GraphId, NodeId, NodeRef};
 use icelatte_core::value::Value;
 use icelatte_engine::algebra::GuardParams;
 use icelatte_schema::catalog::Catalog;
@@ -110,6 +111,11 @@ pub struct KernelOptions {
     /// with an "expired" hint (SPEC-02 §8: default 60 s).
     pub cursor_idle_ttl_us: u64,
     pub clock: Clock,
+    /// Where a new node's reference is drawn from when its creator gives
+    /// none (SPEC-01 §19 DEC-70 (1); SPEC-03 §9.17 (e)): the operating
+    /// system's secure source in a Host, a seeded one under the determinism
+    /// oracle — an option, as the clock is.
+    pub reference_source: crate::state::ReferenceSource,
 }
 
 /// A watch event at the journal append point. `lsn` is the COMMIT LSN of the
@@ -356,6 +362,9 @@ pub struct Kernel {
     /// meanwhile. Keyed by session: another's is untouched.
     txns_ended: BTreeMap<u64, String>,
     poisoned: Option<String>,
+    /// Every node's reference, by slot — what a surface names a node by
+    /// (SPEC-02 §12.64); kept current after every unit applied.
+    references: std::sync::Arc<crate::reference::ReferenceTable>,
     /// Parsed parts by id — loaded on first read, dropped at checkpoint.
     parts: BTreeMap<u64, Part>,
     /// `(graph, attr id)` → the part that holds the column.
@@ -860,6 +869,97 @@ fn rebuild_derived_prefix(dir: &Path, upto_lsn: u64) -> Result<Vec<(u64, Derived
         .collect())
 }
 
+/// How a command names a node, and how its reply names one back.
+///
+/// A caller names a node by its reference ([`NodeRef`]) — every surface does
+/// (SPEC-01 §19 DEC-70 (1)). The kernel's own tests, and nothing else, name
+/// one by its slot ([`NodeId`]): the kernel's locater, resolved to itself.
+///
+/// Both directions read the state the session commands: a session's scratch
+/// while it holds the explicit txn, the live state otherwise — a node a txn
+/// created is named by the commands that follow it in the same txn.
+pub trait NodeArg: Copy + std::fmt::Debug {
+    /// The slot the kernel finds the node by — resolved at the boundary,
+    /// before any check (SPEC-02 §12.66).
+    fn slot_in(self, state: &EngineState) -> Result<NodeId, KernelError>;
+    /// How a node the kernel found is named back in the reply.
+    fn named_in(slot: NodeId, state: &EngineState) -> Result<Self, KernelError>;
+}
+
+impl NodeArg for NodeRef {
+    fn slot_in(self, state: &EngineState) -> Result<NodeId, KernelError> {
+        match state.arrays().slot_of(&self) {
+            Some(slot) if state.arrays().is_alive(slot) => Ok(slot),
+            _ => Err(KernelError::new(
+                crate::error::codes::NOT_FOUND,
+                format!("no node has the reference {self}"),
+                format!("the reference `{self}` names no live node"),
+            )),
+        }
+    }
+
+    fn named_in(slot: NodeId, state: &EngineState) -> Result<NodeRef, KernelError> {
+        state.reference_of(slot)
+    }
+}
+
+impl NodeArg for NodeId {
+    fn slot_in(self, _state: &EngineState) -> Result<NodeId, KernelError> {
+        Ok(self)
+    }
+
+    fn named_in(slot: NodeId, _state: &EngineState) -> Result<NodeId, KernelError> {
+        Ok(slot)
+    }
+}
+
+/// The kernel's reply, naming every node as the command named its own.
+fn name_reply<N: NodeArg>(
+    reply: Reply<NodeId>,
+    state: &EngineState,
+) -> Result<Reply<N>, KernelError> {
+    let one = |slot: &NodeId| N::named_in(*slot, state);
+    Ok(match reply {
+        Reply::Created(node) => Reply::Created(one(&node)?),
+        Reply::Edge(id) => Reply::Edge(id),
+        Reply::Attr { node } => Reply::Attr { node: one(&node)? },
+        Reply::Rows {
+            node,
+            first_k,
+            count,
+        } => Reply::Rows {
+            node: one(&node)?,
+            first_k,
+            count,
+        },
+        Reply::Action {
+            node,
+            from,
+            to,
+            spawned,
+            cancelled,
+        } => Reply::Action {
+            node: one(&node)?,
+            from,
+            to,
+            spawned: spawned.iter().map(one).collect::<Result<_, _>>()?,
+            cancelled: cancelled
+                .iter()
+                .map(|(node, reason)| Ok((one(node)?, reason.clone())))
+                .collect::<Result<_, _>>()?,
+        },
+        Reply::Schema { epoch } => Reply::Schema { epoch },
+        Reply::Advanced { to_us, fired } => Reply::Advanced {
+            to_us,
+            fired: fired
+                .iter()
+                .map(|(node, transition)| Ok((one(node)?, transition.clone())))
+                .collect::<Result<_, _>>()?,
+        },
+        Reply::Ok => Reply::Ok,
+    })
+}
+
 impl Kernel {
     // -- lifecycle -------------------------------------------------------------
 
@@ -909,6 +1009,7 @@ impl Kernel {
             reader_resumes: 0,
             writer_lock,
             owner,
+            references: std::sync::Arc::new(crate::reference::ReferenceTable::new()),
             journal_since_checkpoint: 0,
             auto_checkpoints: 0,
             checkpoint_failures: 0,
@@ -918,6 +1019,7 @@ impl Kernel {
             metrics: Arc::new(Metrics::default()),
             propagation_steps_counted: 0,
         };
+        kernel.adopt_options();
         kernel.manifest.snapshot_id = 1;
         kernel.write_snapshot(1)?;
         kernel.swap_manifest()?;
@@ -1016,6 +1118,7 @@ impl Kernel {
             reader_resumes: 0,
             writer_lock,
             owner,
+            references: std::sync::Arc::new(crate::reference::ReferenceTable::new()),
             journal_since_checkpoint: 0,
             auto_checkpoints: 0,
             checkpoint_failures: 0,
@@ -1057,6 +1160,7 @@ impl Kernel {
             torn_tail_dropped = report.torn_tail_dropped,
             index_rebuilds = loaded.index_rebuilds
         );
+        kernel.adopt_options();
         Ok((kernel, report))
     }
 
@@ -1285,6 +1389,7 @@ impl Kernel {
         self.journal.rotate()?;
         let generation = self.manifest.generation + 1;
         self.manifest = Manifest {
+            format: icelatte_storage::manifest::FORMAT,
             generation,
             snapshot_id,
             parts: new_parts,
@@ -1415,6 +1520,46 @@ impl Kernel {
     }
 
     // -- state access ----------------------------------------------------------
+
+    /// The reference table — what a surface names a node by on any thread
+    /// (SPEC-02 §12.64 (c)): every reply, event and column takes its
+    /// reference from here.
+    pub fn references(&self) -> std::sync::Arc<ReferenceTable> {
+        self.references.clone()
+    }
+
+    /// The reference of a node the kernel holds.
+    pub fn reference_of(&self, slot: NodeId) -> Result<NodeRef, KernelError> {
+        self.state.reference_of(slot)
+    }
+
+    /// The slot a reference names — the boundary's first step (SPEC-02
+    /// §12.66): a reference no node was given, or one whose node is deleted,
+    /// is `NOT_FOUND`, naming the reference.
+    pub fn slot_of(&self, reference: &NodeRef) -> Result<NodeId, KernelError> {
+        match self.state.arrays().slot_of(reference) {
+            Some(slot) if self.state.arrays().is_alive(slot) => Ok(slot),
+            _ => Err(KernelError::new(
+                crate::error::codes::NOT_FOUND,
+                format!("no node has the reference {reference}"),
+                format!("the reference {reference} names no node"),
+            )),
+        }
+    }
+
+    /// The options' source of references reaches the state, and the table
+    /// takes every reference the state already holds (SPEC-03 §9.17 (c)).
+    fn adopt_options(&mut self) {
+        let source = self.options.reference_source.clone();
+        self.state.set_reference_source(source);
+        self.sync_references();
+    }
+
+    /// The table takes every reference the state holds and it does not.
+    fn sync_references(&mut self) {
+        self.references
+            .extend_from(self.state.arrays().references());
+    }
 
     pub fn state(&self) -> &EngineState {
         &self.state
@@ -1574,12 +1719,47 @@ impl Kernel {
     /// txn — then the command joins it (SPEC-02 §5).
     /// Execute one command, counted (SPEC-02 §11): a refusal at once; a
     /// command that joined an explicit txn when the txn ends.
+    ///
+    /// A node the command names is resolved here, at the boundary, before
+    /// any check (SPEC-02 §12.66): a reference no node holds is `NOT_FOUND`,
+    /// naming it. The reply names every node as the command did.
     pub fn execute(
         &mut self,
         session: u64,
         subject: &Subject,
         cmd: &Command,
     ) -> Result<Reply, KernelError> {
+        self.execute_with(session, subject, cmd)
+    }
+
+    /// [`Self::advance_time`] answering by slot — the kernel's own tests'.
+    pub fn advance_time_slots(
+        &mut self,
+        session: u64,
+        subject: &Subject,
+        to_us: u64,
+    ) -> Result<Reply<NodeId>, KernelError> {
+        self.execute_slots(session, subject, &Command::AdvanceTime { to_us })
+    }
+
+    /// [`Self::execute`] for a command that names its nodes by their slots —
+    /// the kernel's own tests', and nothing else's: every other caller names
+    /// a node by its reference.
+    pub fn execute_slots(
+        &mut self,
+        session: u64,
+        subject: &Subject,
+        cmd: &Command<NodeId>,
+    ) -> Result<Reply<NodeId>, KernelError> {
+        self.execute_with(session, subject, cmd)
+    }
+
+    fn execute_with<N: NodeArg>(
+        &mut self,
+        session: u64,
+        subject: &Subject,
+        cmd: &Command<N>,
+    ) -> Result<Reply<N>, KernelError> {
         self.owner_or_internal()?;
         let kind = OpKind::of(cmd);
         if let Some(failed) = self.txns_ended.get(&session) {
@@ -1587,7 +1767,10 @@ impl Kernel {
             return Err(ended_refusal(failed, ENDS_BEFORE_ANOTHER_COMMAND));
         }
         let in_txn = self.in_txn(session);
-        let reply = self.execute_inner(session, subject, cmd);
+        let reply = self
+            .resolve(cmd, session)
+            .and_then(|resolved| self.execute_inner(session, subject, &resolved))
+            .and_then(|reply| name_reply::<N>(reply, self.read_state(session)));
         // DEC-53: any refusal while the session's explicit txn is open ends
         // it — a denial, a failed plan, the record limit, a command that
         // never joins one — and it stays ended until the session ends it by
@@ -1608,12 +1791,96 @@ impl Kernel {
         reply
     }
 
+    /// A command as the kernel finds its nodes: every one by the slot its
+    /// name resolved to.
+    fn resolve<N: NodeArg>(
+        &self,
+        cmd: &Command<N>,
+        session: u64,
+    ) -> Result<Command<NodeId>, KernelError> {
+        let state = self.read_state(session);
+        let slot = |node: &N| node.slot_in(state);
+        Ok(match cmd {
+            Command::CreateNode {
+                graph,
+                node_type,
+                parent,
+                reference,
+                attrs,
+            } => Command::CreateNode {
+                graph: graph.clone(),
+                node_type: node_type.clone(),
+                parent: parent.map(|p| slot(&p)).transpose()?,
+                reference: *reference,
+                attrs: attrs.clone(),
+            },
+            Command::DeleteNode { node, cascade } => Command::DeleteNode {
+                node: slot(node)?,
+                cascade: *cascade,
+            },
+            Command::Link {
+                src,
+                dst,
+                kind,
+                aux,
+                guard,
+            } => Command::Link {
+                src: slot(src)?,
+                dst: slot(dst)?,
+                kind: *kind,
+                aux: *aux,
+                guard: guard.clone(),
+            },
+            Command::Unlink { edge } => Command::Unlink { edge: *edge },
+            Command::AttrSet { node, attr, value } => Command::AttrSet {
+                node: slot(node)?,
+                attr: attr.clone(),
+                value: value.clone(),
+            },
+            Command::CellsAppend { node, attr, cells } => Command::CellsAppend {
+                node: slot(node)?,
+                attr: attr.clone(),
+                cells: cells.clone(),
+            },
+            Command::RowAppend { node, set, rows } => Command::RowAppend {
+                node: slot(node)?,
+                set: set.clone(),
+                rows: rows.clone(),
+            },
+            Command::Action {
+                node,
+                transition,
+                actor,
+                payload,
+            } => Command::Action {
+                node: slot(node)?,
+                transition: transition.clone(),
+                actor: *actor,
+                payload: payload.clone(),
+            },
+            Command::SchemaTxn { ops } => Command::SchemaTxn { ops: ops.clone() },
+            Command::Grant { grant } => Command::Grant {
+                grant: grant.clone(),
+            },
+            Command::Revoke {
+                role,
+                subject,
+                target,
+            } => Command::Revoke {
+                role: role.clone(),
+                subject: subject.clone(),
+                target: target.clone(),
+            },
+            Command::AdvanceTime { to_us } => Command::AdvanceTime { to_us: *to_us },
+        })
+    }
+
     fn execute_inner(
         &mut self,
         session: u64,
         subject: &Subject,
-        cmd: &Command,
-    ) -> Result<Reply, KernelError> {
+        cmd: &Command<NodeId>,
+    ) -> Result<Reply<NodeId>, KernelError> {
         self.check_healthy()?;
         let in_txn = self.in_txn(session);
         if in_txn {
@@ -1917,6 +2184,8 @@ impl Kernel {
         );
         let rebuilds = self.state.indices().rebuilds();
         let applied = apply_unit(&mut self.state, &records, &lsns.records, Some(lsns.last));
+        // Every reference the unit gave is published with it.
+        self.sync_references();
         // The unit's own propagation: the state's steps are cumulative, the
         // metrics take what this unit added.
         let workload = self.state.workload();
@@ -2086,22 +2355,139 @@ impl Kernel {
     }
 
     /// Execute one read. It sees exactly one committed epoch.
-    /// The library-mode host reads as a trusted subject.
+    /// The library-mode host reads as a trusted subject. A node the read
+    /// names is resolved at the boundary, before any check (SPEC-02 §12.66).
     pub fn read(&mut self, session: u64, read: &Read) -> Result<ReadReply, KernelError> {
         self.read_as(session, &Subject::trusted("host"), read)
+    }
+
+    /// [`Self::read`] for a read that names its nodes by their slots — the
+    /// kernel's own tests', and nothing else's.
+    pub fn read_slots(
+        &mut self,
+        session: u64,
+        read: &Read<NodeId>,
+    ) -> Result<ReadReply, KernelError> {
+        self.read_as(session, &Subject::trusted("host"), read)
+    }
+
+    /// [`Self::read_as`] for a read that names its nodes by their slots —
+    /// the kernel's own tests', and nothing else's.
+    pub fn read_as_slots(
+        &mut self,
+        session: u64,
+        subject: &Subject,
+        read: &Read<NodeId>,
+    ) -> Result<ReadReply, KernelError> {
+        self.read_as(session, subject, read)
     }
 
     /// A read as `subject` (SPEC-02 §12.18): a node the subject may not
     /// read is `FORBIDDEN` by name — never an empty answer; cursors,
     /// snapshots and watches are filtered to what it may read. A denied
     /// read is journaled like a denied command.
-    pub fn read_as(
+    pub fn read_as<N: NodeArg>(
         &mut self,
         session: u64,
         subject: &Subject,
-        read: &Read,
+        read: &Read<N>,
     ) -> Result<ReadReply, KernelError> {
         self.owner_or_internal()?;
+        let read = self.resolve_read(read, session)?;
+        self.read_counted(session, subject, &read)
+    }
+
+    /// A read as the kernel finds its nodes: every one by the slot its name
+    /// resolved to.
+    fn resolve_read<N: NodeArg>(
+        &self,
+        read: &Read<N>,
+        session: u64,
+    ) -> Result<Read<NodeId>, KernelError> {
+        let slot = |node: &N| node.slot_in(self.read_state(session));
+        let selector = |selector: &Selector<N>| -> Result<Selector<NodeId>, KernelError> {
+            Ok(match selector {
+                Selector::<N>::All => Selector::<NodeId>::All,
+                Selector::<N>::Subtree(node) => Selector::<NodeId>::Subtree(slot(node)?),
+                Selector::<N>::Graph(key) => Selector::<NodeId>::Graph(key.clone()),
+                Selector::<N>::TypeScan { node_type } => Selector::<NodeId>::TypeScan {
+                    node_type: node_type.clone(),
+                },
+                Selector::<N>::ByState { node_type, state } => Selector::<NodeId>::ByState {
+                    node_type: node_type.clone(),
+                    state: state.clone(),
+                },
+                Selector::<N>::AttrPresence { attr } => {
+                    Selector::<NodeId>::AttrPresence { attr: attr.clone() }
+                }
+                Selector::<N>::SetPresence { set } => {
+                    Selector::<NodeId>::SetPresence { set: set.clone() }
+                }
+            })
+        };
+        let scope = |scope: &KeyScope<N>| -> Result<KeyScope<NodeId>, KernelError> {
+            Ok(match scope {
+                KeyScope::<N>::KeyType => KeyScope::<NodeId>::KeyType,
+                KeyScope::<N>::Subtree(root) => KeyScope::<NodeId>::Subtree(slot(root)?),
+                KeyScope::<N>::Node(node) => KeyScope::<NodeId>::Node(slot(node)?),
+            })
+        };
+        Ok(match read {
+            Read::Snapshot {
+                graph,
+                subtree,
+                at_epoch,
+            } => Read::Snapshot {
+                graph: graph.clone(),
+                subtree: subtree.map(|n| slot(&n)).transpose()?,
+                at_epoch: *at_epoch,
+            },
+            Read::NodeRead { node } => Read::NodeRead { node: slot(node)? },
+            Read::CursorOpen {
+                attr,
+                selector: chosen,
+                filter,
+                kernel,
+            } => Read::CursorOpen {
+                attr: attr.clone(),
+                selector: selector(chosen)?,
+                filter: filter.clone(),
+                kernel: *kernel,
+            },
+            Read::SharedCursorOpen {
+                key_type,
+                attrs,
+                scope: chosen,
+                filter,
+            } => Read::SharedCursorOpen {
+                key_type: key_type.clone(),
+                attrs: attrs.clone(),
+                scope: scope(chosen)?,
+                filter: filter.clone(),
+            },
+            Read::CursorFetch { cursor, budget } => Read::CursorFetch {
+                cursor: *cursor,
+                budget: *budget,
+            },
+            Read::CursorClose { cursor } => Read::CursorClose { cursor: *cursor },
+            Read::Blockers { node } => Read::Blockers { node: slot(node)? },
+            Read::History { node, range } => Read::History {
+                node: slot(node)?,
+                range: *range,
+            },
+            Read::SchemaRead { at_epoch } => Read::SchemaRead {
+                at_epoch: *at_epoch,
+            },
+        })
+    }
+
+    /// A read the kernel already resolved: counted, and answered.
+    fn read_counted(
+        &mut self,
+        session: u64,
+        subject: &Subject,
+        read: &Read<NodeId>,
+    ) -> Result<ReadReply, KernelError> {
         let kind = match read {
             Read::Snapshot { .. } => ReadKind::Snapshot,
             Read::NodeRead { .. } => ReadKind::NodeRead,
@@ -2128,7 +2514,7 @@ impl Kernel {
         &mut self,
         session: u64,
         subject: &Subject,
-        read: &Read,
+        read: &Read<NodeId>,
     ) -> Result<ReadReply, KernelError> {
         self.check_healthy()?;
         let readable = self.authorize_read(subject, read)?;
@@ -2147,7 +2533,7 @@ impl Kernel {
     fn authorize_schema_read(
         &mut self,
         subject: &Subject,
-        read: &Read,
+        read: &Read<NodeId>,
     ) -> Result<Option<BTreeSet<Key>>, KernelError> {
         if !matches!(read, Read::SchemaRead { .. }) {
             return Ok(None);
@@ -2184,7 +2570,7 @@ impl Kernel {
     fn authorize_read(
         &mut self,
         subject: &Subject,
-        read: &Read,
+        read: &Read<NodeId>,
     ) -> Result<Option<BTreeSet<u32>>, KernelError> {
         use crate::authz::{Authorizer, Resource};
         let (name, named): (&str, Vec<Resource>) = match read {
@@ -2203,9 +2589,9 @@ impl Kernel {
             Read::CursorOpen { selector, .. } => ("CURSOR_OPEN", named_of(selector)),
             Read::SharedCursorOpen { scope, .. } => ("SHARED_CURSOR_OPEN", {
                 match scope {
-                    KeyScope::Node(n) => vec![Resource::Node(*n)],
-                    KeyScope::Subtree(n) => vec![Resource::Node(*n)],
-                    KeyScope::KeyType => Vec::new(),
+                    KeyScope::<NodeId>::Node(n) => vec![Resource::Node(*n)],
+                    KeyScope::<NodeId>::Subtree(n) => vec![Resource::Node(*n)],
+                    KeyScope::<NodeId>::KeyType => Vec::new(),
                 }
             }),
             // The cursor belongs to the session that opened it, as checked.
@@ -2223,7 +2609,7 @@ impl Kernel {
         if matches!(
             read,
             Read::SharedCursorOpen {
-                scope: KeyScope::KeyType,
+                scope: KeyScope::<NodeId>::KeyType,
                 ..
             }
         ) && auth.readable_nodes(subject).is_some()
@@ -2271,7 +2657,7 @@ impl Kernel {
                 &crate::authz::Checked {
                     command: name,
                     scopes: vec!["read_subtree"],
-                    targets: vec![resource.describe()],
+                    targets: vec![auth.describe(resource)],
                 },
                 Some("read_subtree"),
             );
@@ -2309,7 +2695,7 @@ impl Kernel {
                 &crate::authz::Checked {
                     command: verb,
                     scopes: vec!["administer"],
-                    targets: vec![crate::authz::Resource::Database.describe()],
+                    targets: vec![auth.describe(&crate::authz::Resource::Database)],
                 },
                 Some("administer"),
             );
@@ -2340,7 +2726,7 @@ impl Kernel {
     fn read_inner(
         &mut self,
         session: u64,
-        read: &Read,
+        read: &Read<NodeId>,
         readable: Option<BTreeSet<u32>>,
         readable_graphs: Option<BTreeSet<Key>>,
     ) -> Result<ReadReply, KernelError> {
@@ -2416,7 +2802,7 @@ impl Kernel {
                     return Err(KernelError::new(
                         codes::NOT_FOUND,
                         "node must exist",
-                        format!("node {} not found", node.0),
+                        format!("node {} not found", self.state.arrays().text_of(*node)),
                     ));
                 }
                 match self.history(*node, *range) {
@@ -2463,7 +2849,7 @@ impl Kernel {
         &mut self,
         session: u64,
         attr: &Key,
-        selector: &Selector,
+        selector: &Selector<NodeId>,
         filter: &CursorFilter,
         kernel: Option<CursorKernel>,
         readable: Option<BTreeSet<u32>>,
@@ -2472,7 +2858,7 @@ impl Kernel {
             return self.cursor_open(session, attr, selector, filter, kernel);
         };
         match selector {
-            Selector::Subtree(root) => {
+            Selector::<NodeId>::Subtree(root) => {
                 if !readable.contains(&root.0) {
                     return Err(KernelError::new(
                         codes::FORBIDDEN,
@@ -2481,7 +2867,7 @@ impl Kernel {
                     ));
                 }
             }
-            Selector::Graph(_) => {}
+            Selector::<NodeId>::Graph(_) => {}
             _ => {}
         }
         let id = self.cursor_open(session, attr, selector, filter, kernel)?;
@@ -2498,7 +2884,7 @@ impl Kernel {
         &mut self,
         session: u64,
         attr: &Key,
-        selector: &Selector,
+        selector: &Selector<NodeId>,
         filter: &CursorFilter,
         kernel: Option<CursorKernel>,
     ) -> Result<u64, KernelError> {
@@ -2569,10 +2955,15 @@ impl Kernel {
 
     /// A selector's node set, counting how an index-kind selector was
     /// answered — from a declared IndexDef view, or by scan for want of one.
-    fn select(&mut self, selector: &Selector) -> Result<Option<BTreeSet<u32>>, KernelError> {
+    fn select(
+        &mut self,
+        selector: &Selector<NodeId>,
+    ) -> Result<Option<BTreeSet<u32>>, KernelError> {
         let indexed = matches!(
             selector,
-            Selector::ByState { .. } | Selector::AttrPresence { .. } | Selector::SetPresence { .. }
+            Selector::<NodeId>::ByState { .. }
+                | Selector::<NodeId>::AttrPresence { .. }
+                | Selector::<NodeId>::SetPresence { .. }
         );
         match select_nodes_from(&self.state, selector)? {
             Selection::EveryLive => Ok(None),
@@ -2686,7 +3077,7 @@ impl Kernel {
         session: u64,
         key_type: &Key,
         attrs: &Option<Vec<Key>>,
-        scope: KeyScope,
+        scope: KeyScope<NodeId>,
         filter: &AlignedFilter,
     ) -> Result<u64, KernelError> {
         let plan = plan_shared(&self.state, key_type, attrs, scope, filter)?;
@@ -2942,7 +3333,10 @@ impl Kernel {
                     bytes: usize::MAX,
                 },
             )?;
-            rows.extend(fold_kernel(kernel, attr, node_rows)?);
+            let arrays = self.state.arrays();
+            rows.extend(fold_kernel(kernel, attr, node_rows, &|slot| {
+                arrays.text_of(NodeId(slot))
+            })?);
         }
         Ok(Batch {
             schema: cursor.columns[0].clone(),
@@ -3118,11 +3512,22 @@ impl Kernel {
         if let Some(e) = failure {
             return Err(e);
         }
-        let mut events = history_events(node, &decoded, &|edge| {
+        // The node's reference: what the records name it by (SPEC-03 §9.17).
+        let reference = self
+            .state
+            .arrays()
+            .reference_of(node)
+            .ok_or_else(|| invariant(format!("node {} has no reference", node.0)))?;
+        let mut events = history_events(&reference, &decoded, &|edge| {
             u32::try_from(edge)
                 .ok()
                 .and_then(|id| self.state.arrays().edge_slot(EdgeId(id)))
-                .map(|r| (r.src.0, r.dst.0))
+                .and_then(|r| {
+                    Some((
+                        self.state.reference_of(r.src).ok()?,
+                        self.state.reference_of(r.dst).ok()?,
+                    ))
+                })
         });
         events.extend(
             self.state
@@ -3422,18 +3827,22 @@ fn attr_key_of(state: &EngineState, attr: AttrId) -> Option<Key> {
 }
 
 /// Restore the logical type of an `I64`-column cell.
-/// Restore the logical type of an `I64`-column cell (SPEC-03 §4: parts store
-/// Timestamp / Duration / NodeRef as I64; the attribute declares which).
+/// Restore the logical type of a storage-column cell (SPEC-03 §4: parts store
+/// Timestamp and Duration as I64 and a `node_ref` as 16 bytes of a Bytes
+/// column; the attribute declares which).
 pub(crate) fn retype(elem: &ElemType, value: Value) -> Result<Value, TxError> {
     match (elem, value) {
         (ElemType::Scalar(ScalarType::Timestamp), Value::I64(x)) => Ok(Value::Timestamp(x)),
         (ElemType::Scalar(ScalarType::Duration), Value::I64(x)) => Ok(Value::Duration(x)),
-        (ElemType::Scalar(ScalarType::NodeRef), Value::I64(x)) => match u32::try_from(x) {
-            Ok(id) => Ok(Value::NodeRef(NodeId(id))),
-            Err(_) => Err(invariant(format!(
-                "node_ref value {x} does not fit a node id"
-            ))),
-        },
+        (ElemType::Scalar(ScalarType::NodeRef), Value::Bytes(b)) => {
+            match <[u8; 16]>::try_from(&b[..]) {
+                Ok(bytes) => Ok(Value::NodeRef(NodeRef(bytes))),
+                Err(_) => Err(invariant(format!(
+                    "a node_ref cell holds 16 bytes, not {}",
+                    b.len()
+                ))),
+            }
+        }
         (_, other) => Ok(other),
     }
 }
@@ -3541,7 +3950,7 @@ fn build_part(
 
 /// The column KIND of an attribute — what its default chain is chosen from
 /// (SPEC-03 §5, §9.14). A Timestamp and a Duration are distinct kinds in one
-/// storage column; a `node_ref` is a plain integer to the codec.
+/// storage column; a `node_ref` is 16 bytes of a Bytes column to the codec.
 fn column_kind(ty: &AttrType) -> Option<ColumnKind> {
     Some(match ty {
         AttrType::Record(_) => ColumnKind::Record,
@@ -3549,7 +3958,8 @@ fn column_kind(ty: &AttrType) -> Option<ColumnKind> {
             ElemType::Enum(_) => ColumnKind::Enum,
             ElemType::Scalar(t) => match t {
                 ScalarType::Bool => ColumnKind::Bool,
-                ScalarType::I64 | ScalarType::NodeRef => ColumnKind::Int,
+                ScalarType::I64 => ColumnKind::Int,
+                ScalarType::NodeRef => ColumnKind::Bytes,
                 ScalarType::Timestamp => ColumnKind::Timestamp,
                 ScalarType::Duration => ColumnKind::Duration,
                 ScalarType::F64 => ColumnKind::F64,
@@ -3634,7 +4044,7 @@ fn plan_shared(
     state: &EngineState,
     key_type: &Key,
     attrs: &Option<Vec<Key>>,
-    scope: KeyScope,
+    scope: KeyScope<NodeId>,
     filter: &AlignedFilter,
 ) -> Result<SharedPlan, KernelError> {
     let catalog = state.catalog();
@@ -3665,15 +4075,15 @@ fn plan_shared(
 
     // `key_type` selects; the scope only narrows.
     let nodes: BTreeSet<u32> = match scope {
-        KeyScope::KeyType => (0..arrays.len() as u32)
+        KeyScope::<NodeId>::KeyType => (0..arrays.len() as u32)
             .filter(|n| arrays.is_alive(NodeId(*n)) && declares(*n))
             .collect(),
-        KeyScope::Subtree(root) => {
+        KeyScope::<NodeId>::Subtree(root) => {
             if !arrays.is_alive(root) {
                 return Err(KernelError::new(
                     codes::NOT_FOUND,
                     "node must exist",
-                    format!("subtree root {root} not found"),
+                    format!("subtree root {} not found", arrays.text_of(root)),
                 ));
             }
             let mut set = BTreeSet::new();
@@ -3686,19 +4096,19 @@ fn plan_shared(
             }
             set
         }
-        KeyScope::Node(node) => {
+        KeyScope::<NodeId>::Node(node) => {
             if !arrays.is_alive(node) {
                 return Err(KernelError::new(
                     codes::NOT_FOUND,
                     "node must exist",
-                    format!("node {node} not found"),
+                    format!("node {} not found", arrays.text_of(node)),
                 ));
             }
             let node_type = type_of(node.0).ok_or_else(|| {
                 KernelError::new(
                     codes::INTERNAL,
                     "",
-                    format!("node {node} carries an unknown type code"),
+                    format!("node {} carries an unknown type code", arrays.text_of(node)),
                 )
             })?;
             if &node_type.key_type != key_type {
@@ -3944,12 +4354,14 @@ fn check_kernel(state: &EngineState, attr: &Key, kernel: &CursorKernel) -> Resul
 }
 
 /// One node's cells through a kernel (SPEC-02 §12.14). The rows arrive in
-/// ascending `k`. An aggregate row carries the node's greatest `k` and `lsn`
+/// ascending `k`; a refusal names the node as `name` names it — by its
+/// reference (SPEC-02 §12.64), never by its slot. An aggregate row carries the node's greatest `k` and `lsn`
 /// — what it was computed over — except `first` and `latest`, which ARE cells.
 fn fold_kernel(
     kernel: CursorKernel,
     attr: AttrId,
     rows: Vec<AlignedRow>,
+    name: &dyn Fn(u32) -> String,
 ) -> Result<Vec<CellRow>, CursorFault> {
     let cell = |row: &AlignedRow| -> Result<CellRow, CursorFault> {
         let Some(cell) = row.cells[0].as_ref() else {
@@ -4006,7 +4418,7 @@ fn fold_kernel(
                     values.push(cell.value.clone());
                 }
             }
-            let value = aggregate(f, node, &values)?;
+            let value = aggregate(f, node, &values, name)?;
             Ok(vec![CellRow {
                 node,
                 attr,
@@ -4020,17 +4432,22 @@ fn fold_kernel(
 
 /// Fold one node's values with one function. A sum that does not fit its type
 /// is refused, never wrapped.
-fn aggregate(f: AggFn, node: u32, values: &[Value]) -> Result<Value, CursorFault> {
+fn aggregate(
+    f: AggFn,
+    node: u32,
+    values: &[Value],
+    name: &dyn Fn(u32) -> String,
+) -> Result<Value, CursorFault> {
     use Value::*;
     match f {
         AggFn::Count => Ok(I64(i64::try_from(values.len()).map_err(|_| {
             TxError::Invariant {
-                detail: format!("node {node} holds more cells than i64"),
+                detail: format!("node {} holds more cells than i64", name(node)),
             }
         })?)),
         // `first` and `latest` are cells — handled by the caller.
         AggFn::First | AggFn::Latest => Err(TxError::Invariant {
-            detail: format!("node {node}: first/latest are cells, not folds"),
+            detail: format!("node {}: first/latest are cells, not folds", name(node)),
         }
         .into()),
         AggFn::Min | AggFn::Max => {
@@ -4060,7 +4477,7 @@ fn aggregate(f: AggFn, node: u32, values: &[Value]) -> Result<Value, CursorFault
                     });
                     match total {
                         Ok(total) => Folded::Int(total),
-                        Err(()) => return Err(mixed(node)),
+                        Err(()) => return Err(mixed(node, name)),
                     }
                 }
                 F64(_) => {
@@ -4070,7 +4487,7 @@ fn aggregate(f: AggFn, node: u32, values: &[Value]) -> Result<Value, CursorFault
                     });
                     match total {
                         Ok(total) => Folded::Float(total),
-                        Err(()) => return Err(mixed(node)),
+                        Err(()) => return Err(mixed(node, name)),
                     }
                 }
                 Decimal(d) => {
@@ -4081,10 +4498,10 @@ fn aggregate(f: AggFn, node: u32, values: &[Value]) -> Result<Value, CursorFault
                     });
                     match total {
                         Ok(total) => Folded::Decimal(total, *d),
-                        Err(()) => return Err(mixed(node)),
+                        Err(()) => return Err(mixed(node, name)),
                     }
                 }
-                _ => return Err(mixed(node)),
+                _ => return Err(mixed(node, name)),
             };
             match sum {
                 Folded::Float(total) => Ok(F64(if f == AggFn::Avg {
@@ -4095,14 +4512,17 @@ fn aggregate(f: AggFn, node: u32, values: &[Value]) -> Result<Value, CursorFault
                 Folded::Decimal(total, d) => {
                     if f == AggFn::Avg {
                         return Err(TxError::Invariant {
-                            detail: format!("avg of a decimal on node {node}: refused at open"),
+                            detail: format!(
+                                "avg of a decimal on node {}: refused at open",
+                                name(node)
+                            ),
                         }
                         .into());
                     }
                     let fits = -(10i128.pow(u32::from(d.precision))) < total
                         && total < 10i128.pow(u32::from(d.precision));
                     if !fits {
-                        return Err(overflow(node, "decimal"));
+                        return Err(overflow(node, "decimal", name));
                     }
                     Ok(Decimal(icelatte_core::value::Decimal {
                         unscaled: total,
@@ -4111,7 +4531,7 @@ fn aggregate(f: AggFn, node: u32, values: &[Value]) -> Result<Value, CursorFault
                     }))
                 }
                 Folded::Int(total) => {
-                    let total = i64::try_from(total).map_err(|_| overflow(node, "i64"))?;
+                    let total = i64::try_from(total).map_err(|_| overflow(node, "i64", name))?;
                     Ok(if f == AggFn::Avg {
                         F64(total as f64 / n as f64)
                     } else {
@@ -4129,17 +4549,20 @@ enum Folded {
     Decimal(i128, icelatte_core::value::Decimal),
 }
 
-fn mixed(node: u32) -> CursorFault {
+fn mixed(node: u32, name: &dyn Fn(u32) -> String) -> CursorFault {
     TxError::Invariant {
-        detail: format!("node {node}: cells of more than one type under one attribute"),
+        detail: format!(
+            "node {}: cells of more than one type under one attribute",
+            name(node)
+        ),
     }
     .into()
 }
 
-fn overflow(node: u32, ty: &str) -> CursorFault {
+fn overflow(node: u32, ty: &str, name: &dyn Fn(u32) -> String) -> CursorFault {
     CursorFault::Refused(KernelError::new(
         codes::LIMIT_EXCEEDED,
-        format!("the sum of node {node}'s cells does not fit {ty}"),
+        format!("the sum of node {}'s cells does not fit {ty}", name(node)),
         "aggregate sum overflows",
     ))
 }
@@ -4264,10 +4687,10 @@ fn check_filter(state: &EngineState, attr: &Key, filter: &CursorFilter) -> Resul
 /// The resources a cursor selector NAMES — what must be covered by a grant
 /// before the cursor is filtered; selectors that name nothing (every node,
 /// a type, a state, a presence) are only filtered.
-fn named_of(selector: &Selector) -> Vec<crate::authz::Resource> {
+fn named_of(selector: &Selector<NodeId>) -> Vec<crate::authz::Resource> {
     match selector {
-        Selector::Subtree(root) => vec![crate::authz::Resource::Node(*root)],
-        Selector::Graph(key) => vec![crate::authz::Resource::Graph(key.clone())],
+        Selector::<NodeId>::Subtree(root) => vec![crate::authz::Resource::Node(*root)],
+        Selector::<NodeId>::Graph(key) => vec![crate::authz::Resource::Graph(key.clone())],
         _ => Vec::new(),
     }
 }
@@ -4290,10 +4713,10 @@ fn schema_view(
         catalog.graphs.retain(|key, _| readable.contains(key));
         catalog.grants.retain(|grant| match &grant.target {
             GrantTarget::Graph(key) => readable.contains(key),
-            GrantTarget::Node(root) => {
-                state.arrays().is_alive(*root)
-                    && graph_key_of(*root).is_some_and(|key| readable.contains(key))
-            }
+            GrantTarget::Node(root) => state.arrays().slot_of(root).is_some_and(|root| {
+                state.arrays().is_alive(root)
+                    && graph_key_of(root).is_some_and(|key| readable.contains(key))
+            }),
             GrantTarget::Database => false,
         });
     }

@@ -26,6 +26,12 @@ fn scratch(name: &str) -> icelatte_tests::scratch::Scratch {
     icelatte_tests::scratch::Scratch::made(&format!("accept-{name}"))
 }
 
+/// The reference of the node a test calls `k`: a UUID in version 4's layout
+/// whose random bits are `k` (SPEC-01 §19 DEC-70 (1)).
+fn reference(k: u64) -> String {
+    icelatte_core::ids::NodeRef::from_random_bits(u128::from(k)).text()
+}
+
 /// A fresh Host directory, and a work directory beside it (never inside: a
 /// Host with foreign content is refused).
 struct Lab {
@@ -334,6 +340,8 @@ fn sgt_17_3_process_mgmt_installs_completely_and_is_instantiable() {
     lab.ok(&["schema", "apply", &graph]);
     let created = record(&lab.ok(&[
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000000",
         "--graph",
         "pm",
         "--type",
@@ -343,8 +351,18 @@ fn sgt_17_3_process_mgmt_installs_completely_and_is_instantiable() {
         "--format",
         "json",
     ]));
-    assert_eq!(created["node"], 0, "the first node");
-    let moved = record(&lab.ok(&["action", "0", "task_start", "--format", "json"]));
+    assert_eq!(
+        created["node"],
+        reference(0),
+        "the first node, by its reference"
+    );
+    let moved = record(&lab.ok(&[
+        "action",
+        "00000000-0000-4000-8000-000000000000",
+        "task_start",
+        "--format",
+        "json",
+    ]));
     assert_eq!(moved["from"], "open");
     assert_eq!(moved["to"], "running");
 }
@@ -446,6 +464,8 @@ fn wpt_7_1_a_row_append_batch_is_one_record_and_reads_back_aligned() {
     let lab = Lab::tracker("rows", "pm");
     lab.ok(&[
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000000",
         "--graph",
         "pm",
         "--type",
@@ -454,12 +474,14 @@ fn wpt_7_1_a_row_append_batch_is_one_record_and_reads_back_aligned() {
     ]);
     lab.ok(&[
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000001",
         "--graph",
         "pm",
         "--type",
         "task",
         "--parent",
-        "0",
+        "00000000-0000-4000-8000-000000000000",
         "title=T",
     ]);
 
@@ -494,7 +516,9 @@ fn wpt_7_1_a_row_append_batch_is_one_record_and_reads_back_aligned() {
     }
     let script = lab.write(
         "rows.lcli",
-        &format!("append-rows 1 --set task_table --rows \"{rows}\"\n"),
+        &format!(
+            "append-rows 00000000-0000-4000-8000-000000000001 --set task_table --rows \"{rows}\"\n"
+        ),
     );
     let before = lab.last_lsn();
     lab.ok(&["script", &script]);
@@ -515,7 +539,7 @@ fn wpt_7_1_a_row_append_batch_is_one_record_and_reads_back_aligned() {
     ]));
     assert_eq!(lines.len(), 1000, "one aligned row per appended row");
     for (line, (k, log, reading, note)) in lines.iter().zip(&expected) {
-        assert_eq!(line["node"], 1);
+        assert_eq!(line["node"], reference(1), "the node by its reference");
         assert_eq!(line["k"], *k, "k alignment per SPEC-01 §6");
         assert_eq!(line["log"]["value"], log.expect("log always written"));
         match reading {
@@ -546,20 +570,24 @@ fn wpt_7_3_cascade_guard_through_the_binary() {
     let lab = Lab::tracker("cascade", "pm");
     let script = lab.write(
         "tree.lcli",
-        "create-node --graph pm --type project title=P\n\
-         create-node --graph pm --type task --parent 0 title=T1\n\
-         create-node --graph pm --type task --parent 0 title=T2\n",
+        "create-node --reference 00000000-0000-4000-8000-000000000000 --graph pm --type project title=P\n\
+         create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=T1\n\
+         create-node --reference 00000000-0000-4000-8000-000000000002 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=T2\n",
     );
     lab.ok(&["script", &script]);
     let (_, before) = lab.snapshot(&[]);
     assert_eq!(before.iter().filter(|l| l["kind"] == "node").count(), 3);
 
-    let stderr = lab.fails(1, &["delete-node", "0"]);
+    let stderr = lab.fails(1, &["delete-node", "00000000-0000-4000-8000-000000000000"]);
     assert!(stderr.contains("HAS_DEPENDENTS"), "{stderr}");
     let (_, after) = lab.snapshot(&[]);
     assert_eq!(after, before, "nothing deleted");
 
-    lab.ok(&["delete-node", "0", "--cascade"]);
+    lab.ok(&[
+        "delete-node",
+        "00000000-0000-4000-8000-000000000000",
+        "--cascade",
+    ]);
     let (_, after) = lab.snapshot(&[]);
     assert!(after.is_empty(), "the whole subtree is gone: {after:?}");
 
@@ -575,7 +603,7 @@ fn wpt_7_3_cascade_guard_through_the_binary() {
         txns.push(records);
     })
     .expect("journal recovers");
-    let deletes: Vec<u32> = txns
+    let deletes: Vec<icelatte_core::ids::NodeRef> = txns
         .last()
         .expect("the delete txn")
         .iter()
@@ -584,12 +612,14 @@ fn wpt_7_3_cascade_guard_through_the_binary() {
             other => panic!("expected DelVertex, got {other:?}"),
         })
         .collect();
+    // The script supplied creation `k` the reference `made(k)` (SPEC-02 §12.65).
+    let made = |k: u32| icelatte_core::ids::NodeRef::from_random_bits(u128::from(k));
     assert_eq!(
         deletes,
-        vec![2, 1, 0],
-        "children before parents; siblings by id descending"
+        vec![made(2), made(1), made(0)],
+        "children before parents; siblings by creation descending"
     );
-    let position = |node: u32| deletes.iter().position(|n| *n == node).expect("deleted");
+    let position = |k: u32| deletes.iter().position(|n| *n == made(k)).expect("deleted");
     assert!(
         position(1) < position(0) && position(2) < position(0),
         "every child before its parent"
@@ -603,25 +633,47 @@ fn wpt_7_4_an_action_names_its_unmet_rules_then_succeeds() {
     let lab = Lab::tracker("action", "pm");
     let script = lab.write(
         "setup.lcli",
-        "create-node --graph pm --type project title=P\n\
-         create-node --graph pm --type task --parent 0 title=T\n\
-         action 1 start\n",
+        "create-node --reference 00000000-0000-4000-8000-000000000000 --graph pm --type project title=P\n\
+         create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=T\n\
+         action 00000000-0000-4000-8000-000000000001 start\n",
     );
     lab.ok(&["script", &script]);
-    let stderr = lab.fails(1, &["action", "1", "complete"]);
+    let stderr = lab.fails(
+        1,
+        &["action", "00000000-0000-4000-8000-000000000001", "complete"],
+    );
     assert!(stderr.contains("REQUIREMENTS_UNMET"), "{stderr}");
     assert!(
         stderr.contains("amount_gte_10") && stderr.contains("has_owner"),
         "the hint lists the failing rule keys: {stderr}"
     );
-    let stderr = lab.fails(1, &["action", "1", "complete"]);
+    let stderr = lab.fails(
+        1,
+        &["action", "00000000-0000-4000-8000-000000000001", "complete"],
+    );
     assert!(
         stderr.contains("REQUIREMENTS_UNMET"),
         "still unmet: {stderr}"
     );
-    lab.ok(&["set-attr", "1", "amount", "20"]);
-    lab.ok(&["set-attr", "1", "owner", "node:0"]);
-    let done = record(&lab.ok(&["action", "1", "complete", "--format", "json"]));
+    lab.ok(&[
+        "set-attr",
+        "00000000-0000-4000-8000-000000000001",
+        "amount",
+        "20",
+    ]);
+    lab.ok(&[
+        "set-attr",
+        "00000000-0000-4000-8000-000000000001",
+        "owner",
+        "node:00000000-0000-4000-8000-000000000000",
+    ]);
+    let done = record(&lab.ok(&[
+        "action",
+        "00000000-0000-4000-8000-000000000001",
+        "complete",
+        "--format",
+        "json",
+    ]));
     assert_eq!(done["from"], "running");
     assert_eq!(done["to"], "done");
 }
@@ -635,6 +687,8 @@ fn wpt_8_2_time_travel_reads_an_older_exact_view_and_changes_nothing() {
     let lab = Lab::tracker("travel", "pm");
     lab.ok(&[
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000000",
         "--graph",
         "pm",
         "--type",
@@ -644,15 +698,22 @@ fn wpt_8_2_time_travel_reads_an_older_exact_view_and_changes_nothing() {
     let (e1, s1) = lab.snapshot(&[]);
     lab.ok(&[
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000001",
         "--graph",
         "pm",
         "--type",
         "task",
         "--parent",
-        "0",
+        "00000000-0000-4000-8000-000000000000",
         "title=two",
     ]);
-    lab.ok(&["set-attr", "0", "title", "renamed"]);
+    lab.ok(&[
+        "set-attr",
+        "00000000-0000-4000-8000-000000000000",
+        "title",
+        "renamed",
+    ]);
     let (e2, s2) = lab.snapshot(&[]);
     assert_ne!(s1, s2);
     assert!(e2 > e1);
@@ -684,11 +745,11 @@ fn wpt_8_2_time_travel_reads_an_older_exact_view_and_changes_nothing() {
 /// command is a reopen, so reading again after "restarting" is the same read.
 #[test]
 fn the_same_work_gives_the_same_state_on_two_databases_and_survives_restarts() {
-    let work = "create-node --graph pm --type project title=P\n\
-                create-node --graph pm --type task --parent 0 title=T amount=3\n\
-                append-rows 1 --set task_table --rows \"log=1,reading=1.5,note=a;log=2,note=b\"\n\
-                action 1 start\n\
-                link 0 1 --kind and\n";
+    let work = "create-node --reference 00000000-0000-4000-8000-000000000000 --graph pm --type project title=P\n\
+                create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=T amount=3\n\
+                append-rows 00000000-0000-4000-8000-000000000001 --set task_table --rows \"log=1,reading=1.5,note=a;log=2,note=b\"\n\
+                action 00000000-0000-4000-8000-000000000001 start\n\
+                link 00000000-0000-4000-8000-000000000000 00000000-0000-4000-8000-000000000001 --kind and\n";
     let mut states = Vec::new();
     for name in ["db-a", "db-b"] {
         let lab = Lab::tracker(name, "pm");
@@ -720,17 +781,18 @@ fn a_failing_command_aborts_the_txn_and_stops_the_script_at_its_line() {
     let lab = Lab::tracker("abort", "pm");
     let script = lab.write(
         "aborted.lcli",
-        "create-node --graph pm --type project title=P\n\
+        "create-node --reference 00000000-0000-4000-8000-000000000000 --graph pm --type project title=P\n\
          txn begin\n\
-         create-node --graph pm --type task --parent 0 title=kept?\n\
-         action 1 nosuch_transition\n\
+         create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=kept?\n\
+         action 00000000-0000-4000-8000-000000000001 nosuch_transition\n\
          txn commit\n",
     );
     let (code, stdout, stderr) = lab.db(&["script", &script]);
     assert_eq!(code, 1);
     assert!(stdout.contains("txn  open"), "the txn opened: {stdout}");
     assert!(
-        stdout.contains("node  0") && stdout.contains("node  1"),
+        stdout.contains(&format!("node  {}", reference(0)))
+            && stdout.contains(&format!("node  {}", reference(1))),
         "the lines before the failure ran: {stdout}"
     );
     assert!(
@@ -767,9 +829,9 @@ fn a_script_pages_a_cursor_by_id_without_loss_or_duplication() {
     let script = lab.write(
         "page.lcli",
         &format!(
-            "create-node --graph pm --type project title=P\n\
-             create-node --graph pm --type task --parent 0 title=T\n\
-             append-rows 1 --set task_table --rows \"{rows}\"\n\
+            "create-node --reference 00000000-0000-4000-8000-000000000000 --graph pm --type project title=P\n\
+             create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=T\n\
+             append-rows 00000000-0000-4000-8000-000000000001 --set task_table --rows \"{rows}\"\n\
              cursor open --attr log\n\
              cursor fetch 1 --rows 7\n\
              cursor fetch 1 --rows 1000\n\
@@ -813,6 +875,8 @@ fn t_317_the_schema_grammar_carries_the_dec_ops_and_keeps_the_whitelist_closed()
     assert_eq!(applied["ops"], 3, "three file lines");
     lab.ok(&[
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000000",
         "--graph",
         "pm",
         "--type",
@@ -821,15 +885,22 @@ fn t_317_the_schema_grammar_carries_the_dec_ops_and_keeps_the_whitelist_closed()
     ]);
     lab.ok(&[
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000001",
         "--graph",
         "pm",
         "--type",
         "task",
         "--parent",
-        "0",
+        "00000000-0000-4000-8000-000000000000",
         "title=T",
     ]);
-    lab.ok(&["set-attr", "1", "estimate", "12.34"]);
+    lab.ok(&[
+        "set-attr",
+        "00000000-0000-4000-8000-000000000001",
+        "estimate",
+        "12.34",
+    ]);
 
     // The attached attribute is part of the live type: it dumps, it takes writes.
     let dump = lab.ok(&["schema", "dump", "--format", "json"]);
@@ -840,7 +911,15 @@ fn t_317_the_schema_grammar_carries_the_dec_ops_and_keeps_the_whitelist_closed()
 
     let deprecate = lab.write("deprecate.txt", "attr deprecate estimate\n");
     lab.ok(&["schema", "apply", &deprecate]);
-    let stderr = lab.fails(1, &["set-attr", "1", "estimate", "99.99"]);
+    let stderr = lab.fails(
+        1,
+        &[
+            "set-attr",
+            "00000000-0000-4000-8000-000000000001",
+            "estimate",
+            "99.99",
+        ],
+    );
     assert!(stderr.contains("is deprecated"), "{stderr}");
     let dump = json_lines(&lab.ok(&["schema", "dump", "--format", "json"]));
     let estimate: Vec<&Json> = dump
@@ -898,6 +977,8 @@ fn t_317_journal_time_moves_forward_only_and_is_restored_by_the_next_process() {
     assert_eq!(lab.db(&["schema", "apply", &file]).0, 0);
     lab.ok(&[
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000000",
         "--graph",
         "pm",
         "--type",
@@ -932,8 +1013,16 @@ fn t_317_journal_time_moves_forward_only_and_is_restored_by_the_next_process() {
     let advanced = record(&lab.ok(&["advance-time", "200000", "--format", "json"]));
     assert_eq!(advanced["to_us"], 200_000);
     assert_eq!(advanced["fired"], 1);
-    assert_eq!(advanced["firings"], serde_json::json!(["0:lapse"]));
-    let node = record(&lab.ok(&["read-node", "0", "--format", "json"]));
+    assert_eq!(
+        advanced["firings"],
+        serde_json::json!([format!("{}:lapse", reference(0))])
+    );
+    let node = record(&lab.ok(&[
+        "read-node",
+        "00000000-0000-4000-8000-000000000000",
+        "--format",
+        "json",
+    ]));
     assert_eq!(node["state"], "running", "{node}");
     let mut units = Vec::new();
     recover(&lab.host.join("jtime").join("journal"), |txn| {
@@ -965,7 +1054,11 @@ fn t_317_journal_time_moves_forward_only_and_is_restored_by_the_next_process() {
     else {
         panic!("the firing is an Action record: {:?}", last[1]);
     };
-    assert_eq!(*node, 0);
+    assert_eq!(
+        *node,
+        icelatte_core::ids::NodeRef::from_random_bits(0),
+        "the node of creation 0"
+    );
     assert_eq!(transition.as_str(), "lapse");
     assert_eq!(*actor, icelatte_schema::entities::ActorClass::Timer);
     assert_eq!(subject, "timer");
@@ -991,6 +1084,8 @@ fn t_325_a_guard_takes_a_lag_and_a_predicate_through_the_binary() {
     assert_eq!(lab.db(&["schema", "apply", &file]).0, 0);
     lab.ok(&[
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000000",
         "--graph",
         "pm",
         "--type",
@@ -998,37 +1093,43 @@ fn t_325_a_guard_takes_a_lag_and_a_predicate_through_the_binary() {
         "title=P",
     ]);
     for (i, amount) in ["500", "5000"].into_iter().enumerate() {
+        // `S_i` has the reference `2i + 1`, `T_i` the one after it.
+        let (source, target) = (reference(2 * i as u64 + 1), reference(2 * i as u64 + 2));
         lab.ok(&[
             "create-node",
+            "--reference",
+            &source,
             "--graph",
             "pm",
             "--type",
             "task",
             "--parent",
-            "0",
+            &reference(0),
             &format!("title=S{i}"),
         ]);
-        lab.ok(&["action", &(2 * i + 1).to_string(), "start"]);
-        lab.ok(&["set-attr", &(2 * i + 1).to_string(), "amount", amount]);
+        lab.ok(&["action", &source, "start"]);
+        lab.ok(&["set-attr", &source, "amount", amount]);
         lab.ok(&[
             "create-node",
+            "--reference",
+            &target,
             "--graph",
             "pm",
             "--type",
             "task",
             "--parent",
-            "0",
+            &reference(0),
             &format!("title=T{i}"),
         ]);
-        lab.ok(&["action", &(2 * i + 2).to_string(), "start"]);
+        lab.ok(&["action", &target, "start"]);
     }
 
     // The grammar: σ, τ, then the named params in any order.
-    for (source, target) in [(1, 2), (3, 4)] {
+    for (source, target) in [(1u64, 2), (3, 4)] {
         lab.ok(&[
             "link",
-            &source.to_string(),
-            &target.to_string(),
+            &reference(source),
+            &reference(target),
             "--kind",
             "guard",
             "--guard",
@@ -1038,15 +1139,23 @@ fn t_325_a_guard_takes_a_lag_and_a_predicate_through_the_binary() {
     // A malformed spec is a usage error that names the rule.
     let stderr = lab.fails(
         2,
-        &["link", "1", "2", "--kind", "guard", "--guard", "failed"],
+        &[
+            "link",
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
+            "--kind",
+            "guard",
+            "--guard",
+            "failed",
+        ],
     );
     assert!(stderr.contains("<sigma>,<tau>"), "{stderr}");
     let stderr = lab.fails(
         2,
         &[
             "link",
-            "1",
-            "2",
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
             "--kind",
             "guard",
             "--guard",
@@ -1058,8 +1167,8 @@ fn t_325_a_guard_takes_a_lag_and_a_predicate_through_the_binary() {
         2,
         &[
             "link",
-            "1",
-            "2",
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
             "--kind",
             "guard",
             "--guard",
@@ -1072,8 +1181,8 @@ fn t_325_a_guard_takes_a_lag_and_a_predicate_through_the_binary() {
         1,
         &[
             "link",
-            "1",
-            "2",
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
             "--kind",
             "guard",
             "--guard",
@@ -1086,37 +1195,65 @@ fn t_325_a_guard_takes_a_lag_and_a_predicate_through_the_binary() {
     );
 
     // Both sources reach σ; the small one's predicate holds.
-    lab.ok(&["action", "1", "fail"]);
-    lab.ok(&["action", "3", "fail"]);
-    let waiting = record(&lab.ok(&["read-node", "4", "--format", "json"]));
+    lab.ok(&["action", "00000000-0000-4000-8000-000000000001", "fail"]);
+    lab.ok(&["action", "00000000-0000-4000-8000-000000000003", "fail"]);
+    let waiting = record(&lab.ok(&[
+        "read-node",
+        "00000000-0000-4000-8000-000000000004",
+        "--format",
+        "json",
+    ]));
     assert_eq!(
         waiting["state"], "running",
         "the over-limit source does not arm it"
     );
-    let blockers = json_lines(&lab.ok(&["blockers", "4", "--format", "json"]));
+    let blockers = json_lines(&lab.ok(&[
+        "blockers",
+        "00000000-0000-4000-8000-000000000004",
+        "--format",
+        "json",
+    ]));
     let pending: Vec<&Json> = blockers
         .iter()
         .filter(|line| line["kind"] == "pending_guard")
         .collect();
     assert_eq!(pending.len(), 1, "{blockers:?}");
     assert!(
-        pending[0]["detail"]
-            .as_str()
-            .is_some_and(|d| d.contains("rule `amount_small` does not hold on source 3")),
+        pending[0]["detail"].as_str().is_some_and(|d| {
+            d.contains(&format!(
+                "rule `amount_small` does not hold on source {}",
+                reference(3)
+            ))
+        }),
         "{blockers:?}"
     );
     // Five seconds of journal time later the small one's target is done.
     lab.ok(&["advance-time", "4999999"]);
-    let early = record(&lab.ok(&["read-node", "2", "--format", "json"]));
+    let early = record(&lab.ok(&[
+        "read-node",
+        "00000000-0000-4000-8000-000000000002",
+        "--format",
+        "json",
+    ]));
     assert_eq!(early["state"], "running", "not before the lag elapsed");
     lab.ok(&["advance-time", "5000000"]);
-    let done = record(&lab.ok(&["read-node", "2", "--format", "json"]));
+    let done = record(&lab.ok(&[
+        "read-node",
+        "00000000-0000-4000-8000-000000000002",
+        "--format",
+        "json",
+    ]));
     assert_eq!(
         done["state"], "done",
         "armed at the `fail`, fired five seconds later"
     );
     // The next process restores the edge from the journal.
-    let again = record(&lab.ok(&["read-node", "2", "--format", "json"]));
+    let again = record(&lab.ok(&[
+        "read-node",
+        "00000000-0000-4000-8000-000000000002",
+        "--format",
+        "json",
+    ]));
     assert_eq!(again["state"], "done");
 }
 
@@ -1128,6 +1265,8 @@ fn t_321_the_cursor_kernels_fold_each_node_s_cells() {
     let lab = Lab::tracker("cursor-kernels", "kernels");
     lab.ok(&[
         "create-node",
+        "--reference",
+        "00000000-0000-4000-8000-000000000000",
         "--graph",
         "pm",
         "--type",
@@ -1137,19 +1276,21 @@ fn t_321_the_cursor_kernels_fold_each_node_s_cells() {
     for (i, amount) in ["10", "40", "70"].into_iter().enumerate() {
         lab.ok(&[
             "create-node",
+            "--reference",
+            &reference(1 + i as u64),
             "--graph",
             "pm",
             "--type",
             "task",
             "--parent",
-            "0",
+            &reference(0),
             &format!("title=T{i}"),
             &format!("amount={amount}"),
         ]);
     }
     lab.ok(&[
         "append-rows",
-        "1",
+        &reference(1),
         "--set",
         "task_table",
         "--rows",
@@ -1157,7 +1298,7 @@ fn t_321_the_cursor_kernels_fold_each_node_s_cells() {
     ]);
     lab.ok(&[
         "append-rows",
-        "2",
+        &reference(2),
         "--set",
         "task_table",
         "--rows",
@@ -1167,17 +1308,21 @@ fn t_321_the_cursor_kernels_fold_each_node_s_cells() {
     let latest = json_lines(&lab.ok(&[
         "cursor", "--attr", "log", "--kernel", "latest", "--format", "json",
     ]));
-    let latest: Vec<(f64, f64)> = latest
+    let latest: Vec<(String, f64)> = latest
         .iter()
         .filter(|l| l.get("k").is_some())
         .map(|l| {
             (
-                l["node"].as_f64().unwrap_or(-1.0),
+                l["node"].as_str().unwrap_or("").to_string(),
                 l["value"].as_f64().unwrap_or(-1.0),
             )
         })
         .collect();
-    assert_eq!(latest, vec![(1.0, 3.0), (2.0, 20.0)], "{latest:?}");
+    assert_eq!(
+        latest,
+        vec![(reference(1), 3.0), (reference(2), 20.0)],
+        "{latest:?}"
+    );
 
     let top = json_lines(&lab.ok(&[
         "cursor",

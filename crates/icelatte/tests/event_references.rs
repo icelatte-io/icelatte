@@ -97,7 +97,7 @@ fn deadline_ops() -> Vec<SchemaOp> {
 #[derive(Debug, Clone)]
 struct Seen {
     kind: u8,
-    node: u32,
+    node: NodeRef,
     transition: Option<String>,
     enabled: Option<bool>,
     refs: EventReferences,
@@ -116,7 +116,7 @@ fn seen(events: &[TlvMap], watch: u64) -> Vec<Seen> {
         .filter(|e| e.get_u64(WATCH_ID) == Some(watch))
         .map(|e| Seen {
             kind: kind_of(e),
-            node: get_u32(e, EVENT_NODE).expect("a node"),
+            node: get_node(e, EVENT_NODE).expect("a node"),
             transition: e.get_str(EVENT_TRANSITION).map(str::to_string),
             enabled: e
                 .get(EVENT_ENABLED)
@@ -134,7 +134,7 @@ fn show(s: &Seen) -> String {
 }
 
 /// The one event of `kind` on `node` with `what`.
-fn one<'a>(events: &'a [Seen], kind: u8, node: u32, what: Option<&str>) -> &'a Seen {
+fn one<'a>(events: &'a [Seen], kind: u8, node: NodeRef, what: Option<&str>) -> &'a Seen {
     let found: Vec<&Seen> = events
         .iter()
         .filter(|s| s.kind == kind && s.node == node && s.refs.what.as_deref() == what)
@@ -149,7 +149,7 @@ fn one<'a>(events: &'a [Seen], kind: u8, node: u32, what: Option<&str>) -> &'a S
 }
 
 /// The one `enabled` flip of `node`'s `transition`.
-fn flip<'a>(events: &'a [Seen], node: u32, transition: &str) -> &'a Seen {
+fn flip<'a>(events: &'a [Seen], node: NodeRef, transition: &str) -> &'a Seen {
     let found: Vec<&Seen> = events
         .iter()
         .filter(|s| {
@@ -200,7 +200,7 @@ fn mct_6_1_wire_the_enabled_action_loop_as_a_socket_sees_it() {
     assert_eq!(a.ping().frame_type, FrameType::Pong);
 
     let project = node_of(&b.create("project", None));
-    let tasks: Vec<u32> = (0..3)
+    let tasks: Vec<NodeRef> = (0..3)
         .map(|_| node_of(&b.create("task", Some(project))))
         .collect();
     assert_eq!(a.ping().frame_type, FrameType::Pong);
@@ -224,9 +224,11 @@ fn mct_6_1_wire_the_enabled_action_loop_as_a_socket_sees_it() {
         .filter(|s| s.kind == KIND_ENABLED && s.transition.as_deref() == Some("begin_work"))
         .collect();
     assert_eq!(opened.len(), 3, "three nodes, three `action_enabled`");
-    let mut nodes: Vec<u32> = opened.iter().map(|s| s.node).collect();
+    let mut nodes: Vec<NodeRef> = opened.iter().map(|s| s.node).collect();
+    let mut wanted = tasks.clone();
     nodes.sort();
-    assert_eq!(nodes, tasks, "one a node");
+    wanted.sort();
+    assert_eq!(nodes, wanted, "one a node");
     for s in &opened {
         assert_eq!(s.enabled, Some(true));
         assert!(
@@ -321,8 +323,8 @@ fn structure_and_attribute_events_carry_what_they_refer_to() {
     let linked = b.request(
         FrameType::Link,
         tlv(&[
-            (w::SRC, u32le(project)),
-            (w::DST, u32le(task)),
+            (w::SRC, node_handle(project)),
+            (w::DST, node_handle(task)),
             (w::KIND, vec![1]),
         ]),
     );
@@ -335,7 +337,7 @@ fn structure_and_attribute_events_carry_what_they_refer_to() {
     );
     let removed = b.request(
         FrameType::DeleteNode,
-        tlv(&[(w::NODE, u32le(task)), (w::CASCADE, vec![0])]),
+        tlv(&[(w::NODE, node_handle(task)), (w::CASCADE, vec![0])]),
     );
     assert_eq!(removed.frame_type, FrameType::Ack, "{}", describe(&removed));
     assert_eq!(a.ping().frame_type, FrameType::Pong);
@@ -430,8 +432,8 @@ fn a_guard_a_mirror_and_a_deadline_say_what_moved_the_node() {
     let guard = b.request(
         FrameType::Link,
         tlv(&[
-            (w::SRC, u32le(project)),
-            (w::DST, u32le(task)),
+            (w::SRC, node_handle(project)),
+            (w::DST, node_handle(task)),
             (w::KIND, vec![KIND_GUARD_EDGE]),
             (GUARD_SIGMA, b"failed".to_vec()),
             (GUARD_TAU, b"auto_done".to_vec()),
@@ -478,8 +480,8 @@ fn a_guard_a_mirror_and_a_deadline_say_what_moved_the_node() {
     let mirror = b.request(
         FrameType::Link,
         tlv(&[
-            (w::SRC, u32le(left)),
-            (w::DST, u32le(right)),
+            (w::SRC, node_handle(left)),
+            (w::DST, node_handle(right)),
             (w::KIND, vec![KIND_MIRROR_EDGE]),
         ]),
     );
@@ -592,7 +594,7 @@ fn mct_6_2_wire_a_granted_subtree_hears_nothing_from_outside_it() {
     assert_eq!(granted.frame_type, FrameType::Ack, "{}", describe(&granted));
 
     // One watch names the subtree; one asks for everything it may read.
-    let sub = decode(&bob.request(FrameType::WatchSub, tlv(&[(SUBTREE, u32le(project))])));
+    let sub = decode(&bob.request(FrameType::WatchSub, tlv(&[(SUBTREE, node_handle(project))])));
     let scoped = sub.get_u64(WATCH_ID).expect("watch id");
     let sub = decode(&bob.request(FrameType::WatchSub, TlvMap::new()));
     let all = sub.get_u64(WATCH_ID).expect("watch id");
@@ -635,7 +637,7 @@ fn mct_6_2_wire_a_granted_subtree_hears_nothing_from_outside_it() {
             .filter(|e| e.get_u64(WATCH_ID) == Some(watch))
             .collect();
         assert!(
-            mine.iter().all(|e| get_u32(e, EVENT_NODE) == Some(inside)),
+            mine.iter().all(|e| get_node(e, EVENT_NODE) == Some(inside)),
             "nothing but the subtree's node on watch {watch}"
         );
         let attrs: Vec<&&TlvMap> = mine.iter().filter(|e| kind_of(e) == KIND_ATTR).collect();
@@ -659,6 +661,12 @@ fn mct_6_2_wire_a_granted_subtree_hears_nothing_from_outside_it() {
 /// refused by name; so is a token outside its set.
 #[test]
 fn an_absent_reference_is_absent_and_a_malformed_one_is_refused() {
+    // No kernel here: any node would be named by a reference.
+    let names = |slot: u32| {
+        Ok::<_, icelatte_wire::arrow::PayloadError>(icelatte_core::ids::NodeRef::from_random_bits(
+            u128::from(slot),
+        ))
+    };
     let absent = references_of(&TlvMap::new()).expect("no references is none");
     assert_eq!(absent, EventReferences::default());
 
@@ -684,11 +692,12 @@ fn an_absent_reference_is_absent_and_a_malformed_one_is_refused() {
     );
 
     let mut t = TlvMap::new();
+    // A node of an event is its reference: 16 bytes (SPEC-02 §12.64 (c)).
     t.put(event_tags::PARENT, vec![1, 2]);
-    let err = references_of(&t).expect_err("a cut node id");
+    let err = references_of(&t).expect_err("a cut reference");
     assert_eq!(err.code, codes::INVALID_KEY);
     assert!(
-        err.hint.ends_with("is not a 4-byte node id"),
+        err.hint.ends_with("a reference is 16 bytes: got 2"),
         "{}",
         err.hint
     );
@@ -710,7 +719,9 @@ fn an_absent_reference_is_absent_and_a_malformed_one_is_refused() {
             to: Some(key("running")),
             ..Default::default()
         },
-    );
+        &names,
+    )
+    .expect("no node to name");
     assert_eq!(bare.keys(), vec![event_tags::TO], "one reference, one tag");
     assert_eq!(bare.get(event_tags::MISSING), None);
     assert_eq!(bare.get(event_tags::CANCEL_SIBLINGS), None);
@@ -725,7 +736,9 @@ fn an_absent_reference_is_absent_and_a_malformed_one_is_refused() {
             cancelled: vec![icelatte_core::ids::NodeId(9)],
             ..Default::default()
         },
-    );
+        &names,
+    )
+    .expect("the cancelled sibling is named");
     assert_eq!(
         t.keys(),
         vec![
@@ -742,6 +755,9 @@ fn an_absent_reference_is_absent_and_a_malformed_one_is_refused() {
         vec!["b".to_string(), "a".to_string()],
         "as written, in the event's order"
     );
-    assert_eq!(read.cancel_siblings, vec![9]);
+    assert_eq!(
+        read.cancel_siblings,
+        vec![icelatte_core::ids::NodeRef::from_random_bits(9)]
+    );
     assert_eq!(read.from, None, "what was not carried is absent");
 }

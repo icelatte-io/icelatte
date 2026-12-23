@@ -15,6 +15,7 @@ pub mod commands;
 pub mod control;
 pub mod crypto;
 pub mod frame;
+pub mod handle;
 pub mod handshake;
 pub mod operator;
 pub mod pooler;

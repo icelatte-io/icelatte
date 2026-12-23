@@ -127,18 +127,22 @@ ops           10
 schema_epoch  3
 ```
 
-A *script* runs many commands in one session, one per line. This one creates two projects, stores an attribute, fires the action `start` on the second project, and reads it back:
+A node is named by its *reference*: a UUID in the layout of version 4, drawn by the kernel when the node is created, or given to it with `--reference`. Every command that names a node — an action, a read, a parent — takes the reference, and every answer names the node by it.
+
+A *script* runs many commands in one session, one per line. This one creates two projects with references of their own, stores an attribute, fires the action `start` on the second project, and reads it back:
 
 <!-- include: examples/quickstart/tour.txt -->
 ```text
 # A first database in one session. After `schema apply schema.txt`:
 #   icelatte-cli --connect "<url>" script tour.txt
-create-node --graph pm --type project title="First project"
-create-node --graph pm --type project title="Second project"
-set-attr 1 amount 10
-action 1 start
-read-node 1
-history 1
+# The projects are named by the references they were given — a UUID in
+# version 4's layout: `00000000-0000-4000-8000-000000000001` the first, `00000000-0000-4000-8000-000000000002` the second.
+create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type project title="First project"
+create-node --reference 00000000-0000-4000-8000-000000000002 --graph pm --type project title="Second project"
+set-attr 00000000-0000-4000-8000-000000000002 amount 10
+action 00000000-0000-4000-8000-000000000002 start
+read-node 00000000-0000-4000-8000-000000000002
+history 00000000-0000-4000-8000-000000000002
 ```
 
 ```sh
@@ -146,16 +150,16 @@ icelatte-cli script tour.txt
 ```
 
 ```text
-node  0
-node  1
-node  1
+node  00000000-0000-4000-8000-000000000001
+node  00000000-0000-4000-8000-000000000002
+node  00000000-0000-4000-8000-000000000002
 set   true
-node       1
+node       00000000-0000-4000-8000-000000000002
 from       open
 to         running
 spawned    []
 cancelled  0
-node    1
+node    00000000-0000-4000-8000-000000000002
 graph   pm
 type    project
 state   running
@@ -163,22 +167,22 @@ state   running
 lsn  kind        detail                           author
 23   node_added  created as a root
 24   attr_set    `title` = Str("Second project")
-28   attr_set    `amount` = I64(10)
-32   action      `start` open → running (Human)   admin
+31   attr_set    `amount` = I64(10)
+38   action      `start` open → running (Human)   admin
 ```
 
-Node ids start at 0, so the second project is node 1. The action moved the node from `open` to `running`, and `history` shows what the journal holds for it — each line with the log sequence number that committed it. (Log sequence numbers and sockets differ from run to run; the shape of the output does not.)
+The first two lines are the references the two creations were answered with — the references the script gave. The action moved the second project from `open` to `running`, and `history` shows what the journal holds for it — each line with the log sequence number that committed it.
 
 `read-node` shows a node's state and its scalar attributes; `snapshot` shows a whole graph as of one epoch; `cursor` lists every cell of one attribute:
 
 ```sh
-icelatte-cli read-node 1
+icelatte-cli read-node 00000000-0000-4000-8000-000000000002
 icelatte-cli snapshot --graph pm
 icelatte-cli cursor --attr title
 ```
 
 ```text
-node    1
+node    00000000-0000-4000-8000-000000000002
 graph   pm
 type    project
 state   running
@@ -190,20 +194,20 @@ amount  10
 title   "Second project"
 
 kind   snapshot
-epoch  37
+epoch  40
 nodes:
-kind  node  graph  type     state    epoch  parent
-node  0     pm     project  open     3
-node  1     pm     project  running  5
+kind  node                                  graph  type     state    epoch  parent
+node  00000000-0000-4000-8000-000000000001  pm     project  open     3
+node  00000000-0000-4000-8000-000000000002  pm     project  running  5
 scalars:
-kind    node  attr    k  lsn  value
-scalar  0     title   0  19   "First project"
-scalar  1     amount  0  28   10
-scalar  1     title   0  24   "Second project"
+kind    node                                  attr    k  lsn  value
+scalar  00000000-0000-4000-8000-000000000001  title   0  16   "First project"
+scalar  00000000-0000-4000-8000-000000000002  amount  0  31   10
+scalar  00000000-0000-4000-8000-000000000002  title   0  24   "Second project"
 
-node  k  lsn  value
-0     0  19   "First project"
-1     0  24   "Second project"
+node                                  k  lsn  value
+00000000-0000-4000-8000-000000000001  0  16   "First project"
+00000000-0000-4000-8000-000000000002  0  24   "Second project"
 ```
 
 ## 5. Stop
@@ -222,7 +226,7 @@ docker/up.sh up -d --wait
 docker/up.sh run --rm client status
 docker/up.sh run --rm client schema apply /work/schema.txt
 docker/up.sh run --rm client script /work/tour.txt
-docker/up.sh run --rm client read-node 1
+docker/up.sh run --rm client read-node 00000000-0000-4000-8000-000000000002
 ```
 
 Data persists in the named volumes across `docker compose down`; `docker/up.sh down -v` deletes it. An interactive session opens with `docker/up.sh run --rm client shell`.

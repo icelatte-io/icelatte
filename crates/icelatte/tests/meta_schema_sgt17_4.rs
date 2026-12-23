@@ -95,7 +95,11 @@ fn sgt_17_4_active_meta_schema_across_live_facts() {
     let t1 = svc
         .machine
         .arrays
-        .add_root(tc.into(), tc)
+        .add_root(
+            tc.into(),
+            tc,
+            icelatte_core::ids::NodeRef::from_random_bits(1029),
+        )
         .expect("live task");
     svc.machine.arrays.set_state(t1, 0).expect("state open");
     svc.machine

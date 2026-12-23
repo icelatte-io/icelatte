@@ -22,7 +22,7 @@ pub struct Params {
     pub resume_ttl_s: Option<u64>,
     /// The product's version the host runs (SPEC-02 §12.54, DEC-44) — the
     /// one version the workspace carries; what a client's `status` prints
-    /// as `version`. `None` from a host of the minor before the tag.
+    /// as `version`. `None` from a host that says none.
     pub server_version: Option<String>,
     /// PARAMS whole, for what a caller reads beyond these.
     pub raw: TlvMap,
@@ -32,8 +32,18 @@ impl Params {
     /// PARAMS' payload, read.
     pub fn of_payload(payload: &[u8]) -> Result<Self, ClientError> {
         let t = TlvMap::decode(payload)?;
+        let protocol_version = u32_of("PARAMS", &t, c::PROTOCOL_VERSION)?;
+        // The host's version is gated as the client's HELLO is (SPEC-02 §3;
+        // WPT-3.5): a host of another major is not spoken to.
+        icelatte_wire::handshake::check_version(WIRE_PROTOCOL_VERSION, protocol_version).map_err(
+            |refused| ClientError::VersionMismatch {
+                offered: WIRE_PROTOCOL_VERSION,
+                host: protocol_version,
+                said: refused.to_string(),
+            },
+        )?;
         Ok(Self {
-            protocol_version: u32_of("PARAMS", &t, c::PROTOCOL_VERSION)?,
+            protocol_version,
             capabilities: t
                 .get_u64(c::CAPABILITIES)
                 .ok_or_else(|| field("PARAMS", "capabilities"))?,
@@ -443,10 +453,10 @@ mod tests {
         assert!(matches!(end, AuthEnd::Ready(_)));
     }
 
-    /// PARAMS says the protocol's major and minor, and — from the minor of
-    /// the operator block — the product's version the host runs (DEC-44); a
-    /// host of an older minor says none. A PARAMS without the version of
-    /// the protocol is not PARAMS.
+    /// PARAMS says the protocol's major and minor, and — since the operator
+    /// block, by 1.1 (DEC-44) — the product's version the host runs. A
+    /// PARAMS without the version of the protocol is not PARAMS; one of a
+    /// host of another major is not a host to speak to (WPT-3.5).
     #[test]
     fn params_are_read_whole_or_without_the_product_s_version() {
         let mut t = TlvMap::new();
@@ -457,7 +467,13 @@ mod tests {
         t.put_u64(c::CAPABILITIES, 7);
         t.put_u64(c::MAX_FRAME, 4096);
         let bare = Params::of_payload(&t.encode()).expect("PARAMS");
-        assert_eq!((bare.major(), bare.minor()), (1, 1));
+        assert_eq!(
+            (bare.major(), bare.minor()),
+            (
+                icelatte_wire::handshake::WIRE_PROTOCOL_MAJOR,
+                icelatte_wire::handshake::WIRE_PROTOCOL_MINOR
+            )
+        );
         assert_eq!(bare.server_version, None);
         assert_eq!((bare.capabilities, bare.max_frame), (7, 4096));
         t.put_str(op::SERVER_VERSION, "0.1.0-alpha.1");

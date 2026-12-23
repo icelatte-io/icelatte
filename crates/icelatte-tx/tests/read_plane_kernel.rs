@@ -12,8 +12,11 @@ use icelatte_core::value::Value;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::read::{CellType, Read, ReadReply};
-use icelatte_tx::{Command, Kernel, Subject};
+use icelatte_tx::read::{CellType, ReadReply};
+
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+use icelatte_tx::{Kernel, Subject};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
 use icelatte_validate::RequiredScope;
 use std::sync::Arc;
 
@@ -21,7 +24,7 @@ fn a_kernel(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel, NodeId) {
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let scopes = |who: &str, scopes: &[Scope]| {
         SchemaOp::CreateRole(Role {
@@ -30,7 +33,7 @@ fn a_kernel(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel, NodeId) {
         })
     };
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::SchemaTxn {
@@ -52,7 +55,7 @@ fn a_kernel(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel, NodeId) {
         .expect("the roles");
     {
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::Grant {
@@ -65,24 +68,25 @@ fn a_kernel(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel, NodeId) {
             )
             .expect("the grant");
     }
-    let project = match kernel.execute(
+    let project = match kernel.execute_slots(
         0,
         &subject(),
         &Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key("project"),
             parent: None,
             attrs: vec![],
         },
     ) {
-        Ok(icelatte_tx::Reply::Created(node)) => node,
+        Ok(icelatte_tx::Reply::<NodeId>::Created(node)) => node,
         other => panic!("{other:?}"),
     };
     (dir, kernel, project)
 }
 
 fn read(kernel: &mut Kernel, subject: &Subject, read: &Read) -> ReadReply {
-    match kernel.read_as(0, subject, read) {
+    match kernel.read_as_slots(0, subject, read) {
         Ok(reply) => reply,
         Err(e) => panic!("{read:?}: {e:?}"),
     }
@@ -94,17 +98,18 @@ fn read(kernel: &mut Kernel, subject: &Subject, read: &Read) -> ReadReply {
 #[test]
 fn a_columns_cell_shape_is_its_attributes_and_a_folds_is_its_own() {
     let (_dir, mut kernel, project) = a_kernel("cell-shape");
-    let task = match kernel.execute(
+    let task = match kernel.execute_slots(
         0,
         &subject(),
         &Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key("task"),
             parent: Some(project),
             attrs: vec![],
         },
     ) {
-        Ok(icelatte_tx::Reply::Created(node)) => node,
+        Ok(icelatte_tx::Reply::<NodeId>::Created(node)) => node,
         other => panic!("{other:?}"),
     };
     let mut kernel = kernel;
@@ -114,7 +119,7 @@ fn a_columns_cell_shape_is_its_attributes_and_a_folds_is_its_own() {
             &subject(),
             &Read::CursorOpen {
                 attr: key(attr),
-                selector: icelatte_tx::read::Selector::Subtree(task),
+                selector: icelatte_tx::read::Selector::<icelatte_core::ids::NodeId>::Subtree(task),
                 filter: Default::default(),
                 kernel: fold,
             },
@@ -203,7 +208,7 @@ fn a_columns_cell_shape_is_its_attributes_and_a_folds_is_its_own() {
 fn a_snapshot_names_its_graphs_and_attributes() {
     let (_dir, mut kernel, project) = a_kernel("snapshot-maps");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -273,7 +278,7 @@ fn schema_read_is_the_catalog_narrowed_to_the_grants_and_as_of_an_epoch() {
 
     // A second graph; bob may read it alone; carol nothing.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::SchemaTxn {
@@ -288,7 +293,7 @@ fn schema_read_is_the_catalog_narrowed_to_the_grants_and_as_of_an_epoch() {
     {
         let (who, target) = ("bob", GrantTarget::Graph(key("hr")));
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::Grant {
@@ -320,7 +325,7 @@ fn schema_read_is_the_catalog_narrowed_to_the_grants_and_as_of_an_epoch() {
         "the definitions are metadata: everyone with a grant reads them"
     );
     let err = kernel
-        .read_as(0, &scoped("carol"), &Read::SchemaRead { at_epoch: None })
+        .read_as_slots(0, &scoped("carol"), &Read::SchemaRead { at_epoch: None })
         .expect_err("no grant");
     assert_eq!(err.code, icelatte_tx::codes::FORBIDDEN);
     assert!(err.hint.contains("grant"), "{}", err.hint);
@@ -359,9 +364,9 @@ fn cursors_go_with_their_session_and_the_idle_ones_are_swept() {
     let clock = test_clock();
     let mut kernel = Kernel::create(&dir, 1, options_with(Arc::clone(&clock))).expect("create");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("schema");
-    let open = |kernel: &mut Kernel, session: u64| match kernel.read(
+    let open = |kernel: &mut Kernel, session: u64| match kernel.read_slots(
         session,
         &Read::CursorOpen {
             attr: key("log"),
@@ -398,7 +403,7 @@ fn cursors_go_with_their_session_and_the_idle_ones_are_swept() {
     // A cursor opened now is touched now: it is not idle.
     let d = open(&mut kernel, 2);
     assert!(matches!(
-        kernel.read(
+        kernel.read_slots(
             2,
             &Read::CursorFetch {
                 cursor: d,
@@ -419,28 +424,29 @@ fn cursors_go_with_their_session_and_the_idle_ones_are_swept() {
 #[test]
 fn a_watch_on_an_uncovered_subtree_is_refused_by_name_and_journaled() {
     let (dir, mut kernel, project) = a_kernel("watch-authz");
-    let task = match kernel.execute(
+    let task = match kernel.execute_slots(
         0,
         &subject(),
         &Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key("task"),
             parent: Some(project),
             attrs: vec![],
         },
     ) {
-        Ok(icelatte_tx::Reply::Created(node)) => node,
+        Ok(icelatte_tx::Reply::<NodeId>::Created(node)) => node,
         other => panic!("{other:?}"),
     };
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Grant {
                 grant: Grant {
                     role: key("reader"),
                     subject: "bob".into(),
-                    target: GrantTarget::Node(task),
+                    target: GrantTarget::Node(kernel.reference_of(task).unwrap()),
                 },
             },
         )
@@ -455,7 +461,10 @@ fn a_watch_on_an_uncovered_subtree_is_refused_by_name_and_journaled() {
         .expect_err("the project is not covered");
     assert_eq!(err.code, icelatte_tx::codes::FORBIDDEN);
     assert!(
-        err.hint.contains("read_subtree") && err.hint.contains(&format!("node {}", project.0)),
+        err.hint.contains("read_subtree")
+            && err
+                .hint
+                .contains(&format!("node {}", common::named(&kernel, project))),
         "{}",
         err.hint
     );
@@ -495,17 +504,18 @@ fn a_watch_on_an_uncovered_subtree_is_refused_by_name_and_journaled() {
 #[test]
 fn a_dry_run_says_what_the_commit_would() {
     let (_dir, mut kernel, project) = a_kernel("dry-run");
-    let live = match kernel.execute(
+    let live = match kernel.execute_slots(
         0,
         &subject(),
         &Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key("task"),
             parent: Some(project),
             attrs: Vec::new(),
         },
     ) {
-        Ok(icelatte_tx::Reply::Created(node)) => node,
+        Ok(icelatte_tx::Reply::<NodeId>::Created(node)) => node,
         other => panic!("{other:?}"),
     };
     let ops = vec![
@@ -525,7 +535,7 @@ fn a_dry_run_says_what_the_commit_would() {
     assert!(r13.path.contains("live nodes"), "{}", r13.path);
     // The commit says the same, in the kernel error's shape.
     let err = kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect_err("refused");
     assert_eq!(err.code, icelatte_tx::codes::R13_IN_USE);
     assert_eq!(err.hint, r13.path);

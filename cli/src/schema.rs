@@ -1780,7 +1780,7 @@ fn dump(session: &Session, out: &mut Out) {
             let target = match &g.target {
                 GrantTarget::Database => String::from("database"),
                 GrantTarget::Graph(k) => format!("graph:{k}"),
-                GrantTarget::Node(n) => format!("node:{}", n.0),
+                GrantTarget::Node(n) => format!("node:{n}"),
             };
             row(
                 "grant",

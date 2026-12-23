@@ -86,7 +86,7 @@ role create writer invoke-action write-attribute
 
 ```sh
 icelatte-cli grant  --role writer --subject alice --target graph:pm
-icelatte-cli grant  --role writer --subject alice --target node:42
+icelatte-cli grant  --role writer --subject alice --target node:00000000-0000-4000-8000-000000000042
 icelatte-cli grant  --role owner  --subject alice --target database
 icelatte-cli revoke --role writer --subject alice --target graph:pm
 ```
@@ -102,7 +102,7 @@ A session may do something when **two** conditions hold: its policy rule's ceili
 What a refusal names:
 
 ```text
-icelatte-cli: FORBIDDEN: subject `bob` may not `write_attribute`: node 1 — no grant covering node 1 with `write_attribute`
+icelatte-cli: FORBIDDEN: subject `bob` may not `write_attribute`: node 00000000-0000-4000-8000-000000000001 — no grant covering node 00000000-0000-4000-8000-000000000001 with `write_attribute`
 icelatte-cli: FORBIDDEN: subject `bob` may not `administer`: the database — no grant covering the database with `administer`
 ```
 

@@ -8,7 +8,8 @@ mod common;
 use common::{key, options_with, schema_ops, subject, test_clock, test_dir};
 use icelatte_storage::journal;
 use icelatte_tx::read::Read;
-use icelatte_tx::{Command, Kernel, OpKind, ReadKind, SubtreeLockTable};
+use icelatte_tx::{Kernel, OpKind, ReadKind, SubtreeLockTable};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -29,6 +30,7 @@ fn create(parent: Option<icelatte_core::ids::NodeId>) -> Command {
 
 fn create_of(node_type: &str, parent: Option<icelatte_core::ids::NodeId>) -> Command {
     Command::CreateNode {
+        reference: None,
         graph: key("pm"),
         node_type: key(node_type),
         parent,
@@ -43,7 +45,7 @@ fn kernel_with_clock(name: &str, clock: TestClock) -> (icelatte_tests::scratch::
     let mut kernel =
         Kernel::create(&dir, 1, options_with(Arc::clone(&clock))).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("fixture schema");
     (dir, kernel)
 }
@@ -83,7 +85,7 @@ fn wpt_11_1_the_counters_are_exact_and_the_lsn_rate_matches_the_journal() {
         // rate that ignored the clock could not equal the true one.
         clock.fetch_add(7_000, Ordering::SeqCst);
         kernel
-            .execute(0, &subject(), &create(None))
+            .execute_slots(0, &subject(), &create(None))
             .expect("a write");
     }
     let snapshot = kernel.metrics();
@@ -145,7 +147,7 @@ fn wpt_11_1_the_counters_are_exact_and_the_lsn_rate_matches_the_journal() {
 fn every_attempted_op_is_committed_refused_or_rolled_back_exactly_once() {
     let (_dir, mut kernel) = kernel_with_clock("metrics-outcomes", test_clock());
     // Refused: a node type the schema does not have.
-    let refused = kernel.execute(0, &subject(), &create_of("no_such_type", None));
+    let refused = kernel.execute_slots(0, &subject(), &create_of("no_such_type", None));
     assert!(refused.is_err());
     let snapshot = kernel.metrics();
     assert_eq!(counters_of(&snapshot, OpKind::CreateNode).refused, 1);
@@ -153,8 +155,12 @@ fn every_attempted_op_is_committed_refused_or_rolled_back_exactly_once() {
 
     // Committed with the txn.
     kernel.begin_txn(0).expect("begin");
-    kernel.execute(0, &subject(), &create(None)).expect("joins");
-    kernel.execute(0, &subject(), &create(None)).expect("joins");
+    kernel
+        .execute_slots(0, &subject(), &create(None))
+        .expect("joins");
+    kernel
+        .execute_slots(0, &subject(), &create(None))
+        .expect("joins");
     let mid = kernel.metrics();
     assert_eq!(
         counters_of(&mid, OpKind::CreateNode).committed,
@@ -177,7 +183,9 @@ fn every_attempted_op_is_committed_refused_or_rolled_back_exactly_once() {
     // Rolled back.
     kernel.begin_txn(0).expect("begin");
     for _ in 0..3 {
-        kernel.execute(0, &subject(), &create(None)).expect("joins");
+        kernel
+            .execute_slots(0, &subject(), &create(None))
+            .expect("joins");
     }
     kernel.rollback_txn(0).expect("rollback");
     let rolled = kernel.metrics();
@@ -209,9 +217,11 @@ fn every_attempted_op_is_committed_refused_or_rolled_back_exactly_once() {
 fn a_txn_discarded_for_a_moving_state_counts_its_ops_as_rolled_back() {
     let (_dir, mut kernel) = kernel_with_clock("metrics-conflict", test_clock());
     kernel.begin_txn(1).expect("begin");
-    kernel.execute(1, &subject(), &create(None)).expect("joins");
     kernel
-        .execute(0, &subject(), &create(None))
+        .execute_slots(1, &subject(), &create(None))
+        .expect("joins");
+    kernel
+        .execute_slots(0, &subject(), &create(None))
         .expect("another writer");
     let refused = kernel.commit_txn(1).expect_err("the state moved");
     assert_eq!(refused.code, icelatte_tx::codes::ORDER_CONFLICT);
@@ -236,10 +246,10 @@ fn reads_are_counted_and_the_exposition_is_the_snapshot() {
     // The clock moves between the units: a rate exists to expose.
     clock.fetch_add(10_000, Ordering::SeqCst);
     kernel
-        .execute(0, &subject(), &create(None))
+        .execute_slots(0, &subject(), &create(None))
         .expect("a node");
     kernel
-        .read(
+        .read_slots(
             0,
             &Read::Snapshot {
                 graph: None,
@@ -260,7 +270,11 @@ fn reads_are_counted_and_the_exposition_is_the_snapshot() {
     assert_eq!(reads(&snapshot, ReadKind::Snapshot).committed, 1);
     // A refused read: a cursor that does not exist.
     let before = kernel.metrics();
-    assert!(kernel.read(0, &Read::CursorClose { cursor: 99 }).is_err());
+    assert!(
+        kernel
+            .read_slots(0, &Read::CursorClose { cursor: 99 })
+            .is_err()
+    );
     let after = kernel.metrics();
     assert_eq!(
         reads(&after, ReadKind::CursorClose).refused,

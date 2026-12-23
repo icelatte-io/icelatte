@@ -1,5 +1,5 @@
 use super::*;
-use arrow::array::types::{Float64Type, Int64Type, UInt32Type, UInt64Type};
+use arrow::array::types::{Float64Type, Int64Type, UInt64Type};
 use arrow::array::types::UInt8Type;
 use arrow::array::{Array, AsArray};
 use arrow::datatypes::DataType;
@@ -7,19 +7,22 @@ use arrow::record_batch::RecordBatch;
 use icelatte_client::read::{NodeRead, Scope, Snapshot};
 use icelatte_client::request::{Ack, Actor, Guard, Request, Row, Target, Txn, ack_of};
 use icelatte_client::{Read, Stream};
-use icelatte_core::ids::NodeId;
+use icelatte_core::ids::{NodeId, NodeRef};
 use icelatte_engine::algebra::GuardParams;
 use icelatte_engine::dispatch::kinds;
 use icelatte_schema::entities::Scope as GrantScope;
 use icelatte_schema::entities::{Grant, GrantTarget};
 use icelatte_tx::read::{GraphView, NodeView, Read as ReadOp, ReadReply};
-use icelatte_tx::{Command, Reply, Row as KernelRow};
+use icelatte_tx::{Row as KernelRow};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use icelatte_validate::RequiredScope;
 
 /// A session the crate opened.
 type Client = icelatte_client::Session<Stream>;
 
-/// The node whose detail every distance reads.
+/// The node whose detail every distance reads: its slot in the library
+/// leg, where a creation answers with the slot it took.
 const TASK: u32 = 1;
 
 fn string(text: &str) -> Value {
@@ -163,12 +166,12 @@ fn schema_step() -> Vec<SchemaOp> {
     })]
 }
 
-fn create(session: &mut Client, node_type: &str, parent: Option<u32>) -> u32 {
+fn create(session: &mut Client, node_type: &str, parent: Option<NodeRef>) -> NodeRef {
     Request::create_node(session, "pm", node_type, parent)
         .unwrap_or_else(|e| panic!("create a {node_type}: {e}"))
 }
 
-fn set(session: &mut Client, node: u32, attr: &str, value: Value) {
+fn set(session: &mut Client, node: NodeRef, attr: &str, value: Value) {
     Request::AttrSet {
         node,
         attr: attr.into(),
@@ -178,7 +181,7 @@ fn set(session: &mut Client, node: u32, attr: &str, value: Value) {
     .unwrap_or_else(|e| panic!("set {attr} on node {node}: {e}"));
 }
 
-fn append_cells(session: &mut Client, node: u32, attr: &str, cells: &[(u64, Value)]) {
+fn append_cells(session: &mut Client, node: NodeRef, attr: &str, cells: &[(u64, Value)]) {
     Request::CellsAppend {
         node,
         attr: attr.into(),
@@ -188,7 +191,7 @@ fn append_cells(session: &mut Client, node: u32, attr: &str, cells: &[(u64, Valu
     .unwrap_or_else(|e| panic!("append to {attr}: {e}"));
 }
 
-fn append_rows(session: &mut Client, node: u32) {
+fn append_rows(session: &mut Client, node: NodeRef) {
     let row = |k_skip: u32, log: i64, reading: f64| Row {
         k_skip,
         cells: vec![
@@ -205,7 +208,7 @@ fn append_rows(session: &mut Client, node: u32) {
     .unwrap_or_else(|e| panic!("append rows to node {node}: {e}"));
 }
 
-fn link(session: &mut Client, src: u32, dst: u32, kind: u8, guard: Option<Guard>) -> u64 {
+fn link(session: &mut Client, src: NodeRef, dst: NodeRef, kind: u8, guard: Option<Guard>) -> u64 {
     let reply = Request::Link {
         src,
         dst,
@@ -218,7 +221,7 @@ fn link(session: &mut Client, src: u32, dst: u32, kind: u8, guard: Option<Guard>
     ack_of(&reply).expect("an ACK").edge.expect("the edge's id")
 }
 
-fn action(session: &mut Client, node: u32, transition: &str) -> Option<String> {
+fn action(session: &mut Client, node: NodeRef, transition: &str) -> Option<String> {
     let reply = Request::Action {
         node,
         transition: transition.into(),
@@ -351,7 +354,7 @@ pub fn by_wire(session: &mut Client) -> Facts {
         "the second action"
     );
 
-    read_by_wire(session)
+    read_by_wire(session, task)
 }
 
 /// One vector of a node, as every distance tells it.
@@ -382,22 +385,30 @@ pub struct NodeFacts {
     vectors: Vec<VectorFacts>,
 }
 
-impl From<NodeRead> for NodeFacts {
-    fn from(read: NodeRead) -> Self {
-        Self {
-            node: read.node,
-            graph: read.graph,
-            type_key: read.type_key,
-            state: read.state,
-            parent: read.parent,
-            epoch: read.epoch,
-            scalars: read.scalars,
-            vectors: read
-                .vectors
-                .into_iter()
-                .map(|v| (v.attr, v.count, v.first_k, v.last_k, v.head, v.tail))
-                .collect(),
-        }
+/// A node's detail with every node replaced by its ordinal.
+fn node_facts(read: &NodeRead, ordinal: &dyn Fn(&NodeRef) -> u32) -> NodeFacts {
+    NodeFacts {
+        node: ordinal(&read.node),
+        graph: read.graph.clone(),
+        type_key: read.type_key.clone(),
+        state: read.state.clone(),
+        parent: read.parent.map(|p| ordinal(&p)),
+        epoch: read.epoch,
+        scalars: read.scalars.clone(),
+        vectors: read
+            .vectors
+            .iter()
+            .map(|v| {
+                (
+                    v.attr.clone(),
+                    v.count,
+                    v.first_k,
+                    v.last_k,
+                    v.head.clone(),
+                    v.tail.clone(),
+                )
+            })
+            .collect(),
     }
 }
 
@@ -573,9 +584,14 @@ fn view_facts(view: &GraphView) -> SnapshotFacts {
     }
 }
 
-fn snapshot_facts(snapshot: &Snapshot) -> SnapshotFacts {
-    let u32_at = |batch: &RecordBatch, column: usize, row: usize| {
-        batch.column(column).as_primitive::<UInt32Type>().value(row)
+fn snapshot_facts(snapshot: &Snapshot, ordinal: &dyn Fn(&NodeRef) -> u32) -> SnapshotFacts {
+    // A node column holds the reference (16 bytes); the ordinal is its place.
+    let u32_at = |batch: &RecordBatch, column: usize, row: usize| -> u32 {
+        let reference = icelatte_wire::handle::decode_reference(
+            batch.column(column).as_fixed_size_binary().value(row),
+        )
+        .expect("a reference");
+        ordinal(&reference)
     };
     let text_at = |batch: &RecordBatch, column: usize, row: usize| -> Option<String> {
         let array = batch.column(column);
@@ -678,7 +694,11 @@ fn snapshot_facts(snapshot: &Snapshot) -> SnapshotFacts {
                     u32_at(edges, 1, row),
                     u32_at(edges, 2, row),
                     text_at(edges, 3, row).expect("a kind"),
-                    u32_at(edges, 4, row),
+                    // An edge's `aux` is a number, not a node.
+                    edges
+                        .column(4)
+                        .as_primitive::<arrow::array::types::UInt32Type>()
+                        .value(row),
                 )
             })
             .collect(),
@@ -691,12 +711,23 @@ fn snapshot_facts(snapshot: &Snapshot) -> SnapshotFacts {
 }
 
 /// What a wire session reads back: the task's detail, and a snapshot.
-pub fn read_by_wire(session: &mut Client) -> Facts {
-    let node = Read::node(session, TASK).expect("the task's detail").into();
+pub fn read_by_wire(session: &mut Client, task: NodeRef) -> Facts {
+    let read = Read::node(session, task).expect("the task's detail");
     let snapshot = Read::snapshot(session, Scope::All, None).expect("the snapshot");
+    // A node's place in the nodes batch is its slot: the library leg's own
+    // name for it, and what the two legs are compared by — the references
+    // themselves are drawn anew by each database.
+    let decoded = snapshot.decode().expect("the snapshot decodes");
+    let ordinal = |reference: &NodeRef| -> u32 {
+        decoded
+            .nodes
+            .iter()
+            .position(|n| n.node == *reference)
+            .unwrap_or_else(|| panic!("a node of the snapshot: {reference}")) as u32
+    };
     Facts {
-        node,
-        snapshot: snapshot_facts(&snapshot),
+        node: node_facts(&read, &ordinal),
+        snapshot: snapshot_facts(&snapshot, &ordinal),
     }
 }
 
@@ -741,12 +772,12 @@ pub fn by_library_installed(
         },
     ] {
         kernel
-            .execute(0, &host, &command)
+            .execute_slots(0, &host, &command)
             .unwrap_or_else(|e| panic!("the first grant: {e:?}"));
     }
     let who = admin();
     kernel
-        .execute(
+        .execute_slots(
             0,
             &who,
             &Command::SchemaTxn {
@@ -764,12 +795,13 @@ pub fn by_library_installed(
 fn workload_library(kernel: &mut Kernel, who: &icelatte_tx::Subject) {
     let run = |kernel: &mut Kernel, command: &Command| -> Reply {
         kernel
-            .execute(0, who, command)
+            .execute_slots(0, who, command)
             .unwrap_or_else(|e| panic!("{command:?}: {e:?}"))
     };
     let create = |kernel: &mut Kernel, node_type: &str, parent: Option<u32>| match run(
         kernel,
         &Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key(node_type),
             parent: parent.map(NodeId),
@@ -885,7 +917,7 @@ fn workload_library(kernel: &mut Kernel, who: &icelatte_tx::Subject) {
 
     kernel.begin_txn(0).expect("begin");
     let refused = kernel
-        .execute(
+        .execute_slots(
             0,
             who,
             &Command::DeleteNode {
@@ -904,7 +936,7 @@ fn workload_library(kernel: &mut Kernel, who: &icelatte_tx::Subject) {
         "and it stays ended, naming what ended it"
     );
     let behind = kernel
-        .execute(
+        .execute_slots(
             0,
             who,
             &Command::AttrSet {
@@ -958,11 +990,11 @@ fn workload_library(kernel: &mut Kernel, who: &icelatte_tx::Subject) {
 
 /// What the library reads back as `who`: the task's detail, and a snapshot.
 fn read_library(mut kernel: Kernel, who: &icelatte_tx::Subject) -> Facts {
-    let node = match kernel.read_as(0, who, &ReadOp::NodeRead { node: NodeId(TASK) }) {
+    let node = match kernel.read_as_slots(0, who, &ReadOp::NodeRead { node: NodeId(TASK) }) {
         Ok(ReadReply::Node(view)) => node_view(&view),
         other => panic!("NODE_READ: {other:?}"),
     };
-    let snapshot = match kernel.read_as(
+    let snapshot = match kernel.read_as_slots(
         0,
         who,
         &ReadOp::Snapshot {

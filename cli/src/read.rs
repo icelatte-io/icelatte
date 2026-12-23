@@ -15,7 +15,7 @@ use icelatte_cli::value::{self, to_json};
 use icelatte_client::read::{
     AlignedRow, ColumnRow, CursorPage, DecodedSnapshot, SnapshotCell, SnapshotVector,
 };
-use icelatte_core::ids::NodeId;
+use icelatte_core::ids::NodeRef;
 use icelatte_core::value::Value;
 use icelatte_schema::entities::AttrType;
 use icelatte_schema::key::Key;
@@ -146,7 +146,10 @@ fn snapshot(session: &mut Session, words: &[String], out: &mut Out) -> Result<()
                 nullable(n.type_key.clone()).into(),
                 nullable(n.state.clone()).into(),
                 n.epoch.into(),
-                nullable(n.parent).into(),
+                n.parent
+                    .map(|r| Json::String(r.text()))
+                    .unwrap_or(Json::Null)
+                    .into(),
             ]
         })
         .collect();
@@ -176,11 +179,11 @@ fn snapshot(session: &mut Session, words: &[String], out: &mut Out) -> Result<()
 /// alone (SPEC-02 §12.47, T-521). Ordered deterministically by `(node, attr)`
 /// in both embedded and client modes.
 fn cells(session: &Session, out: &mut Out, view: &DecodedSnapshot) {
-    let mut by_key: BTreeMap<(u32, String), Option<&SnapshotCell>> = BTreeMap::new();
+    let mut by_key: BTreeMap<(NodeRef, String), Option<&SnapshotCell>> = BTreeMap::new();
     for cell in &view.scalars {
         by_key.insert((cell.node, cell.attr.clone()), Some(cell));
     }
-    let mut spans: BTreeMap<(u32, String), &SnapshotVector> = BTreeMap::new();
+    let mut spans: BTreeMap<(NodeRef, String), &SnapshotVector> = BTreeMap::new();
     for v in &view.vectors {
         spans.insert((v.node, v.attr.clone()), v);
         by_key.entry((v.node, v.attr.clone())).or_insert(None);
@@ -222,7 +225,7 @@ fn cells(session: &Session, out: &mut Out, view: &DecodedSnapshot) {
         if out.is_json() {
             let mut fields: Vec<(&str, Json)> = vec![
                 ("kind", Json::String(kind.into())),
-                ("node", Json::from(node)),
+                ("node", Json::String(node.text())),
                 ("attr", nullable(attr_field)),
                 ("k", cell.map_or(Json::Null, |_| Json::from(0u64))),
                 ("lsn", cell.map_or(Json::Null, |c| Json::from(c.lsn))),
@@ -275,15 +278,20 @@ fn section(out: &mut Out, title: &str, columns: &[&str], rows: &[Vec<Dual>]) {
 
 // -- read-node --------------------------------------------------------------
 
-fn node_read(session: &mut Session, node: NodeId, out: &mut Out) -> Result<(), CliError> {
+fn node_read(session: &mut Session, node: NodeRef, out: &mut Out) -> Result<(), CliError> {
     let view = session.node_read(node)?;
     let mut fields: Vec<(&str, Json)> = vec![
-        ("node", Json::from(view.node)),
+        ("node", Json::String(view.node.text())),
         ("graph", nullable(view.graph.clone())),
         ("type", nullable(view.type_key.clone())),
         ("state", nullable(view.state.clone())),
         ("epoch", Json::from(view.epoch)),
-        ("parent", nullable(view.parent)),
+        (
+            "parent",
+            view.parent
+                .map(|r| Json::String(r.text()))
+                .unwrap_or(Json::Null),
+        ),
     ];
     if out.is_json() {
         let scalars: serde_json::Map<String, Json> = view

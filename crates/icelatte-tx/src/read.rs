@@ -29,7 +29,7 @@ use crate::error::{KernelError, codes};
 use crate::index::{IndexView, effective_sets};
 use crate::state::{EngineState, Staging};
 use icelatte_core::arrays::GraphArrays;
-use icelatte_core::ids::{AttrId, EdgeId, NodeId};
+use icelatte_core::ids::{AttrId, EdgeId, NodeId, NodeRef};
 use icelatte_core::value::Value;
 use icelatte_engine::blockers::Blocker;
 use icelatte_schema::catalog::Catalog;
@@ -43,10 +43,12 @@ use std::collections::{BTreeMap, BTreeSet, btree_map};
 /// `shared_key` cursor of SPEC-02 §8 is not here: it is not a node-set
 /// selector but the key-aligned cursor over vectors that share a node's key
 /// (`engineering/MODEL.md` §5, BACKLOG SQ-13) — see [`Read::SharedCursorOpen`].
+/// A node of a selector is named by `N`: a reference — what a caller names
+/// a node by — or, inside the kernel, the slot ([`crate::kernel::NodeArg`]).
 #[derive(Debug, Clone, PartialEq)]
-pub enum Selector {
+pub enum Selector<N: crate::kernel::NodeArg = NodeRef> {
     All,
-    Subtree(NodeId),
+    Subtree(N),
     Graph(Key),
     TypeScan {
         node_type: Key,
@@ -158,24 +160,25 @@ impl CellType {
     }
 }
 
-/// A read request.
+/// A read request. A node is named by `N` — a reference, what a caller
+/// names a node by (SPEC-01 §19 DEC-70 (1)), or inside the kernel its slot.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Read {
+pub enum Read<N: crate::kernel::NodeArg = NodeRef> {
     /// `SNAPSHOT {graph?, subtree?, at_epoch?}` — nodes, states, edges and
     /// scalar cells as of one epoch.
     Snapshot {
         graph: Option<Key>,
-        subtree: Option<NodeId>,
+        subtree: Option<N>,
         at_epoch: Option<u64>,
     },
     /// `NODE_READ {node}` — scalars, record cells and a head/tail preview of
     /// every vector.
     NodeRead {
-        node: NodeId,
+        node: N,
     },
     CursorOpen {
         attr: Key,
-        selector: Selector,
+        selector: Selector<N>,
         filter: CursorFilter,
         /// The per-node fold over the cursor's cells (SPEC-02 §12.14):
         /// `None` = the cells themselves, as before.
@@ -189,7 +192,7 @@ pub enum Read {
     SharedCursorOpen {
         key_type: Key,
         attrs: Option<Vec<Key>>,
-        scope: KeyScope,
+        scope: KeyScope<N>,
         filter: AlignedFilter,
     },
     CursorFetch {
@@ -201,11 +204,11 @@ pub enum Read {
     },
     /// `BLOCKERS {node}` — why none of the node's transitions can fire.
     Blockers {
-        node: NodeId,
+        node: N,
     },
     /// `HISTORY {node, range}` — the node's journal-derived event list.
     History {
-        node: NodeId,
+        node: N,
         range: Option<(u64, u64)>,
     },
     /// `SCHEMA_READ {at_epoch?}` — the catalog's tables as of one epoch
@@ -451,14 +454,14 @@ pub struct Batch {
 /// selects every live node whose type declares it; the scope narrows that
 /// set — it never widens it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyScope {
+pub enum KeyScope<N: crate::kernel::NodeArg = NodeRef> {
     /// Every node of the key type.
     KeyType,
     /// The nodes of the key type inside the composition subtree rooted at
     /// `root` (the root included when it is one of them).
-    Subtree(NodeId),
+    Subtree(N),
     /// One node.
-    Node(NodeId),
+    Node(N),
 }
 
 /// The filter of a key-aligned cursor: the kernel cursor filter per column.
@@ -559,8 +562,10 @@ pub struct BlockerEntry {
     pub detail: String,
 }
 
-impl From<&Blocker> for BlockerEntry {
-    fn from(b: &Blocker) -> Self {
+impl BlockerEntry {
+    /// The entry of a blocker, a guard's source named as `name` names it —
+    /// by its reference on every surface (SPEC-02 §12.64), never by its slot.
+    pub fn of(b: &Blocker, name: &dyn Fn(NodeId) -> String) -> Self {
         let (kind, transition) = match b {
             Blocker::UnmetRule { transition, .. } => ("unmet_rule", Some(transition)),
             Blocker::DependencyDeficit { transition, .. } => {
@@ -575,7 +580,7 @@ impl From<&Blocker> for BlockerEntry {
         Self {
             kind,
             transition: transition.cloned(),
-            detail: b.to_string(),
+            detail: b.describe(name),
         }
     }
 }
@@ -593,7 +598,7 @@ pub struct HistoryEvent {
 /// Nodes a selector picks; `None` = every live node.
 pub fn select_nodes(
     state: &EngineState,
-    selector: &Selector,
+    selector: &Selector<NodeId>,
 ) -> Result<Option<BTreeSet<u32>>, KernelError> {
     Ok(select_nodes_from(state, selector)?.nodes())
 }
@@ -605,7 +610,7 @@ pub fn select_nodes(
 /// materialization. The structural selectors always walk the arrays.
 pub fn select_nodes_from(
     state: &EngineState,
-    selector: &Selector,
+    selector: &Selector<NodeId>,
 ) -> Result<Selection, KernelError> {
     let arrays = state.arrays();
     let machine = state.machine();
@@ -615,8 +620,8 @@ pub fn select_nodes_from(
             .collect()
     };
     Ok(match selector {
-        Selector::All => Selection::EveryLive,
-        Selector::Subtree(root) => {
+        Selector::<NodeId>::All => Selection::EveryLive,
+        Selector::<NodeId>::Subtree(root) => {
             if !arrays.is_alive(*root) {
                 return Err(KernelError::new(
                     codes::NOT_FOUND,
@@ -632,15 +637,15 @@ pub fn select_nodes_from(
             }
             Selection::Scan(set)
         }
-        Selector::Graph(g) => {
+        Selector::<NodeId>::Graph(g) => {
             let id = graph_id(state, g)?;
             Selection::Scan(all(&|n| arrays.graph_of(NodeId(n)) == id))
         }
-        Selector::TypeScan { node_type } => {
+        Selector::<NodeId>::TypeScan { node_type } => {
             let code = type_code(state, node_type)?;
             Selection::Scan(all(&|n| arrays.type_of(NodeId(n)) == code))
         }
-        Selector::ByState {
+        Selector::<NodeId>::ByState {
             node_type,
             state: want,
         } => {
@@ -659,7 +664,7 @@ pub fn select_nodes_from(
                 })),
             }
         }
-        Selector::AttrPresence { attr } => {
+        Selector::<NodeId>::AttrPresence { attr } => {
             let id = attr_id(state, attr)?;
             let view = state
                 .indices()
@@ -676,7 +681,7 @@ pub fn select_nodes_from(
                 ),
             }
         }
-        Selector::SetPresence { set } => {
+        Selector::<NodeId>::SetPresence { set } => {
             if !state.catalog().attr_sets.contains_key(set) {
                 return Err(KernelError::new(
                     codes::NOT_FOUND,
@@ -817,8 +822,8 @@ pub fn graph_view(
     let arrays = state.arrays();
     let scope = match (graph, subtree) {
         (None, None) => None,
-        (Some(g), _) => select_nodes(state, &Selector::Graph(g.clone()))?,
-        (_, Some(root)) => select_nodes(state, &Selector::Subtree(root))?,
+        (Some(g), _) => select_nodes(state, &Selector::<NodeId>::Graph(g.clone()))?,
+        (_, Some(root)) => select_nodes(state, &Selector::<NodeId>::Subtree(root))?,
     };
     let in_scope = |n: u32| scope.as_ref().is_none_or(|s| s.contains(&n));
     let nodes: Vec<NodeRow> = (0..arrays.len() as u32)
@@ -999,11 +1004,12 @@ pub fn node_view(
     node: NodeId,
     preview: usize,
 ) -> Result<NodeView, KernelError> {
-    if !state.arrays().is_alive(node) {
+    let arrays = state.arrays();
+    if !arrays.is_alive(node) {
         return Err(KernelError::new(
             codes::NOT_FOUND,
             "node must exist",
-            format!("node {node} not found"),
+            format!("node {} not found", arrays.text_of(node)),
         ));
     }
     // attr id → key: bijective with the catalog, so a miss is an invariant.
@@ -1124,11 +1130,12 @@ fn declared_defaults<'a>(
 
 /// Why none of the node's transitions can fire right now.
 pub fn blockers_of(state: &EngineState, node: NodeId) -> Result<Vec<BlockerEntry>, KernelError> {
-    if !state.arrays().is_alive(node) {
+    let arrays = state.arrays();
+    if !arrays.is_alive(node) {
         return Err(KernelError::new(
             codes::NOT_FOUND,
             "node must exist",
-            format!("node {node} not found"),
+            format!("node {} not found", arrays.text_of(node)),
         ));
     }
     Ok(state
@@ -1137,7 +1144,7 @@ pub fn blockers_of(state: &EngineState, node: NodeId) -> Result<Vec<BlockerEntry
         .map_err(|e| KernelError::new(codes::INTERNAL, "", e.to_string()))?
         .blockers
         .iter()
-        .map(BlockerEntry::from)
+        .map(|b| BlockerEntry::of(b, &|source| arrays.text_of(source)))
         .collect())
 }
 
@@ -1145,12 +1152,12 @@ pub fn blockers_of(state: &EngineState, node: NodeId) -> Result<Vec<BlockerEntry
 /// `edge_endpoints` resolves an edge id for `DEL_EDGE` records (the record
 /// carries only the id; a dead edge keeps its table slot).
 pub fn history_events(
-    node: NodeId,
+    reference: &NodeRef,
     decoded: &[(u64, crate::Record)],
-    edge_endpoints: &dyn Fn(u64) -> Option<(u32, u32)>,
+    edge_endpoints: &dyn Fn(u64) -> Option<(NodeRef, NodeRef)>,
 ) -> Vec<HistoryEvent> {
     use crate::records::{Author, RecordData as D};
-    let node = node.0;
+    let node = reference;
     let mut out = Vec::new();
     for (lsn, rec) in decoded {
         let event = |kind, detail: String, author: Option<String>| HistoryEvent {
@@ -1165,7 +1172,7 @@ pub fn history_events(
                 parent,
                 authored,
                 ..
-            } if *n == node => out.push(event(
+            } if *n == *node => out.push(event(
                 "node_added",
                 match (parent, authored) {
                     (Some(p), Author::Engine) => format!("spawned under node {p} by the engine"),
@@ -1174,7 +1181,7 @@ pub fn history_events(
                 },
                 None,
             )),
-            D::DelVertex { node: n } if *n == node => {
+            D::DelVertex { node: n } if *n == *node => {
                 out.push(event("node_removed", "node deleted".to_string(), None))
             }
             D::AddEdge {
@@ -1183,11 +1190,11 @@ pub fn history_events(
                 dst,
                 kind,
                 ..
-            } if *src == node || *dst == node => out.push(event(
+            } if *src == *node || *dst == *node => out.push(event(
                 "edge_added",
                 format!(
                     "edge {edge} (kind {kind}) {}",
-                    if *src == node {
+                    if *src == *node {
                         format!("to node {dst}")
                     } else {
                         format!("from node {src}")
@@ -1197,7 +1204,7 @@ pub fn history_events(
             )),
             D::DelEdge { edge } => {
                 if let Some((src, dst)) = edge_endpoints(*edge)
-                    && (src == node || dst == node)
+                    && (src == *node || dst == *node)
                 {
                     out.push(event(
                         "edge_removed",
@@ -1210,12 +1217,12 @@ pub fn history_events(
                 node: n,
                 attr,
                 value,
-            } if *n == node => out.push(event("attr_set", format!("`{attr}` = {value:?}"), None)),
+            } if *n == *node => out.push(event("attr_set", format!("`{attr}` = {value:?}"), None)),
             D::AppendCells {
                 node: n,
                 attr,
                 cells,
-            } if *n == node => out.push(event(
+            } if *n == *node => out.push(event(
                 "cells_appended",
                 format!(
                     "`{attr}`: {} cells, k {}..{}",
@@ -1225,7 +1232,7 @@ pub fn history_events(
                 ),
                 None,
             )),
-            D::RowAppend { node: n, set, rows } if *n == node => {
+            D::RowAppend { node: n, set, rows } if *n == *node => {
                 let cells: usize = rows.iter().map(|r| r.cells.len()).sum();
                 out.push(event(
                     "rows_appended",
@@ -1242,7 +1249,7 @@ pub fn history_events(
                 to,
                 payload,
                 armed,
-            } if *n == node => out.push(event(
+            } if *n == *node => out.push(event(
                 if armed.is_some() {
                     "deadline_fired"
                 } else {

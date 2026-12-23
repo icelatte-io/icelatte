@@ -9,7 +9,7 @@ pub mod error;
 pub use error::SchemaError;
 
 use crate::key::Key;
-use icelatte_core::ids::NodeId;
+use icelatte_core::ids::NodeRef;
 use icelatte_core::value::Value;
 use std::collections::BTreeMap;
 
@@ -488,7 +488,9 @@ pub enum GrantTarget {
     /// anything (SPEC-01 §19 DEC-16/17).
     Database,
     Graph(Key),
-    Node(NodeId),
+    /// A node, by its reference — never by an alias or a path (SPEC-01 §19
+    /// DEC-70 (3)).
+    Node(NodeRef),
 }
 
 /// Grant: journaled binding of a role to a subject at a target (SPEC-01 §14).

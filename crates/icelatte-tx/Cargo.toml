@@ -13,6 +13,8 @@ icelatte-schema = { path = "../icelatte-schema" }
 icelatte-storage = { path = "../icelatte-storage" }
 icelatte-engine = { path = "../icelatte-engine" }
 icelatte-validate = { path = "../icelatte-validate" }
+# The operating system's secure source of a node's reference (SPEC-01 §19 DEC-70 (1)).
+getrandom = "0.4"
 
 [dev-dependencies]
 # A test's scratch directory (TASKS.md T-525).

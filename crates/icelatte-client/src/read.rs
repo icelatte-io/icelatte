@@ -8,11 +8,13 @@ use crate::transport::Transport;
 use arrow::array::{Array, AsArray};
 use arrow::datatypes::{UInt8Type, UInt32Type, UInt64Type};
 use arrow::record_batch::RecordBatch;
+use icelatte_core::ids::NodeRef;
 use icelatte_core::value::Value;
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::txn::Deprecations;
 use icelatte_wire::arrow::{ArrowFrame, PayloadError, decode_catalog, decode_cell, read_stream};
 use icelatte_wire::frame::{Frame, FrameType};
+use icelatte_wire::handle::Handle;
 use icelatte_wire::reads::arrow_tags as at;
 use icelatte_wire::reads::cursor_tags as ct;
 use icelatte_wire::reads::node_tags as nt;
@@ -33,7 +35,7 @@ pub enum Read {
     Snapshot { scope: Scope, at_epoch: Option<u64> },
     /// `NODE_READ`: one node — its row, its scalars, a preview of every
     /// vector.
-    Node { node: u32 },
+    Node { node: NodeRef },
 }
 
 /// A snapshot's node set: every node, a graph's, or a subtree's — one of
@@ -42,7 +44,7 @@ pub enum Read {
 pub enum Scope {
     All,
     Graph(String),
-    Subtree(u32),
+    Subtree(NodeRef),
 }
 
 /// What a typed read answered.
@@ -70,11 +72,11 @@ pub struct Snapshot {
 /// and a preview of every vector it holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeRead {
-    pub node: u32,
+    pub node: NodeRef,
     pub graph: Option<String>,
     pub type_key: Option<String>,
     pub state: Option<String>,
-    pub parent: Option<u32>,
+    pub parent: Option<NodeRef>,
     /// The node's row epoch (SPEC-02 §12.55, DEC-45).
     pub epoch: u64,
     /// `(attr, value)`, attribute-ascending.
@@ -190,13 +192,13 @@ impl Read {
                 match scope {
                     Scope::All => {}
                     Scope::Graph(graph) => map.put_str(rt::GRAPH, &graph),
-                    Scope::Subtree(root) => map.put(rt::SUBTREE, root.to_le_bytes().to_vec()),
+                    Scope::Subtree(root) => map.put(rt::SUBTREE, Handle::Reference(root).encode()),
                 }
                 if let Some(epoch) = at_epoch {
                     map.put_u64(rt::AT_EPOCH, epoch);
                 }
             }
-            Read::Node { node } => map.put(rt::NODE, node.to_le_bytes().to_vec()),
+            Read::Node { node } => map.put(rt::NODE, Handle::Reference(node).encode()),
         }
         map
     }
@@ -232,7 +234,7 @@ impl Read {
     /// `NODE_READ`: one node.
     pub fn node<T: Transport>(
         session: &mut Session<T>,
-        node: u32,
+        node: NodeRef,
     ) -> Result<NodeRead, ClientError> {
         let read = Read::Node { node };
         match read.send_with(session)? {
@@ -298,9 +300,10 @@ impl NodeRead {
 
     fn from_payload(t: &TlvMap) -> Result<Self, ClientError> {
         const FRAME: &str = "NODE_READ";
+        // A node of a reply is its reference: 16 bytes (SPEC-02 §12.64 (b)).
         let node = t
-            .get_u64(rt::NODE)
-            .and_then(|node| u32::try_from(node).ok())
+            .get(rt::NODE)
+            .and_then(|bytes| icelatte_wire::handle::decode_reference(bytes).ok())
             .ok_or_else(|| missing(FRAME, "node"))?;
         let epoch = t
             .get_u64(nt::EPOCH)
@@ -347,31 +350,49 @@ impl NodeRead {
             type_key: text_of(FRAME, t, rt::TYPE_KEY, "type_key")?,
             state: text_of(FRAME, t, rt::STATE, "state")?,
             parent: t
-                .get_u64(nt::PARENT)
-                .and_then(|parent| u32::try_from(parent).ok()),
+                .get(nt::PARENT)
+                .and_then(|bytes| icelatte_wire::handle::decode_reference(bytes).ok()),
             scalars,
             vectors,
         })
     }
 }
 
+/// A reference column of an Arrow batch (SPEC-02 §12.64 (c)): every value
+/// 16 bytes, in version 4's layout.
+fn references_of(column: &dyn arrow::array::Array) -> Result<Vec<NodeRef>, ClientError> {
+    (0..column.len())
+        .map(|i| reference_of(column.as_fixed_size_binary().value(i)))
+        .collect()
+}
+
+fn reference_of(bytes: &[u8]) -> Result<NodeRef, ClientError> {
+    icelatte_wire::handle::decode_reference(bytes).map_err(|e| {
+        ClientError::from(icelatte_wire::commands::CommandError {
+            code: icelatte_wire::commands::codes::INVALID_KEY,
+            hint: "a reference column".into(),
+            detail: e.to_string(),
+        })
+    })
+}
+
 /// One node row decoded from `SNAPSHOT`'s `nodes` batch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotNode {
-    pub node: u32,
+    pub node: NodeRef,
     pub graph: String,
     pub type_key: Option<String>,
     pub state: Option<String>,
     pub epoch: u64,
-    pub parent: Option<u32>,
+    pub parent: Option<NodeRef>,
 }
 
 /// One edge row decoded from `SNAPSHOT`'s `edges` batch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotEdge {
     pub edge_id: u64,
-    pub src: u32,
-    pub dst: u32,
+    pub src: NodeRef,
+    pub dst: NodeRef,
     pub kind: String,
     pub aux: u32,
     pub kind_id: u8,
@@ -380,7 +401,7 @@ pub struct SnapshotEdge {
 /// One scalar cell at `k = 0` decoded from `SNAPSHOT`'s `scalars` + `cell_lsns`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SnapshotCell {
-    pub node: u32,
+    pub node: NodeRef,
     pub attr: String,
     pub lsn: u64,
     pub value: Value,
@@ -389,7 +410,7 @@ pub struct SnapshotCell {
 /// One vector span decoded from `SNAPSHOT`'s `vector_spans` batch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotVector {
-    pub node: u32,
+    pub node: NodeRef,
     pub attr: String,
     pub count: u64,
     pub first_k: u64,
@@ -417,20 +438,22 @@ impl Snapshot {
                 "nodes batch has fewer than 6 columns",
             ));
         }
-        let n_ids = n_batch.column(0).as_primitive::<UInt32Type>();
+        let n_ids = references_of(n_batch.column(0).as_ref())?;
         let n_graphs = n_batch.column(1).as_string::<i32>();
         let n_types = n_batch.column(2).as_string::<i32>();
         let n_states = n_batch.column(3).as_string::<i32>();
-        let n_parents = n_batch.column(4).as_primitive::<UInt32Type>();
+        let n_parents = n_batch.column(4).as_fixed_size_binary();
         let n_epochs = n_batch.column(5).as_primitive::<UInt64Type>();
         let mut nodes = Vec::with_capacity(n_batch.num_rows());
-        for i in 0..n_batch.num_rows() {
+        for (i, node) in n_ids.iter().enumerate() {
             nodes.push(SnapshotNode {
-                node: n_ids.value(i),
+                node: *node,
                 graph: n_graphs.value(i).to_string(),
                 type_key: (!n_types.is_null(i)).then(|| n_types.value(i).to_string()),
                 state: (!n_states.is_null(i)).then(|| n_states.value(i).to_string()),
-                parent: (!n_parents.is_null(i)).then(|| n_parents.value(i)),
+                parent: (!n_parents.is_null(i))
+                    .then(|| reference_of(n_parents.value(i)))
+                    .transpose()?,
                 epoch: n_epochs.value(i),
             });
         }
@@ -444,8 +467,8 @@ impl Snapshot {
             ));
         }
         let e_ids = e_batch.column(0).as_primitive::<UInt64Type>();
-        let e_src = e_batch.column(1).as_primitive::<UInt32Type>();
-        let e_dst = e_batch.column(2).as_primitive::<UInt32Type>();
+        let e_src = references_of(e_batch.column(1).as_ref())?;
+        let e_dst = references_of(e_batch.column(2).as_ref())?;
         let e_kind = e_batch.column(3).as_string::<i32>();
         let e_aux = e_batch.column(4).as_primitive::<UInt32Type>();
         let e_kind_id = e_batch.column(5).as_primitive::<UInt8Type>();
@@ -453,8 +476,8 @@ impl Snapshot {
         for i in 0..e_batch.num_rows() {
             edges.push(SnapshotEdge {
                 edge_id: e_ids.value(i),
-                src: e_src.value(i),
-                dst: e_dst.value(i),
+                src: e_src[i],
+                dst: e_dst[i],
                 kind: e_kind.value(i).to_string(),
                 aux: e_aux.value(i),
                 kind_id: e_kind_id.value(i),
@@ -469,26 +492,23 @@ impl Snapshot {
                 "cell_lsns batch has fewer than 3 columns",
             ));
         }
-        let l_nodes = l_batch.column(0).as_primitive::<UInt32Type>();
+        let l_nodes = references_of(l_batch.column(0).as_ref())?;
         let l_attrs = l_batch.column(1).as_string::<i32>();
         let l_lsns = l_batch.column(2).as_primitive::<UInt64Type>();
-        let mut lsn_of: std::collections::BTreeMap<(u32, String), u64> =
+        let mut lsn_of: std::collections::BTreeMap<(NodeRef, String), u64> =
             std::collections::BTreeMap::new();
-        for i in 0..l_batch.num_rows() {
-            lsn_of.insert(
-                (l_nodes.value(i), l_attrs.value(i).to_string()),
-                l_lsns.value(i),
-            );
+        for (i, node) in l_nodes.iter().enumerate() {
+            lsn_of.insert((*node, l_attrs.value(i).to_string()), l_lsns.value(i));
         }
         let s_batch = &self.scalars;
         if s_batch.num_columns() < 1 {
             return Err(malformed("SNAPSHOT", "scalars batch has no node_id column"));
         }
         let s_schema = s_batch.schema();
-        let s_nodes = s_batch.column(0).as_primitive::<UInt32Type>();
+        let s_nodes = references_of(s_batch.column(0).as_ref())?;
         let mut scalars = Vec::new();
-        for row in 0..s_batch.num_rows() {
-            let node = s_nodes.value(row);
+        for (row, node) in s_nodes.iter().enumerate() {
+            let node = *node;
             for col in 1..s_batch.num_columns() {
                 let attr = s_schema.field(col).name();
                 if let Some(value) =
@@ -515,15 +535,15 @@ impl Snapshot {
                 "vector_spans batch has fewer than 5 columns",
             ));
         }
-        let v_nodes = v_batch.column(0).as_primitive::<UInt32Type>();
+        let v_nodes = references_of(v_batch.column(0).as_ref())?;
         let v_attrs = v_batch.column(1).as_string::<i32>();
         let v_counts = v_batch.column(2).as_primitive::<UInt64Type>();
         let v_first = v_batch.column(3).as_primitive::<UInt64Type>();
         let v_last = v_batch.column(4).as_primitive::<UInt64Type>();
         let mut vectors = Vec::with_capacity(v_batch.num_rows());
-        for i in 0..v_batch.num_rows() {
+        for (i, node) in v_nodes.iter().enumerate() {
             vectors.push(SnapshotVector {
-                node: v_nodes.value(i),
+                node: *node,
                 attr: v_attrs.value(i).to_string(),
                 count: v_counts.value(i),
                 first_k: v_first.value(i),
@@ -595,11 +615,11 @@ pub struct Blocker {
 /// `BLOCKERS`: why a node's transitions cannot fire.
 pub fn blockers<T: Transport>(
     session: &mut Session<T>,
-    node: u32,
+    node: NodeRef,
 ) -> Result<Vec<Blocker>, ClientError> {
     let mut map = TlvMap::new();
     map.request_id(session.reserve_id());
-    map.put(rt::NODE, node.to_le_bytes().to_vec());
+    map.put(rt::NODE, Handle::Reference(node).encode());
     let frame = session.send_built(FrameType::Blockers, map)?;
     if frame.frame_type != FrameType::Ack {
         return Err(ClientError::Unexpected {
@@ -636,12 +656,12 @@ pub struct HistoryEntry {
 /// `HISTORY`: a node's journal-derived event list, optionally bounded by LSN.
 pub fn history<T: Transport>(
     session: &mut Session<T>,
-    node: u32,
+    node: NodeRef,
     range: Option<(u64, u64)>,
 ) -> Result<Vec<HistoryEntry>, ClientError> {
     let mut map = TlvMap::new();
     map.request_id(session.reserve_id());
-    map.put(rt::NODE, node.to_le_bytes().to_vec());
+    map.put(rt::NODE, Handle::Reference(node).encode());
     if let Some((from, to)) = range {
         map.put_u64(res::RANGE_FROM, from);
         map.put_u64(res::RANGE_TO, to);
@@ -679,7 +699,7 @@ pub fn history<T: Transport>(
 pub enum CursorSelector {
     All,
     Graph(String),
-    Subtree(u32),
+    Subtree(NodeRef),
     ByState { node_type: String, state: String },
     AttrPresence,
     TypeScan { node_type: String },
@@ -723,8 +743,8 @@ pub struct ColumnCursorOpen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SharedCursorScope {
     KeyType,
-    Subtree(u32),
-    Node(u32),
+    Subtree(NodeRef),
+    Node(NodeRef),
 }
 
 /// `CURSOR_OPEN` for a key-aligned (`shared_key`) cursor.
@@ -749,7 +769,7 @@ pub struct OpenedCursor {
 /// One row of a column cursor page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColumnRow {
-    pub node: u32,
+    pub node: NodeRef,
     pub k: u64,
     pub lsn: u64,
     pub value: Value,
@@ -765,7 +785,7 @@ pub struct AlignedCell {
 /// One row of a key-aligned cursor page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AlignedRow {
-    pub node: u32,
+    pub node: NodeRef,
     pub k: u64,
     pub cells: Vec<Option<AlignedCell>>,
 }
@@ -830,7 +850,7 @@ pub fn cursor_open<T: Transport>(
     match &open.selector {
         CursorSelector::All => {}
         CursorSelector::Graph(g) => map.put_str(rt::GRAPH, g),
-        CursorSelector::Subtree(root) => map.put(rt::SUBTREE, root.to_le_bytes().to_vec()),
+        CursorSelector::Subtree(root) => map.put(rt::SUBTREE, Handle::Reference(*root).encode()),
         CursorSelector::ByState { node_type, state } => {
             map.put(rt::INDEX, vec![INDEX_BY_STATE]);
             map.put_str(rt::TYPE_KEY, node_type);
@@ -898,11 +918,11 @@ pub fn shared_cursor_open<T: Transport>(
         SharedCursorScope::KeyType => map.put(rt::SCOPE, vec![0]),
         SharedCursorScope::Subtree(root) => {
             map.put(rt::SCOPE, vec![1]);
-            map.put(rt::SUBTREE, root.to_le_bytes().to_vec());
+            map.put(rt::SUBTREE, Handle::Reference(root).encode());
         }
         SharedCursorScope::Node(node) => {
             map.put(rt::SCOPE, vec![2]);
-            map.put(rt::NODE, node.to_le_bytes().to_vec());
+            map.put(rt::NODE, Handle::Reference(node).encode());
         }
     }
     if let Some((from, to)) = open.k_range {
@@ -1047,17 +1067,17 @@ fn decode_column_batch(batch: &RecordBatch) -> Result<Vec<ColumnRow>, ClientErro
             "column batch has fewer than 4 columns",
         ));
     }
-    let nodes = batch.column(0).as_primitive::<UInt32Type>();
+    let nodes = references_of(batch.column(0).as_ref())?;
     let ks = batch.column(1).as_primitive::<UInt64Type>();
     let values = batch.column(2);
     let lsns = batch.column(3).as_primitive::<UInt64Type>();
     let mut rows = Vec::with_capacity(batch.num_rows());
-    for i in 0..batch.num_rows() {
+    for (i, node) in nodes.iter().enumerate() {
         let value = decode_cell(values.as_ref(), i)
             .map_err(arrow)?
             .ok_or_else(|| malformed("CURSOR_FETCH", "null value in column batch"))?;
         rows.push(ColumnRow {
-            node: nodes.value(i),
+            node: *node,
             k: ks.value(i),
             lsn: lsns.value(i),
             value,
@@ -1081,10 +1101,10 @@ fn decode_aligned_batch(
     for idx in 0..col_count {
         columns.push(schema.field(2 + 2 * idx).name().clone());
     }
-    let nodes = batch.column(0).as_primitive::<UInt32Type>();
+    let nodes = references_of(batch.column(0).as_ref())?;
     let ks = batch.column(1).as_primitive::<UInt64Type>();
     let mut rows = Vec::with_capacity(batch.num_rows());
-    for i in 0..batch.num_rows() {
+    for (i, node) in nodes.iter().enumerate() {
         let mut cells = Vec::with_capacity(col_count);
         for idx in 0..col_count {
             let val_col = batch.column(2 + 2 * idx);
@@ -1106,7 +1126,7 @@ fn decode_aligned_batch(
             }
         }
         rows.push(AlignedRow {
-            node: nodes.value(i),
+            node: *node,
             k: ks.value(i),
             cells,
         });
@@ -1145,7 +1165,7 @@ pub struct WatchEvent {
     pub watch_id: u64,
     pub lsn: u64,
     pub kind: EventKind,
-    pub node: u32,
+    pub node: NodeRef,
     pub transition: Option<String>,
     pub enabled: Option<bool>,
 }
@@ -1156,7 +1176,7 @@ pub fn watch_sub<T: Transport>(
     session: &mut Session<T>,
     kinds_mask: u64,
     min_epoch: Option<u64>,
-    subtree: Option<u32>,
+    subtree: Option<NodeRef>,
 ) -> Result<WatchSub, ClientError> {
     let mut map = TlvMap::new();
     map.request_id(session.reserve_id());
@@ -1167,7 +1187,7 @@ pub fn watch_sub<T: Transport>(
         map.put_u64(wt::MIN_EPOCH, epoch);
     }
     if let Some(root) = subtree {
-        map.put(wt::SUBTREE, root.to_le_bytes().to_vec());
+        map.put(wt::SUBTREE, Handle::Reference(root).encode());
     }
     let frame = session.send_built(FrameType::WatchSub, map)?;
     if frame.frame_type != FrameType::Ack {
@@ -1223,10 +1243,10 @@ pub fn decode_watch_event(t: &TlvMap) -> Result<WatchEvent, ClientError> {
         .ok_or_else(|| missing(FRAME, "event_kind"))?;
     let kind = EventKind::from_bit(kind_byte)
         .ok_or_else(|| malformed(FRAME, &format!("unknown event kind {kind_byte}")))?;
+    // The event's node, by its reference (SPEC-02 §12.64 (c)).
     let node = t
         .get(wt::EVENT_NODE)
-        .and_then(|b| <[u8; 4]>::try_from(b).ok())
-        .map(u32::from_le_bytes)
+        .and_then(|b| icelatte_wire::handle::decode_reference(b).ok())
         .ok_or_else(|| missing(FRAME, "event_node"))?;
     let transition = text_of(FRAME, t, wt::EVENT_TRANSITION, "event_transition")?;
     let enabled = t
@@ -1252,6 +1272,11 @@ mod tests {
     use icelatte_wire::tlv::encode_list;
     use std::sync::Arc;
     use std::time::Duration;
+
+    /// A reference for a test: version 4's layout over the number's bits.
+    fn r(n: u64) -> NodeRef {
+        NodeRef::from_random_bits(u128::from(n))
+    }
 
     const BUDGET: Duration = Duration::from_secs(5);
 
@@ -1295,11 +1320,33 @@ mod tests {
         TlvMap::decode(&sent[0].payload).expect("TLV")
     }
 
+    /// A column of the tests. `node_id` names nodes by their references —
+    /// 16 bytes (SPEC-02 §12.64 (c)) — under the naming `r`; any other
+    /// column is a u32.
     fn batch(name: &str, rows: Vec<u32>) -> RecordBatch {
         use arrow::array::UInt32Array;
         use arrow::datatypes::{DataType, Field, Schema};
+        if name == "node_id" {
+            return node_column(name, &rows);
+        }
         let schema = Arc::new(Schema::new(vec![Field::new(name, DataType::UInt32, false)]));
         RecordBatch::try_new(schema, vec![Arc::new(UInt32Array::from(rows))]).expect("a batch")
+    }
+
+    /// A `node_id` column: each row the reference `r` makes of its number.
+    fn node_column(name: &str, rows: &[u32]) -> RecordBatch {
+        use arrow::array::FixedSizeBinaryArray;
+        use arrow::datatypes::{DataType, Field, Schema};
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            name,
+            DataType::FixedSizeBinary(16),
+            false,
+        )]));
+        let held: Vec<[u8; 16]> = rows.iter().map(|row| r(u64::from(*row)).0).collect();
+        let column =
+            FixedSizeBinaryArray::try_from_sparse_iter_with_size(held.iter().map(Some), 16)
+                .expect("a reference column");
+        RecordBatch::try_new(schema, vec![Arc::new(column)]).expect("a batch")
     }
 
     /// One Arrow IPC stream of several batches.
@@ -1331,10 +1378,11 @@ mod tests {
         arrow_frame(header, streams)
     }
 
-    /// A node is asked by four bytes, and its detail comes back decoded:
-    /// the row, the scalars, a vector with its head and its tail.
+    /// A node is asked by its handle, and its detail comes back decoded: the
+    /// row — the node and its parent by their references (SPEC-02 §12.64
+    /// (c)) —, the scalars, a vector with its head and its tail.
     #[test]
-    fn a_node_is_asked_by_four_bytes_and_its_detail_is_decoded() {
+    fn a_node_is_asked_by_its_handle_and_its_detail_is_decoded() {
         let scalar = tlv(&[
             (rt::ATTR, b"title".to_vec()),
             (nt::VALUE, b"\x05one".to_vec()),
@@ -1355,25 +1403,25 @@ mod tests {
         ]);
         let mut ack = TlvMap::new();
         ack.request_id(1);
-        ack.put_u64(rt::NODE, 4);
+        ack.put(rt::NODE, r(4).0.to_vec());
         ack.put_str(rt::GRAPH, "pm");
         ack.put_str(rt::TYPE_KEY, "task");
         ack.put_str(rt::STATE, "open");
-        ack.put_u64(nt::PARENT, 1);
+        ack.put(nt::PARENT, r(1).0.to_vec());
         ack.put_u64(nt::EPOCH, 12);
         ack.put(nt::SCALARS, encode_list(&[scalar]));
         ack.put(nt::VECTORS, encode_list(&[vector]));
         let mut session = answered(vec![Frame::new(FrameType::Ack, ack.encode())]);
 
-        let node = Read::node(&mut session, 4).expect("the detail");
+        let node = Read::node(&mut session, r(4)).expect("the detail");
         assert_eq!(
             node,
             NodeRead {
-                node: 4,
+                node: r(4),
                 graph: Some("pm".into()),
                 type_key: Some("task".into()),
                 state: Some("open".into()),
-                parent: Some(1),
+                parent: Some(r(1)),
                 epoch: 12,
                 scalars: vec![("title".into(), Value::str("one").expect("a value"))],
                 vectors: vec![Vector {
@@ -1396,8 +1444,8 @@ mod tests {
         assert_eq!(sent.request_id_value(), Some(1), "the first request's id");
         assert_eq!(
             sent.get(rt::NODE),
-            Some([4u8, 0, 0, 0].as_slice()),
-            "four bytes"
+            Some([0u8, 0, 0, 0, 0, 0, 0, 64, 0, 128, 0, 0, 0, 0, 0, 0, 4,].as_slice()),
+            "the form byte of a reference, then the reference's 16 bytes"
         );
         assert_eq!(
             sent.keys(),
@@ -1437,7 +1485,11 @@ mod tests {
 
         for (scope, tag, value) in [
             (Scope::Graph("pm".into()), rt::GRAPH, b"pm".to_vec()),
-            (Scope::Subtree(9), rt::SUBTREE, 9u32.to_le_bytes().to_vec()),
+            (
+                Scope::Subtree(r(9)),
+                rt::SUBTREE,
+                Handle::Reference(r(9)).encode(),
+            ),
         ] {
             // The answer is whatever ends the exchange; the request is what
             // is read here.
@@ -1464,13 +1516,13 @@ mod tests {
         error.put(c::ERROR_CODE, codes::NOT_FOUND.to_le_bytes().to_vec());
         error.put_str(c::ERROR_HINT, "no such node");
         let mut session = answered(vec![Frame::new(FrameType::Error, error.encode())]);
-        let refused = Read::node(&mut session, 9).expect_err("refused");
+        let refused = Read::node(&mut session, r(9)).expect_err("refused");
         assert!(refused.is_refused(codes::NOT_FOUND), "{refused}");
 
         let mut bare = TlvMap::new();
         bare.request_id(1);
         let mut session = answered(vec![Frame::new(FrameType::Ack, bare.encode())]);
-        let detail = Read::node(&mut session, 9).expect_err("no node in the answer");
+        let detail = Read::node(&mut session, r(9)).expect_err("no node in the answer");
         assert!(
             matches!(
                 detail,
@@ -1486,9 +1538,9 @@ mod tests {
         // read as epoch 0.
         let mut undated = TlvMap::new();
         undated.request_id(1);
-        undated.put_u64(rt::NODE, 9);
+        undated.put(rt::NODE, r(9).0.to_vec());
         let mut session = answered(vec![Frame::new(FrameType::Ack, undated.encode())]);
-        let detail = Read::node(&mut session, 9).expect_err("no epoch in the answer");
+        let detail = Read::node(&mut session, r(9)).expect_err("no epoch in the answer");
         assert!(
             matches!(
                 detail,
@@ -1612,12 +1664,12 @@ mod tests {
         // A vector that does not say how many cells it holds.
         let mut detail = TlvMap::new();
         detail.request_id(1);
-        detail.put_u64(rt::NODE, 4);
+        detail.put(rt::NODE, r(4).0.to_vec());
         detail.put_u64(nt::EPOCH, 1);
         let vector = tlv(&[(rt::ATTR, b"log".to_vec())]);
         detail.put(nt::VECTORS, encode_list(&[vector]));
         let mut session = answered(vec![Frame::new(FrameType::Ack, detail.encode())]);
-        let detail = Read::node(&mut session, 4).expect_err("a vector without its count");
+        let detail = Read::node(&mut session, r(4)).expect_err("a vector without its count");
         assert!(
             matches!(
                 detail,
@@ -1644,7 +1696,7 @@ mod tests {
             ])]),
         );
         let mut session = answered(vec![Frame::new(FrameType::Ack, blockers_ack.encode())]);
-        let found = session.blockers(5).expect("BLOCKERS");
+        let found = session.blockers(r(5)).expect("BLOCKERS");
         assert_eq!(
             found,
             vec![Blocker {
@@ -1667,7 +1719,7 @@ mod tests {
             ])]),
         );
         let mut session = answered(vec![Frame::new(FrameType::Ack, hist_ack.encode())]);
-        let hist = session.history(5, Some((10, 20))).expect("HISTORY");
+        let hist = session.history(r(5), Some((10, 20))).expect("HISTORY");
         assert_eq!(
             hist,
             vec![HistoryEntry {
@@ -1682,7 +1734,7 @@ mod tests {
         assert_eq!(sent.get_u64(res::RANGE_TO), Some(20));
 
         // CURSOR_OPEN + multi-frame CURSOR_FETCH (more == 1 then more == 0) + CURSOR_CLOSE
-        use arrow::array::{Int64Array, UInt32Array, UInt64Array};
+        use arrow::array::{Int64Array, UInt64Array};
         use arrow::datatypes::{DataType, Field, Schema};
         use std::collections::HashMap;
         let col_batch = |node: u32, k: u64, val: i64, lsn: u64| {
@@ -1692,7 +1744,7 @@ mod tests {
             ]);
             let schema = Arc::new(Schema::new_with_metadata(
                 vec![
-                    Field::new("node_id", DataType::UInt32, false),
+                    Field::new("node_id", DataType::FixedSizeBinary(16), false),
                     Field::new("k", DataType::UInt64, false),
                     Field::new("score", DataType::Int64, true),
                     Field::new("lsn", DataType::UInt64, false),
@@ -1702,7 +1754,7 @@ mod tests {
             RecordBatch::try_new(
                 schema,
                 vec![
-                    Arc::new(UInt32Array::from(vec![node])),
+                    Arc::new(node_column("node_id", &[node]).column(0).clone()),
                     Arc::new(UInt64Array::from(vec![k])),
                     Arc::new(Int64Array::from(vec![val])),
                     Arc::new(UInt64Array::from(vec![lsn])),
@@ -1754,13 +1806,13 @@ mod tests {
                 attr: "score".into(),
                 rows: vec![
                     ColumnRow {
-                        node: 1,
+                        node: r(1),
                         k: 0,
                         lsn: 5,
                         value: Value::I64(10),
                     },
                     ColumnRow {
-                        node: 1,
+                        node: r(1),
                         k: 1,
                         lsn: 6,
                         value: Value::I64(20),
@@ -1780,7 +1832,7 @@ mod tests {
         ev.put_u64(wt::WATCH_ID, 3);
         ev.put_u64(wt::EVENT_EPOCH, 12);
         ev.put(wt::EVENT_KIND, vec![3]);
-        ev.put(wt::EVENT_NODE, 9u32.to_le_bytes().to_vec());
+        ev.put(wt::EVENT_NODE, r(9).0.to_vec());
         ev.put_str(wt::EVENT_TRANSITION, "start");
         let mut unsub_ack = TlvMap::new();
         unsub_ack.request_id(2);
@@ -1809,7 +1861,7 @@ mod tests {
                 watch_id: 3,
                 lsn: 12,
                 kind: EventKind::Action,
-                node: 9,
+                node: r(9),
                 transition: Some("start".into()),
                 enabled: None,
             }]

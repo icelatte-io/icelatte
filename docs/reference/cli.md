@@ -262,28 +262,32 @@ field; it is never carried and never silently dropped.
 | `advance-time <to_us>` | moves journal time: absolute µs, forward only — `NOT_MONOTONE` at or before now; the reply lists the deadlines that fired. The Host moves time on its own in `serve`; this verb moves it by hand |
 | `status` | the open database's live facts: epochs, journal time (`logical_us`), last LSN, journal bytes since the checkpoint, automatic checkpoints, index hits |
 | `verify` | replay identity: two fresh copies are opened and must digest the same |
-| `grant` / `revoke` `--target` | `database`, `graph:<key>` or `node:<id>` — a grant covers its target and everything below it. The CLI runs as the trusted library-mode host: it is never checked itself; the grants it writes bind wire sessions |
+| `grant` / `revoke` `--target` | `database`, `graph:<key>` or `node:<address>` — a grant covers its target and everything below it. The CLI runs as the trusted library-mode host: it is never checked itself; the grants it writes bind wire sessions |
 | `rebuild-from-snapshot <key> --yes` | the operator's override when the journal is corrupt: recovers the last good snapshot and its parts, moves the journal segments from the checkpoint's rotation on intact to `journal/quarantine/`, and reports the LSNs lost — every txn committed after that snapshot. Refuses without `--yes`; refuses when the snapshot's own parts are damaged or the damage is before the snapshot |
 
 `verify` opens copies under the system temp dir, never the live directory as
 a writer. Its `state` tag is the same for any two databases that hold the same
 state — the restart / replay identity check.
 
+### Naming a node
+
+A node is named by its *reference*: a UUID in the layout of version 4 (RFC 9562), written in the text form of five groups, `8-4-4-4-12` hexadecimal digits. The kernel draws one at every creation and the reply prints it; a creation may bring one of its own with `--reference <uuid>`, and one a node already holds is refused `ALREADY_EXISTS`, naming the holder. A reference never changes, and every command that names a node takes it — the `<address>` of the tables below. A reference no node was given, or one whose node is deleted, is `NOT_FOUND`, naming it; in a value a reference is written `node:<reference>`.
+
 ### Writes
 
 | Command | Shape |
 |---|---|
-| `create-node` | `--graph <g> --type <t> [--parent <id>] [attr=value …]` |
-| `delete-node` | `<id> [--cascade]` |
+| `create-node` | `--graph <g> --type <t> [--parent <address>] [--reference <uuid>] [attr=value …]` — the reply names the node by the reference it drew, or the one given |
+| `delete-node` | `<address> [--cascade]` |
 | `link` | `<src> <dst> --kind and\|or\|kofn\|guard\|inhibit\|xor\|mirror\|weighted [--aux <n>] [--guard <sigma>,<tau>[,lag=<ms>][,predicate=<key>]]` — a guard's source state first, its transition second; `lag` counts from the moment its condition holds (the source reaching that state, or the link when it already holds) and starts over if the condition stops holding; `predicate` is the **key of a rule** declared in the schema, a named rule evaluated on the source |
 | `unlink` | `<edge id>` |
-| `set-attr` | `<id> <attr> <value>` |
-| `append-rows` | `<id> --set <table_set> --rows "<cells>[;<cells>…]"` — cells `,`-separated `attr=value`; a row may open with `skip=<n>` |
-| `append-cells` | `<id> <attr> [k=]value …` — a bare value takes the next `k` |
-| `action` | `<id> <transition> [--actor human\|agent] [--payload <record>]` |
-| `grant` / `revoke` | `--role <r> --subject <s> --target graph:<key>\|node:<id>` |
+| `set-attr` | `<address> <attr> <value>` |
+| `append-rows` | `<address> --set <table_set> --rows "<cells>[;<cells>…]"` — cells `,`-separated `attr=value`; a row may open with `skip=<n>` |
+| `append-cells` | `<address> <attr> [k=]value …` — a bare value takes the next `k` |
+| `action` | `<address> <transition> [--actor human\|agent] [--payload <record>]` |
+| `grant` / `revoke` | `--role <r> --subject <s> --target graph:<key>\|node:<address>` |
 
-A reply is a record: the created node id, the edge id, the first `k` and the
+A reply is a record: the created node's reference, the edge id, the first `k` and the
 count of a row append, an action's `from`/`to`/spawned/cancelled.
 
 A guard's predicate is **a rule's key, never a predicate call**. A predicate
@@ -302,18 +306,18 @@ them; the refusal names the call and the line that declares it.
 
 | Command | Shape |
 |---|---|
-| `snapshot` | `[--graph <g>] [--subtree <id>] [--at-epoch <lsn>]` — nodes, edges and the cells at `k = 0` as of one epoch; a vector's row says how many cells it holds (below); `--at-epoch` reads back to the last checkpoint (below) |
-| `read-node` | `<id>` — the node, its scalars, a head/tail preview of every vector |
+| `snapshot` | `[--graph <g>] [--subtree <address>] [--at-epoch <lsn>]` — nodes, edges and the cells at `k = 0` as of one epoch; a vector's row says how many cells it holds (below); `--at-epoch` reads back to the last checkpoint (below) |
+| `read-node` | `<address>` — the node, its scalars, a head/tail preview of every vector |
 | `cursor` | `--attr <a>` (one column) or `--key-type <kt>` (key-aligned) — one-shot: opens, drains, closes. With `--attr`, `--kernel latest` (the cell with the greatest key per node), `--kernel top:<k>:<greatest\|least>` (the last / first `k` cells per node) or `--kernel agg:<sum\|avg\|min\|max\|count\|first\|latest>` (one value per node over its cells) folds each node's cells instead of listing them; `sum`/`avg` need a numeric attribute, `avg` never a decimal; a sum that does not fit is refused `LIMIT_EXCEEDED` |
-| `blockers` | `<id>` — kind, transition, detail |
-| `history` | `<id> [--from <lsn>] [--to <lsn>]` — lsn, kind, detail, author |
-| `watch` | `[--since <lsn>] [--kinds state,attr,struct,action,enabled] [--subtree <id>]` |
+| `blockers` | `<address>` — kind, transition, detail |
+| `history` | `<address> [--from <lsn>] [--to <lsn>]` — lsn, kind, detail, author |
+| `watch` | `[--since <lsn>] [--kinds state,attr,struct,action,enabled] [--subtree <address>]` |
 
 A one-shot `cursor` takes `--max-rows <n>`, one selector (`--all` by default,
 `--subtree`, `--graph`, `--type`, `--state <type>,<state>`,
 `--attr-presence`, `--set`), a key range (`--k-min`, `--k-max`) and a value
 range (`--v-min` and `--v-max` together, on a column cursor). The
-key-aligned cursor takes `--attrs a,b`, `--scope all|node:<id>|subtree:<id>`
+key-aligned cursor takes `--attrs a,b`, `--scope all|node:<address>|subtree:<address>`
 and any number of `--where <attr>=<min>..<max>`. Every cursor is ONE
 ascending `(node_id, k)` sequence over every graph.
 
@@ -337,7 +341,7 @@ vector  1     log    0  13   10 (the first cell of a vector of 4, k 0…3)
 vector  2     log         (a vector of 1 cell, k 2…2 — none at k = 0)
 ```
 
-`read-node <id>` shows each vector's count and its first and last cells;
+`read-node <address>` shows each vector's count and its first and last cells;
 `cursor --attr <name>` lists every cell.
 
 **Time travel's bound.** `--at-epoch <lsn>` answers the state as of the last
@@ -551,7 +555,7 @@ prompts, no editing, and stdout carries pure text or JSON Lines.
   terminal); `.watches` lists
   active live watch subscriptions; `.quit` / `.exit` closes the session cleanly.
 - **Live watches (`watch sub | unsub | list`):** `watch sub [--since <lsn>]
-  [--kinds state,attr,struct,action,enabled,timer] [--subtree <id>]` subscribes
+  [--kinds state,attr,struct,action,enabled,timer] [--subtree <address>]` subscribes
   and stays open. In client mode, the shell polls the socket while idle,
   printing server-pushed `EVENT` frames as they arrive (`[watch <id>] lsn=...`
   in text, `{"event":"watch",...}` in JSON), auto-renewing flow-control credit
@@ -580,7 +584,7 @@ i64, a decimal or a timestamp only once the attribute is known:
 | bytes | `0x` + hex |
 | timestamp | RFC 3339 (`2026-12-24T00:00:00Z`, `…+01:00`) → microseconds |
 | duration | `1h30m` · `300ms` · `5s`; a bare integer is µs |
-| node_ref | `node:<id>` |
+| node_ref | `node:<reference>` |
 | enum | the VALUE key, through the attribute's `EnumType` |
 | record | `{ f0 = 1, f1 = "x" }` — a TOML inline table; omitted fields are absent; quote the whole word when it has spaces |
 

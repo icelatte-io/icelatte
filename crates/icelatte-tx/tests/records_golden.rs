@@ -1,5 +1,8 @@
 //! T-313 — the durable record layouts (SPEC-03 §6 payloads) as golden bytes.
 //!
+//! Regenerated for the reference of a node (T-430.24, SPEC-03 §9.17): every
+//! node field is 16 bytes — the reference — and a creation carries its name.
+//!
 //! The journal is the authority and its payload layout is a format contract:
 //! once a record is on disk, every later version must decode it. These tests
 //! pin each layout byte-for-byte and prove the decoder refuses anything that
@@ -14,6 +17,11 @@ use icelatte_schema::txn::SchemaOp;
 use icelatte_storage::journal::RecordKind;
 use icelatte_tx::records::{Author, Row};
 use icelatte_tx::{Record, RecordData, RecordError};
+
+/// A reference for a golden: version 4's layout over the number's bits.
+fn r(n: u64) -> icelatte_core::ids::NodeRef {
+    icelatte_core::ids::NodeRef::from_random_bits(u128::from(n))
+}
 
 fn key(s: &str) -> Key {
     Key::parse(s).unwrap()
@@ -52,31 +60,34 @@ fn golden(rec: Record, kind: RecordKind, want: &str) {
 fn vertex_layout() {
     golden(
         Record::new(RecordData::AddVertex {
-            node: 5,
+            node: r(5),
+            name: icelatte_tx::state::EngineState::derived_name(&r(5)),
             parent: None,
             graph: 1,
             node_type: key("task"),
             authored: Author::User,
         }),
         RecordKind::AddVertex,
-        // node | NO_PARENT | graph | "task" | user
-        "05000000ffffffff010004007461736b00",
+        "0000000000004000800000000000000500000000000000000000000000000000010004007461736b210000006e303030303030303030303030343030303830303030303030303030303030303500",
     );
     golden(
         Record::new(RecordData::AddVertex {
-            node: 6,
-            parent: Some(5),
+            node: r(6),
+            name: icelatte_tx::state::EngineState::derived_name(&r(6)),
+            parent: Some(r(5)),
             graph: 1,
             node_type: key("task"),
             authored: Author::Engine,
         }),
         RecordKind::AddVertex,
-        "0600000005000000010004007461736b01",
+        "0000000000004000800000000000000600000000000040008000000000000005010004007461736b210000006e303030303030303030303030343030303830303030303030303030303030303601",
     );
     golden(
-        Record::new(RecordData::DelVertex { node: 0x1122_3344 }),
+        Record::new(RecordData::DelVertex {
+            node: r(0x1122_3344),
+        }),
         RecordKind::DelVertex,
-        "44332211",
+        "00000000000040008000000011223344",
     );
 }
 
@@ -85,54 +96,51 @@ fn edge_layout() {
     golden(
         Record::new(RecordData::AddEdge {
             edge: 9,
-            src: 1,
-            dst: 2,
+            src: r(1),
+            dst: r(2),
             kind: 4,
             aux: 3,
             guard: None,
         }),
         RecordKind::AddEdge,
-        // edge | src | dst | kind | aux | no guard
-        "09000000000000000100000002000000040300000000",
+        "09000000000000000000000000004000800000000000000100000000000040008000000000000002040300000000",
     );
     golden(
         Record::new(RecordData::AddEdge {
             edge: 9,
-            src: 1,
-            dst: 2,
+            src: r(1),
+            dst: r(2),
             kind: 4,
             aux: 0,
             guard: Some(GuardParams::new(key("open"), key("auto_done"))),
         }),
         RecordKind::AddEdge,
-        // … | guard | "open" | "auto_done" | flags (no lag, no predicate)
-        "0900000000000000010000000200000004000000000104006f70656e09006175746f5f646f6e6500",
+        "0900000000000000000000000000400080000000000000010000000000004000800000000000000204000000000104006f70656e09006175746f5f646f6e6500",
     );
     // DEC-13: the flags byte names what follows — bit 0 a lag (u64 ms), bit 1
     // a predicate key.
-    let prefix = "0900000000000000010000000200000004000000000104006f70656e09006175746f5f646f6e65";
+    let prefix = "0900000000000000000000000000400080000000000000010000000000004000800000000000000204000000000104006f70656e09006175746f5f646f6e65";
     let mut lagged = GuardParams::new(key("open"), key("auto_done"));
     lagged.lag_ms = Some(259_200_000);
     golden(
         Record::new(RecordData::AddEdge {
             edge: 9,
-            src: 1,
-            dst: 2,
+            src: r(1),
+            dst: r(2),
             kind: 4,
             aux: 0,
             guard: Some(lagged),
         }),
         RecordKind::AddEdge,
-        // … | flags 01 | lag 259 200 000 ms = three days
-        &format!("{prefix}01{}", le64(259_200_000)),
+        "0900000000000000000000000000400080000000000000010000000000004000800000000000000204000000000104006f70656e09006175746f5f646f6e65010014730f00000000",
     );
     let mut full = GuardParams::new(key("open"), key("auto_done"));
     full.lag_ms = Some(1_000);
     full.predicate = Some(key("has_title"));
     let with_rule = Record::new(RecordData::AddEdge {
         edge: 9,
-        src: 1,
-        dst: 2,
+        src: r(1),
+        dst: r(2),
         kind: 4,
         aux: 0,
         guard: Some(full),
@@ -152,8 +160,8 @@ fn edge_layout() {
         decoded.data,
         RecordData::AddEdge {
             edge: 9,
-            src: 1,
-            dst: 2,
+            src: r(1),
+            dst: r(2),
             kind: 4,
             aux: 0,
             guard: Some(GuardParams::new(key("open"), key("auto_done"))),
@@ -184,27 +192,25 @@ fn edge_layout() {
 fn attribute_layout() {
     golden(
         Record::new(RecordData::SetAttr {
-            node: 3,
+            node: r(3),
             attr: key("amount"),
             value: Value::I64(25),
         }),
         RecordKind::SetAttr,
-        // node | "amount" | value: len 9, tag I64, 25
-        "030000000600616d6f756e7409000000021900000000000000",
+        "000000000000400080000000000000030600616d6f756e7409000000021900000000000000",
     );
     golden(
         Record::new(RecordData::AppendCells {
-            node: 3,
+            node: r(3),
             attr: key("log"),
             cells: vec![(0, Value::I64(1)), (2, Value::I64(2))],
         }),
         RecordKind::AppendCells,
-        // node | "log" | 2 cells | (k=0, I64 1) | (k=2, I64 2)
-        "0300000003006c6f6702000000000000000000000009000000020100000000000000020000000000000009000000020200000000000000",
+        "0000000000004000800000000000000303006c6f6702000000000000000000000009000000020100000000000000020000000000000009000000020200000000000000",
     );
     golden(
         Record::new(RecordData::RowAppend {
-            node: 1,
+            node: r(1),
             set: key("t"),
             rows: vec![
                 Row {
@@ -218,8 +224,7 @@ fn attribute_layout() {
             ],
         }),
         RecordKind::RowAppendBatch,
-        // node | "t" | 2 rows | (skip 0, 1 cell: "a" I64 1) | (skip 2, no cells)
-        "01000000010074020000000000000001000000010061090000000201000000000000000200000000000000",
+        "00000000000040008000000000000001010074020000000000000001000000010061090000000201000000000000000200000000000000",
     );
 }
 
@@ -227,7 +232,7 @@ fn attribute_layout() {
 fn action_layout() {
     golden(
         Record::new(RecordData::Action {
-            node: 4,
+            node: r(4),
             transition: key("start"),
             actor: ActorClass::Human,
             subject: "alice".into(),
@@ -237,12 +242,11 @@ fn action_layout() {
             armed: None,
         }),
         RecordKind::Action,
-        // node | "start" | human | "alice" | no payload | "open" | "running"
-        "04000000050073746172740005000000616c6963650004006f70656e070072756e6e696e67",
+        "00000000000040008000000000000004050073746172740005000000616c6963650004006f70656e070072756e6e696e67",
     );
     golden(
         Record::new(RecordData::Action {
-            node: 4,
+            node: r(4),
             transition: key("start"),
             actor: ActorClass::Timer,
             subject: "timer".into(),
@@ -253,12 +257,11 @@ fn action_layout() {
             armed: None,
         }),
         RecordKind::Action,
-        // … | timer(3) | "timer" | payload: len 7 = tag Str, len 2, "go" | …
-        "0400000005007374617274030500000074696d657201070000000502000000676f04006f70656e070072756e6e696e67",
+        "0000000000004000800000000000000405007374617274030500000074696d657201070000000502000000676f04006f70656e070072756e6e696e67",
     );
     golden(
         Record::new(RecordData::Action {
-            node: 4,
+            node: r(4),
             transition: key("expire"),
             actor: ActorClass::Timer,
             subject: "timer".into(),
@@ -268,9 +271,7 @@ fn action_layout() {
             armed: Some(key("approve")),
         }),
         RecordKind::Action,
-        // … | "pending" | "expired" | armed: tag 1, then the key `approve` —
-        // its u16 length (7) and its seven bytes (SPEC-03 §9.15)
-        "040000000600657870697265030500000074696d657200070070656e64696e67070065787069726564010700617070726f7665",
+        "000000000000400080000000000000040600657870697265030500000074696d657200070070656e64696e67070065787069726564010700617070726f7665",
     );
 }
 
@@ -280,7 +281,7 @@ fn action_layout() {
 #[test]
 fn the_armed_transition_is_a_tagged_tail() {
     let old = Record::new(RecordData::Action {
-        node: 4,
+        node: r(4),
         transition: key("expire"),
         actor: ActorClass::Timer,
         subject: "timer".into(),
@@ -291,7 +292,7 @@ fn the_armed_transition_is_a_tagged_tail() {
     })
     .encode();
     let new = Record::new(RecordData::Action {
-        node: 4,
+        node: r(4),
         transition: key("expire"),
         actor: ActorClass::Timer,
         subject: "timer".into(),
@@ -342,8 +343,8 @@ fn the_armed_transition_is_a_tagged_tail() {
     ));
     // The armed transition on a subject's own action.
     let mut bytes = old.clone();
-    // node (4), the key `expire` (2 + 6): the actor byte.
-    bytes[12] = 0;
+    // node (16: its reference), the key `expire` (2 + 6): the actor byte.
+    bytes[24] = 0;
     bytes.extend_from_slice(&[1, 7, 0, b'a', b'p', b'p', b'r', b'o', b'v', b'e']);
     assert!(matches!(
         decoded(&bytes),
@@ -406,7 +407,7 @@ fn every_value_type_round_trips_inside_a_record() {
         Value::bytes(vec![0, 255, 7]).unwrap(),
         Value::Timestamp(1_700_000_000_000_000),
         Value::Duration(-99),
-        Value::NodeRef(icelatte_core::ids::NodeId(42)),
+        Value::NodeRef(r(42)),
         Value::Enum(1),
         Value::Record(
             RecordValue::from_pairs(&[(0, Value::I64(5)), (2, Value::str("note").unwrap())])
@@ -415,7 +416,7 @@ fn every_value_type_round_trips_inside_a_record() {
     ];
     for value in values {
         let rec = Record::new(RecordData::SetAttr {
-            node: 1,
+            node: r(1),
             attr: key("x"),
             value: value.clone(),
         });
@@ -428,7 +429,8 @@ fn every_value_type_round_trips_inside_a_record() {
 #[test]
 fn the_decoder_refuses_everything_that_is_not_exactly_one_record() {
     let rec = Record::new(RecordData::AddVertex {
-        node: 5,
+        node: r(5),
+        name: icelatte_tx::state::EngineState::derived_name(&r(5)),
         parent: None,
         graph: 1,
         node_type: key("task"),
@@ -462,9 +464,10 @@ fn the_decoder_refuses_everything_that_is_not_exactly_one_record() {
         })
     );
     // A key that breaks the grammar.
-    // node | parent | graph = 10 bytes, then the key length + bytes.
+    // node (16) | parent (16) | graph (2) = 34 bytes, then the key length +
+    // its bytes.
     let mut bad_key = rec.encode();
-    bad_key.truncate(10);
+    bad_key.truncate(34);
     bad_key.extend_from_slice(&4u16.to_le_bytes());
     bad_key.extend_from_slice(b"Task");
     assert!(matches!(
@@ -484,8 +487,8 @@ fn the_decoder_refuses_everything_that_is_not_exactly_one_record() {
     // A guard flag that is neither 0 nor 1.
     let edge = Record::new(RecordData::AddEdge {
         edge: 1,
-        src: 1,
-        dst: 2,
+        src: r(1),
+        dst: r(2),
         kind: 4,
         aux: 0,
         guard: None,
@@ -548,7 +551,6 @@ fn advance_time_layout() {
             to_us: 0x0000_00C8_0000_0001,
         }),
         RecordKind::AdvanceTime,
-        // to_us
         "01000000c8000000",
     );
     golden(

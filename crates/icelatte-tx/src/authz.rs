@@ -27,9 +27,11 @@ pub enum Resource {
 }
 
 impl Resource {
-    pub fn describe(&self) -> String {
+    /// The resource in words: a node by its reference, as `arrays` names it
+    /// — never by its slot (SPEC-02 §12.64).
+    pub fn describe(&self, arrays: &icelatte_core::arrays::GraphArrays) -> String {
         match self {
-            Resource::Node(n) => format!("node {n}"),
+            Resource::Node(n) => format!("node {}", arrays.text_of(*n)),
             Resource::Graph(k) => format!("graph `{k}`"),
             Resource::Database => String::from("the database"),
         }
@@ -97,6 +99,11 @@ impl<'a> Authorizer<'a> {
         }
     }
 
+    /// The resource in words, as a refusal and the `AUTHZ` record name it.
+    pub fn describe(&self, resource: &Resource) -> String {
+        resource.describe(self.arrays)
+    }
+
     /// Does the grant's target cover the resource? The ancestor walk.
     fn target_covers(&self, target: &GrantTarget, resource: &Resource) -> bool {
         match (target, resource) {
@@ -105,10 +112,15 @@ impl<'a> Authorizer<'a> {
             (GrantTarget::Graph(k), Resource::Node(n)) => {
                 self.graph_keys.get(&self.graph_of(*n)) == Some(k)
             }
+            // A grant's node target is a reference (DEC-70 (3)): the walk is
+            // over slots, from the slot the reference names.
             (GrantTarget::Node(root), Resource::Node(n)) => {
+                let Some(root) = self.arrays.slot_of(root) else {
+                    return false;
+                };
                 let mut at = Some(*n);
                 while let Some(node) = at {
-                    if node == *root {
+                    if node == root {
                         return true;
                     }
                     at = self.parent_of(node);
@@ -170,11 +182,11 @@ impl<'a> Authorizer<'a> {
             format!(
                 "subject `{}` may not `{name}`: {}",
                 subject.id,
-                resource.describe()
+                self.describe(resource)
             ),
             format!(
                 "no grant covering {} with `{name}`{}",
-                resource.describe(),
+                self.describe(resource),
                 if subject.holds(scope) {
                     ""
                 } else {
@@ -215,12 +227,12 @@ impl<'a> Authorizer<'a> {
             .iter()
             .filter_map(|g| match &g.target {
                 GrantTarget::Graph(key) => Some(key.clone()),
-                GrantTarget::Node(root) => {
-                    let graph = self.graph_of(*root);
+                GrantTarget::Node(root) => self.arrays.slot_of(root).and_then(|root| {
+                    let graph = self.graph_of(root);
                     (graph != u16::MAX)
                         .then(|| self.graph_keys.get(&graph).cloned())
                         .flatten()
-                }
+                }),
                 GrantTarget::Database => None,
             })
             .collect();
@@ -267,7 +279,7 @@ impl<'a> Authorizer<'a> {
         let roots: BTreeSet<NodeId> = mine
             .iter()
             .filter_map(|g| match &g.target {
-                GrantTarget::Node(n) => Some(*n),
+                GrantTarget::Node(reference) => self.arrays.slot_of(reference),
                 _ => None,
             })
             .collect();
@@ -313,12 +325,6 @@ impl Checked {
             targets: Vec::new(),
         }
     }
-
-    pub fn on(mut self, scope: RequiredScope, resource: &Resource) -> Self {
-        self.scopes.push(scope_name(scope));
-        self.targets.push(resource.describe());
-        self
-    }
 }
 
 /// Record one check: `Ok` accumulates what was checked, `Err` is the refusal.
@@ -331,7 +337,7 @@ pub fn check(
 ) -> Result<(), KernelError> {
     // Recorded before the verdict: a deny names what was asked and refused.
     checked.scopes.push(scope_name(scope));
-    checked.targets.push(resource.describe());
+    checked.targets.push(auth.describe(&resource));
     auth.require(subject, scope, &resource)
 }
 

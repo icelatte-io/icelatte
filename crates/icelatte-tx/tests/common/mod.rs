@@ -11,7 +11,10 @@ use icelatte_schema::catalog::Catalog;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::{SchemaOp, SchemaState};
-use icelatte_tx::{Command, EngineState, Kernel, KernelLimits, KernelOptions, Reply, Subject};
+use icelatte_tx::{EngineState, Kernel, KernelLimits, KernelOptions, Subject};
+/// The slot-named command and reply — the kernel's own tests' (`Kernel::execute_slots`).
+pub type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+pub type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 
 pub fn key(s: &str) -> Key {
     Key::parse(s).unwrap()
@@ -50,8 +53,15 @@ pub fn test_clock() -> TestClock {
 }
 
 /// Kernel options over a test clock the test controls.
+/// The seed every kernel test's source of references is fed by: two
+/// databases a test makes leave the same bytes, as two fixtures of the
+/// listener's tests do (SPEC-03 §1 D1–D4, §9.17). A test that names another
+/// seed calls [`seeded_source`].
+pub const TEST_REFERENCE_SEED: u64 = 0x1CE_0000_0000_0001;
+
 pub fn options_with(clock: TestClock) -> KernelOptions {
     KernelOptions {
+        reference_source: icelatte_tx::state::seeded_reference_source(TEST_REFERENCE_SEED),
         limits: limits(),
         cursor_idle_ttl_us: 60_000_000,
         clock: std::sync::Arc::new(move || clock.load(std::sync::atomic::Ordering::Relaxed)),
@@ -63,8 +73,26 @@ pub fn options() -> KernelOptions {
     options_with(test_clock())
 }
 
+/// Kernel options whose source of references is fed by the seed, as its clock
+/// is (SPEC-03 §1 D1–D4, §9.17): two fresh databases fed one seed leave the
+/// same bytes. [`options`] keeps the operating system's source, as the
+/// listener does; a test that compares two databases names its seed here.
+pub fn seeded_source(mut options: KernelOptions, seed: u64) -> KernelOptions {
+    options.reference_source = icelatte_tx::state::seeded_reference_source(seed);
+    options
+}
+
 pub fn subject() -> Subject {
     Subject::trusted("test-subject")
+}
+
+/// How a message names a node the kernel holds: its reference's text
+/// (SPEC-02 §12.64) — never its slot.
+pub fn named(kernel: &Kernel, slot: impl Into<NodeId>) -> String {
+    kernel
+        .reference_of(slot.into())
+        .expect("a node the kernel holds has a reference")
+        .text()
 }
 
 pub fn state(k: &str, name: &str, success: bool, failure: bool) -> State {
@@ -363,7 +391,7 @@ pub fn kernel(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel) {
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     let reply = kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install fixture schema");
     assert_eq!(reply, Reply::Schema { epoch: 1 });
     (dir, kernel)

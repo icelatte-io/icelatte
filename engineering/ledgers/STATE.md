@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-20 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-23 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -324,6 +324,12 @@
    owner's word and holds nothing back. The owner's direction of 2026-12-21: work through
    the queue on my own, decide the minor on the fly, defer the major decisions to the end,
    and stop only for a major reason.
+   **2026-12-23:** `T-430.23` pushed (`5345c61`); `T-430.24` — the reference in
+   the kernel, the records, the wire and the files — in review: the workspace 1124
+   green, 18 of 18 mutants killed, the documentation gate and `examples/run.sh`
+   green; protocol 2.0, the files of format 2. **Next: `T-430.25` — the names, the
+   alias, the path and the context**, then `T-430.26`–`T-430.29`, then `T-430.30`
+   (the kit, the gate of the SDK).
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
@@ -471,7 +477,23 @@
    the owner sign-in only. One provider holds a domain's MX records at a
    time.
 
-## Session Notes (2026-12-13 → 2026-12-20)
+## Session Notes (2026-12-13 → 2026-12-23)
+
+- **2026-12-23, `T-430.23` and `T-430.24`.** The contract of node addressing is in the
+  four specifications (`5345c61`). The reference is implemented end to end; three
+  readings were decided on the way and are recorded in the task's row for the reviewer
+  (the records name a node by its reference; the unnamed node's name is `n` and the
+  reference's digits; a request carries a handle). A seeded source of references answers
+  from the seed and the position, never below the floor it is asked with — the first
+  design, a counter per source, drew a held reference again after a reopen, and a
+  position from the slot watermark drew one again after a rollback; both were found by
+  the suite. A mechanical rewrite of the CLI's tests by a pattern left half of them
+  wrong (a reference given twice, a parent that was not there); `grammar_golden.rs`,
+  `shell.rs` and `client_mode.rs` were taken back from `main` and migrated by hand.
+  The pages and `examples/` name nodes by the references they give — a fuller prose,
+  with paths and aliases, is `T-430.26`'s. The address book's four frame types are of
+  the registry and refused by name until `T-430.25` serves them. Working-tree
+  backups of the task as it went: `/tmp/opencode/wip/t43024_wip{1,2,3}.patch`.
 
 - **2026-12-20, the session restarted after the workspace folder took the new
   name:** nothing was lost — tree clean at `4964161`, `main` == `origin/main`,

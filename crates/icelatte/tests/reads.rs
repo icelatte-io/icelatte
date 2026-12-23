@@ -18,7 +18,7 @@ use arrow::array::types::{Float64Type, Int64Type, UInt8Type, UInt32Type, UInt64T
 use arrow::datatypes::TimeUnit;
 use icelatte_core::value::{Decimal, RecordValue};
 use icelatte_engine::algebra::GuardParams;
-use icelatte_tx::Reply;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use icelatte_tx::read::{Read as ReadOp, ReadReply};
 use icelatte_wire::value;
 
@@ -67,9 +67,9 @@ fn every_kind() -> Vec<(&'static str, Value)> {
     ]
 }
 
-fn set_scalar(s: &mut Session, node: u32, attr: &str, value: &Value) -> Frame {
+fn set_scalar(s: &mut Session, node: NodeRef, attr: &str, value: &Value) -> Frame {
     let map = tlv(&[
-        (w::NODE, u32le(node)),
+        (w::NODE, node_handle(node)),
         (w::ATTR, attr.as_bytes().to_vec()),
         (w::VALUE, inline(value)),
     ]);
@@ -85,7 +85,14 @@ fn entry(cells: &[(u16, Vec<u8>)]) -> Vec<u8> {
 }
 
 /// Append `count` cells to a node's column, `per_command` a command.
-fn append_cells(s: &mut Session, node: u32, attr: &str, from: u64, count: u64, per_command: u64) {
+fn append_cells(
+    s: &mut Session,
+    node: NodeRef,
+    attr: &str,
+    from: u64,
+    count: u64,
+    per_command: u64,
+) {
     let mut k = from;
     while k < from + count {
         let end = (k + per_command).min(from + count);
@@ -93,7 +100,7 @@ fn append_cells(s: &mut Session, node: u32, attr: &str, from: u64, count: u64, p
             .map(|k| entry(&[(w::K, u64le(k)), (w::VALUE, inline(&Value::I64(k as i64)))]))
             .collect();
         let map = tlv(&[
-            (w::NODE, u32le(node)),
+            (w::NODE, node_handle(node)),
             (w::ATTR, attr.as_bytes().to_vec()),
             (COL_CELLS, icelatte_wire::tlv::encode_list(&cells)),
         ]);
@@ -133,9 +140,9 @@ fn snapshot(s: &mut Session) -> (u64, Vec<Batch>) {
 }
 
 /// A project with `n` tasks under it.
-fn tasks(s: &mut Session, n: u32) -> (u32, Vec<u32>) {
+fn tasks(s: &mut Session, n: u32) -> (NodeRef, Vec<NodeRef>) {
     let project = node_of(&s.create("project", None));
-    let tasks: Vec<u32> = (0..n)
+    let tasks: Vec<NodeRef> = (0..n)
         .map(|_| node_of(&s.create("task", Some(project))))
         .collect();
     (project, tasks)
@@ -159,7 +166,7 @@ fn wpt_8_1_a_snapshot_is_exactly_one_past_epoch_under_concurrent_writers() {
         for (i, task) in nodes.iter().enumerate() {
             let title = Value::str(format!("r{round} t{i}")).expect("string");
             let map = tlv(&[
-                (w::NODE, u32le(*task)),
+                (w::NODE, node_handle(*task)),
                 (w::ATTR, b"title".to_vec()),
                 (w::VALUE, inline(&title)),
             ]);
@@ -190,7 +197,7 @@ fn wpt_8_1_a_snapshot_is_exactly_one_past_epoch_under_concurrent_writers() {
     let mut kernel = handle.shutdown().expect("kernel back");
     let mut distinct = std::collections::BTreeSet::new();
     for (epoch, batches) in &snapshots {
-        let view = match kernel.read_as(
+        let view = match kernel.read_as_slots(
             0,
             &subject(),
             &ReadOp::Snapshot {
@@ -202,7 +209,8 @@ fn wpt_8_1_a_snapshot_is_exactly_one_past_epoch_under_concurrent_writers() {
             Ok(ReadReply::Snapshot(view)) => view,
             other => panic!("a view at {epoch}: {other:?}"),
         };
-        let expected = icelatte_wire::arrow::snapshot_batches(&view).expect("the batches");
+        let expected = icelatte_wire::arrow::snapshot_batches(&view, &kernel_names(&kernel))
+            .expect("the batches");
         assert_eq!(
             &expected[..],
             &batches[..],
@@ -254,7 +262,7 @@ fn wpt_8_2_a_snapshot_at_an_older_epoch_is_that_view_and_changes_nothing() {
     assert_eq!((titles.value(0), titles.value(1)), ("renamed", "second"));
     s.bye();
     let mut kernel = handle.shutdown().expect("kernel back");
-    let view = match kernel.read_as(
+    let view = match kernel.read_as_slots(
         0,
         &subject(),
         &ReadOp::Snapshot {
@@ -267,7 +275,7 @@ fn wpt_8_2_a_snapshot_at_an_older_epoch_is_that_view_and_changes_nothing() {
         other => panic!("{other:?}"),
     };
     assert_eq!(
-        &icelatte_wire::arrow::snapshot_batches(&view).expect("batches")[..],
+        &icelatte_wire::arrow::snapshot_batches(&view, &kernel_names(&kernel)).expect("batches")[..],
         &live_batches[..],
         "the current state after the travel read is unchanged"
     );
@@ -289,18 +297,12 @@ fn a_snapshot_is_keyed_by_node_and_scoped() {
         );
     }
     assert_eq!(
-        set_scalar(
-            &mut s,
-            nodes[1],
-            "owner",
-            &Value::NodeRef(icelatte_core::ids::NodeId(project))
-        )
-        .frame_type,
+        set_scalar(&mut s, nodes[1], "owner", &Value::NodeRef(project)).frame_type,
         FrameType::Ack
     );
     let map = tlv(&[
-        (w::SRC, u32le(nodes[0])),
-        (w::DST, u32le(nodes[1])),
+        (w::SRC, node_handle(nodes[0])),
+        (w::DST, node_handle(nodes[1])),
         (w::KIND, vec![EDGE_INHIBIT]),
         (w::AUX, 7u32.to_le_bytes().to_vec()),
     ]);
@@ -309,9 +311,7 @@ fn a_snapshot_is_keyed_by_node_and_scoped() {
 
     let (_, all) = snapshot(&mut s);
     let (nodes_b, edges_b, scalars_b) = (&all[0], &all[1], &all[2]);
-    let ids: Vec<u32> = (0..nodes_b.num_rows())
-        .map(|i| nodes_b.column(0).as_primitive::<UInt32Type>().value(i))
-        .collect();
+    let ids = node_column(nodes_b.column(0).as_ref());
     assert_eq!(ids, vec![project, nodes[0], nodes[1]], "ascending node ids");
     let names: Vec<String> = scalars_b
         .schema()
@@ -339,7 +339,10 @@ fn a_snapshot_is_keyed_by_node_and_scoped() {
         ("budget", DataType::Decimal128(10, 2)),
         ("due_at", DataType::Timestamp(TimeUnit::Microsecond, None)),
         ("sla", DataType::Duration(TimeUnit::Microsecond)),
-        ("owner", DataType::UInt32),
+        (
+            "owner",
+            DataType::FixedSizeBinary(icelatte_wire::arrow::REFERENCE_BYTES),
+        ),
     ] {
         assert!(
             fields.contains(&(attr.to_string(), ty)),
@@ -368,15 +371,12 @@ fn a_snapshot_is_keyed_by_node_and_scoped() {
     assert_eq!(prio.values().as_string::<i32>().value(1), "high");
     let blob = column("blob").as_binary::<i32>();
     assert_eq!(blob.value(1), &[0xDE, 0xAD, 0xBE, 0xEF][..]);
-    assert_eq!(
-        column("owner").as_primitive::<UInt32Type>().value(2),
-        project
-    );
+    assert_eq!(ref_at(column("owner").as_ref(), 2), project);
     assert_eq!(edges_b.num_rows(), 1);
     assert_eq!(
         (
-            edges_b.column(1).as_primitive::<UInt32Type>().value(0),
-            edges_b.column(2).as_primitive::<UInt32Type>().value(0),
+            ref_at(edges_b.column(1).as_ref(), 0),
+            ref_at(edges_b.column(2).as_ref(), 0),
             edges_b.column(3).as_string::<i32>().value(0),
             edges_b.column(4).as_primitive::<UInt32Type>().value(0)
         ),
@@ -384,14 +384,14 @@ fn a_snapshot_is_keyed_by_node_and_scoped() {
     );
     // Scoped: one graph, or a subtree.
     let mut map = TlvMap::new();
-    map.put(R_SUBTREE, u32le(project));
+    map.put(R_SUBTREE, node_handle(project));
     let (_, scoped) = match s.read(FrameType::Snapshot, map) {
         Answer::Arrow(_, batches) => (0, flat(batches)),
         other => panic!("{}", answer_describe(&other)),
     };
     assert_eq!((scoped[0].num_rows(), scoped[1].num_rows()), (3, 1));
     let mut map = TlvMap::new();
-    map.put(R_SUBTREE, u32le(nodes[1]));
+    map.put(R_SUBTREE, node_handle(nodes[1]));
     let (_, scoped) = match s.read(FrameType::Snapshot, map) {
         Answer::Arrow(_, batches) => (0, flat(batches)),
         other => panic!("{}", answer_describe(&other)),
@@ -460,7 +460,7 @@ fn wpt_8_3_a_column_pages_without_dup_or_loss_and_one_schema() {
             assert_eq!(
                 fields,
                 vec![
-                    "node_id:UInt32".to_string(),
+                    "node_id:FixedSizeBinary(16)".to_string(),
                     "k:UInt64".to_string(),
                     "log:Int64".to_string(),
                     "lsn:UInt64".to_string()
@@ -491,7 +491,7 @@ fn wpt_8_3_a_column_pages_without_dup_or_loss_and_one_schema() {
         "one LSN a run of 500"
     );
     assert!(runs[0] > 0, "a committed unit's LSN");
-    let expected: Vec<(u32, u64)> = (0..20_000u64).map(|k| (nodes[0], k)).collect();
+    let expected: Vec<(NodeRef, u64)> = (0..20_000u64).map(|k| (nodes[0], k)).collect();
     assert_eq!(keys, expected, "every cell once, in order");
     assert!(
         frames.windows(2).all(|w| w[0] == w[1]),
@@ -556,7 +556,7 @@ fn wpt_7_1_a_thousand_rows_cross_and_read_back_exactly() {
         })
         .collect();
     let map = tlv(&[
-        (w::NODE, u32le(task)),
+        (w::NODE, node_handle(task)),
         (COL_TABLE_SET, b"task_table".to_vec()),
         (COL_ROWS, icelatte_wire::tlv::encode_list(&rows)),
     ]);
@@ -652,7 +652,7 @@ fn a_row_naming_an_attribute_outside_its_set_is_refused_by_name() {
         icelatte_wire::tlv::encode_list(&[cell.encode()]),
     );
     let map = tlv(&[
-        (w::NODE, u32le(nodes[0])),
+        (w::NODE, node_handle(nodes[0])),
         (COL_TABLE_SET, b"task_table".to_vec()),
         (COL_ROWS, icelatte_wire::tlv::encode_list(&[row.encode()])),
     ]);
@@ -686,15 +686,15 @@ fn node_read_answers_inline_with_every_kind_and_vector_previews() {
         );
     }
     append_cells(&mut s, task, "log", 0, 12, 12);
-    let map = tlv(&[(R_NODE, u32le(task))]);
+    let map = tlv(&[(R_NODE, node_handle(task))]);
     let Answer::Ack(t) = s.read(FrameType::NodeRead, map) else {
         panic!("NODE_READ is an ACK")
     };
-    assert_eq!(t.get_u64(R_NODE), Some(u64::from(task)));
+    assert_eq!(get_node(&t, R_NODE), Some(task));
     assert_eq!(t.get_str(R_GRAPH), Some("pm"));
     assert_eq!(t.get_str(0x006A), Some("task"));
     assert_eq!(t.get_str(0x0069), Some("open"));
-    assert_eq!(t.get_u64(0x00BB), Some(u64::from(project)), "the parent");
+    assert_eq!(get_node(&t, 0x00BB), Some(project), "the parent");
     let wire_epoch = t
         .get_u64(0x00BC)
         .expect("the node's row epoch (SPEC-02 §12.55, DEC-45)");
@@ -731,12 +731,13 @@ fn node_read_answers_inline_with_every_kind_and_vector_previews() {
     assert_eq!((k_of(&head[0]), k_of(&head[3])), (0, 3));
     assert_eq!((k_of(&tail[0]), k_of(&tail[3])), (8, 11));
     // An unknown node is not found; a malformed one is refused by name.
-    let (code, _, _) = error_of(
-        &match s.read(FrameType::NodeRead, tlv(&[(R_NODE, u32le(500))])) {
-            Answer::Refused(f) => f,
-            other => panic!("{}", answer_describe(&other)),
-        },
-    );
+    let (code, _, _) = error_of(&match s.read(
+        FrameType::NodeRead,
+        tlv(&[(R_NODE, node_handle(NodeRef::from_random_bits(500)))]),
+    ) {
+        Answer::Refused(f) => f,
+        other => panic!("{}", answer_describe(&other)),
+    });
     assert_eq!(code, codes::NOT_FOUND);
     let (code, hint, _) = error_of(
         &match s.read(FrameType::NodeRead, tlv(&[(R_NODE, u64le(500))])) {
@@ -749,7 +750,7 @@ fn node_read_answers_inline_with_every_kind_and_vector_previews() {
     s.bye();
     let mut kernel = handle.shutdown().expect("kernel back");
     let ReadReply::Node(view) = kernel
-        .read(0, &ReadOp::NodeRead { node: NodeId(task) })
+        .read(0, &ReadOp::NodeRead { node: task })
         .expect("the node")
     else {
         panic!("NODE_READ answers a node's view")
@@ -782,7 +783,7 @@ fn cursor_kernels_filters_and_the_key_aligned_cursor_cross() {
             })
             .collect();
         let map = tlv(&[
-            (w::NODE, u32le(*node)),
+            (w::NODE, node_handle(*node)),
             (w::ATTR, b"log".to_vec()),
             (COL_CELLS, icelatte_wire::tlv::encode_list(&cells)),
         ]);
@@ -799,7 +800,7 @@ fn cursor_kernels_filters_and_the_key_aligned_cursor_cross() {
                 (w::VALUE, inline(&Value::F64(k as f64 + 0.5))),
             ]);
             let map = tlv(&[
-                (w::NODE, u32le(node)),
+                (w::NODE, node_handle(node)),
                 (w::ATTR, b"reading".to_vec()),
                 (COL_CELLS, icelatte_wire::tlv::encode_list(&[cell])),
             ]);
@@ -818,7 +819,7 @@ fn cursor_kernels_filters_and_the_key_aligned_cursor_cross() {
             other => panic!("CURSOR_OPEN: {}", answer_describe(&other)),
         }
     };
-    let rows = |s: &mut Session, cursor: u64| -> (Vec<(u32, u64)>, Vec<i64>, DataType) {
+    let rows = |s: &mut Session, cursor: u64| -> (Vec<(NodeRef, u64)>, Vec<i64>, DataType) {
         let pages = s.fetch(cursor, None, None).expect("the pages");
         let mut keys = Vec::new();
         let mut values = Vec::new();
@@ -826,10 +827,10 @@ fn cursor_kernels_filters_and_the_key_aligned_cursor_cross() {
         for (_, batch) in pages {
             ty = Some(batch.schema().field(2).data_type().clone());
             let ks = batch.column(1).as_primitive::<UInt64Type>();
-            let ns = batch.column(0).as_primitive::<UInt32Type>();
+            let ns = node_column(batch.column(0).as_ref());
             let vs = batch.column(2).as_primitive::<Int64Type>();
-            for i in 0..batch.num_rows() {
-                keys.push((ns.value(i), ks.value(i)));
+            for (i, node) in ns.iter().enumerate() {
+                keys.push((*node, ks.value(i)));
                 values.push(vs.value(i));
             }
         }
@@ -976,15 +977,15 @@ fn cursor_kernels_filters_and_the_key_aligned_cursor_cross() {
     let mut aligned = Vec::new();
     let mut lsns = Vec::new();
     for (_, batch) in &pages {
-        let ns = batch.column(0).as_primitive::<UInt32Type>();
+        let ns = node_column(batch.column(0).as_ref());
         let ks = batch.column(1).as_primitive::<UInt64Type>();
         let log = batch.column(2).as_primitive::<Int64Type>();
         let log_lsn = batch.column(3).as_primitive::<UInt64Type>();
         let reading = batch.column(4).as_primitive::<Float64Type>();
         let reading_lsn = batch.column(5).as_primitive::<UInt64Type>();
-        for i in 0..batch.num_rows() {
+        for (i, node) in ns.iter().enumerate() {
             aligned.push((
-                ns.value(i),
+                *node,
                 ks.value(i),
                 (!log.is_null(i)).then(|| log.value(i)),
                 (!reading.is_null(i)).then(|| reading.value(i)),
@@ -998,7 +999,7 @@ fn cursor_kernels_filters_and_the_key_aligned_cursor_cross() {
                 if !lsn {
                     lsns.push((
                         attr,
-                        ns.value(i),
+                        ns[i],
                         ks.value(i),
                         if attr == "log" {
                             log_lsn.value(i)
@@ -1070,7 +1071,9 @@ fn cursor_kernels_filters_and_the_key_aligned_cursor_cross() {
                         if let Some(cell) = cell {
                             wanted.push((
                                 if index == 0 { "log" } else { "reading" },
-                                row.node,
+                                kernel
+                                    .reference_of(icelatte_core::ids::NodeId(row.node))
+                                    .expect("a reference"),
                                 row.k,
                                 cell.lsn,
                             ));
@@ -1112,7 +1115,10 @@ fn a_snapshots_long_batches_say_what_the_kernel_holds() {
     append_cells(&mut s, second, "log", 0, 2, 2);
     // A vector attribute no node holds a cell of at `k = 0`: it is in no
     // scalar cell, and its span is listed all the same.
-    let mut map = tlv(&[(w::NODE, u32le(second)), (w::ATTR, b"reading".to_vec())]);
+    let mut map = tlv(&[
+        (w::NODE, node_handle(second)),
+        (w::ATTR, b"reading".to_vec()),
+    ]);
     let cells: Vec<Vec<u8>> = [3.5f64, 4.5]
         .into_iter()
         .enumerate()
@@ -1136,10 +1142,10 @@ fn a_snapshots_long_batches_say_what_the_kernel_holds() {
         6,
         "the edges carry the kind's number too"
     );
-    let cell_lsns: Vec<(u32, String, u64)> = (0..batches[3].num_rows())
+    let cell_lsns: Vec<(NodeRef, String, u64)> = (0..batches[3].num_rows())
         .map(|i| {
             (
-                batches[3].column(0).as_primitive::<UInt32Type>().value(i),
+                ref_at(batches[3].column(0).as_ref(), i),
                 batches[3].column(1).as_string::<i32>().value(i).to_string(),
                 batches[3].column(2).as_primitive::<UInt64Type>().value(i),
             )
@@ -1157,7 +1163,7 @@ fn a_snapshots_long_batches_say_what_the_kernel_holds() {
     // Each LSN is the unit that wrote its cell: the second task's title and
     // its cells were written by different commands, so they carry different
     // LSNs — and every one is a committed unit's.
-    let lsn_of = |node: u32, attr: &str| -> u64 {
+    let lsn_of = |node: NodeRef, attr: &str| -> u64 {
         cell_lsns
             .iter()
             .find(|(n, a, _)| *n == node && a == attr)
@@ -1175,10 +1181,10 @@ fn a_snapshots_long_batches_say_what_the_kernel_holds() {
             .all(|(_, _, lsn)| *lsn > 0 && *lsn <= epoch),
         "{cell_lsns:?}"
     );
-    let spans: Vec<(u32, String, u64, u64, u64)> = (0..batches[4].num_rows())
+    let spans: Vec<(NodeRef, String, u64, u64, u64)> = (0..batches[4].num_rows())
         .map(|i| {
             (
-                batches[4].column(0).as_primitive::<UInt32Type>().value(i),
+                ref_at(batches[4].column(0).as_ref(), i),
                 batches[4].column(1).as_string::<i32>().value(i).to_string(),
                 batches[4].column(2).as_primitive::<UInt64Type>().value(i),
                 batches[4].column(3).as_primitive::<UInt64Type>().value(i),
@@ -1210,7 +1216,7 @@ fn a_snapshots_long_batches_say_what_the_kernel_holds() {
     // LSN, every vector once with its span, each node's row epoch.
     let mut kernel = handle.shutdown().expect("kernel back");
     let ReadReply::Snapshot(view) = kernel
-        .read_as(
+        .read_as_slots(
             0,
             &subject(),
             &ReadOp::Snapshot {
@@ -1223,12 +1229,12 @@ fn a_snapshots_long_batches_say_what_the_kernel_holds() {
     else {
         panic!("SNAPSHOT answers a view")
     };
-    let mut wanted: Vec<(u32, String, u64)> = view
+    let mut wanted: Vec<(NodeRef, String, u64)> = view
         .scalars
         .iter()
         .map(|cell| {
             (
-                cell.node,
+                kernel.reference_of(NodeId(cell.node)).expect("a reference"),
                 view.attributes[&cell.attr].0.as_str().to_string(),
                 cell.lsn,
             )
@@ -1238,7 +1244,15 @@ fn a_snapshots_long_batches_say_what_the_kernel_holds() {
     let mut got = cell_lsns.clone();
     got.sort();
     assert_eq!(got, wanted, "cell for cell, the LSN that wrote it");
-    let mut wanted: Vec<(u32, String, u64, u64, u64)> = view
+    // By node, then by attribute — the node's place in the nodes batch, not
+    // its reference's bytes: the wire's order is compared through it.
+    let place_of = |reference: &NodeRef| -> u32 {
+        kernel
+            .slot_of(reference)
+            .expect("a node of this database")
+            .0
+    };
+    let wanted: Vec<(u32, String, u64, u64, u64)> = view
         .vectors
         .iter()
         .map(|((node, attr), span)| {
@@ -1251,12 +1265,20 @@ fn a_snapshots_long_batches_say_what_the_kernel_holds() {
             )
         })
         .collect();
-    wanted.sort();
-    assert_eq!(spans, wanted, "vector for vector, its span");
+    let got: Vec<(u32, String, u64, u64, u64)> = spans
+        .iter()
+        .map(|(reference, attr, count, first_k, last_k)| {
+            (place_of(reference), attr.clone(), *count, *first_k, *last_k)
+        })
+        .collect();
+    assert_eq!(
+        got, wanted,
+        "vector for vector, its span, by node then attribute"
+    );
     let wanted: Vec<u64> = view.nodes.iter().map(|node| node.epoch).collect();
     assert_eq!(epochs, wanted, "each node's row epoch is the kernel's own");
     assert_eq!(
-        &icelatte_wire::arrow::snapshot_batches(&view).expect("batches")[..],
+        &icelatte_wire::arrow::snapshot_batches(&view, &kernel_names(&kernel)).expect("batches")[..],
         &batches[..],
         "the frame is exactly the state of that epoch, five batches of it"
     );
@@ -1266,8 +1288,8 @@ fn a_snapshots_long_batches_say_what_the_kernel_holds() {
 
 // -- WPT-8.4: blockers ------------------------------------------------------------
 
-fn blockers(s: &mut Session, node: u32) -> Vec<(String, Option<String>, String)> {
-    match s.read(FrameType::Blockers, tlv(&[(R_NODE, u32le(node))])) {
+fn blockers(s: &mut Session, node: NodeRef) -> Vec<(String, Option<String>, String)> {
+    match s.read(FrameType::Blockers, tlv(&[(R_NODE, node_handle(node))])) {
         Answer::Ack(t) => entries_of(&t, X_ENTRY)
             .into_iter()
             .map(|e| {
@@ -1293,7 +1315,7 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
     let fx = database("wpt-8-4");
     let (mut kernel, _) = Kernel::open(&fx.dir, fx.options.clone()).expect("open");
     let project = create(&mut kernel, "project", None);
-    let tasks: Vec<u32> = (0..4)
+    let tasks: Vec<NodeRef> = (0..4)
         .map(|_| create(&mut kernel, "task", Some(project)))
         .collect();
     let [target, guard_source, inhibitor, ready] = [tasks[0], tasks[1], tasks[2], tasks[3]];
@@ -1358,13 +1380,7 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
         FrameType::Ack
     );
     assert_eq!(
-        set_scalar(
-            &mut s,
-            target,
-            "owner",
-            &Value::NodeRef(icelatte_core::ids::NodeId(project)),
-        )
-        .frame_type,
+        set_scalar(&mut s, target, "owner", &Value::NodeRef(project),).frame_type,
         FrameType::Ack
     );
     let list = blockers(&mut s, target);
@@ -1376,7 +1392,7 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
     let edges = &batches[1];
     let guard_edge = (0..edges.num_rows())
         .find(|i| {
-            edges.column(1).as_primitive::<UInt32Type>().value(*i) == guard_source
+            ref_at(edges.column(1).as_ref(), *i) == guard_source
                 && edges.column(3).as_string::<i32>().value(*i) == "GUARD"
         })
         .expect("the guard edge is in the snapshot");
@@ -1403,29 +1419,33 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
     handle.shutdown().expect("kernel back");
 }
 
-fn create(kernel: &mut Kernel, node_type: &str, parent: Option<u32>) -> u32 {
-    match kernel.execute(
+/// A node made through the kernel, named as the kernel names it back: by
+/// its reference (SPEC-01 §19 DEC-70 (1)).
+fn create(kernel: &mut Kernel, node_type: &str, parent: Option<NodeRef>) -> NodeRef {
+    let made = kernel.execute(
         0,
         &subject(),
-        &Command::CreateNode {
+        &icelatte_tx::Command::CreateNode {
+            reference: None,
             graph: key("pm"),
             node_type: key(node_type),
-            parent: parent.map(icelatte_core::ids::NodeId),
+            parent,
             attrs: Vec::new(),
         },
-    ) {
-        Ok(Reply::Created(node)) => node.0,
+    );
+    match made {
+        Ok(icelatte_tx::Reply::Created(node)) => node,
         other => panic!("create: {other:?}"),
     }
 }
 
-fn set(kernel: &mut Kernel, node: u32, attr: &str, value: Value) {
+fn set(kernel: &mut Kernel, node: NodeRef, attr: &str, value: Value) {
     kernel
         .execute(
             0,
             &subject(),
-            &Command::AttrSet {
-                node: icelatte_core::ids::NodeId(node),
+            &icelatte_tx::Command::AttrSet {
+                node,
                 attr: key(attr),
                 value,
             },
@@ -1433,13 +1453,13 @@ fn set(kernel: &mut Kernel, node: u32, attr: &str, value: Value) {
         .expect("set");
 }
 
-fn act(kernel: &mut Kernel, node: u32, transition: &str) {
+fn act(kernel: &mut Kernel, node: NodeRef, transition: &str) {
     kernel
         .execute(
             0,
             &subject(),
-            &Command::Action {
-                node: icelatte_core::ids::NodeId(node),
+            &icelatte_tx::Command::Action {
+                node,
                 transition: key(transition),
                 actor: ActorClass::Human,
                 payload: None,
@@ -1448,14 +1468,14 @@ fn act(kernel: &mut Kernel, node: u32, transition: &str) {
         .expect("act");
 }
 
-fn link(kernel: &mut Kernel, src: u32, dst: u32, kind: u8, guard: Option<GuardParams>) {
+fn link(kernel: &mut Kernel, src: NodeRef, dst: NodeRef, kind: u8, guard: Option<GuardParams>) {
     kernel
         .execute(
             0,
             &subject(),
-            &Command::Link {
-                src: icelatte_core::ids::NodeId(src),
-                dst: icelatte_core::ids::NodeId(dst),
+            &icelatte_tx::Command::Link {
+                src,
+                dst,
                 kind,
                 aux: 0,
                 guard,
@@ -1467,7 +1487,7 @@ fn link(kernel: &mut Kernel, src: u32, dst: u32, kind: u8, guard: Option<GuardPa
 // -- WPT-6.1, WPT-5.5: the window and the cancel ------------------------------------
 
 /// A column of `cells` on one task, written by a session of its own.
-fn a_column(fx: &Fixture, tune: &Tune, cells: u64) -> u32 {
+fn a_column(fx: &Fixture, tune: &Tune, cells: u64) -> NodeRef {
     let mut writer = Session::connect_unnumbered(fx, tune);
     let (_, nodes) = tasks(&mut writer, 1);
     append_cells(&mut writer, nodes[0], "log", 0, cells, 500);
@@ -1506,7 +1526,7 @@ impl Session {
 }
 
 /// The `(node, k)` keys of a page, and its `more` and `remaining` flags.
-fn keys_of(frame: &Frame) -> (Vec<(u32, u64)>, bool, bool) {
+fn keys_of(frame: &Frame) -> (Vec<(NodeRef, u64)>, bool, bool) {
     let (header, batches) = arrow_of(frame);
     let (keys, _) = page_of(&batches[0][0]);
     (keys, flag(&header, A_MORE), flag(&header, A_REMAINING))
@@ -1564,7 +1584,7 @@ fn wpt_6_1_the_server_sends_exactly_what_the_window_allows_until_renewal() {
             s.renew_credit(8);
         }
     }
-    let expected: Vec<(u32, u64)> = (0..6_000u64).map(|k| (task, k)).collect();
+    let expected: Vec<(NodeRef, u64)> = (0..6_000u64).map(|k| (task, k)).collect();
     assert_eq!(keys, expected, "whole, in order, nothing twice");
     assert_eq!(id, id);
     s.bye();
@@ -1644,7 +1664,7 @@ fn wpt_5_5_a_cancel_from_another_connection_ends_a_long_fetch() {
     for (_, batch) in &pages {
         rest.extend(page_of(batch).0);
     }
-    let expected: Vec<(u32, u64)> = (0..6_000u64).map(|k| (task, k)).collect();
+    let expected: Vec<(NodeRef, u64)> = (0..6_000u64).map(|k| (task, k)).collect();
     let mut all = sent.clone();
     all.extend(rest);
     assert_eq!(
@@ -1920,7 +1940,7 @@ fn an_uncovered_node_is_forbidden_by_name_and_reads_are_filtered() {
     let fx = database("read-authz");
     let (mut kernel, _) = Kernel::open(&fx.dir, fx.options.clone()).expect("open");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::SchemaTxn {
@@ -1963,10 +1983,22 @@ fn an_uncovered_node_is_forbidden_by_name_and_reads_are_filtered() {
     let mut bob = scram_arrow(&fx, "bob", "b", 2);
 
     for (ft, map) in [
-        (FrameType::NodeRead, tlv(&[(R_NODE, u32le(pm_nodes[0]))])),
-        (FrameType::Blockers, tlv(&[(R_NODE, u32le(pm_nodes[0]))])),
-        (FrameType::History, tlv(&[(R_NODE, u32le(pm_nodes[0]))])),
-        (FrameType::WatchSub, tlv(&[(0x0072, u32le(pm_nodes[0]))])),
+        (
+            FrameType::NodeRead,
+            tlv(&[(R_NODE, node_handle(pm_nodes[0]))]),
+        ),
+        (
+            FrameType::Blockers,
+            tlv(&[(R_NODE, node_handle(pm_nodes[0]))]),
+        ),
+        (
+            FrameType::History,
+            tlv(&[(R_NODE, node_handle(pm_nodes[0]))]),
+        ),
+        (
+            FrameType::WatchSub,
+            tlv(&[(0x0072, node_handle(pm_nodes[0]))]),
+        ),
     ] {
         let (code, hint, detail) = match bob.read(ft, map) {
             Answer::Refused(f) => error_of(&f),
@@ -1986,10 +2018,7 @@ fn an_uncovered_node_is_forbidden_by_name_and_reads_are_filtered() {
     // over every node's title has that node's cell alone.
     let (_, batches) = snapshot(&mut bob);
     assert_eq!(batches[0].num_rows(), 1, "the hr node only");
-    assert_eq!(
-        batches[0].column(0).as_primitive::<UInt32Type>().value(0),
-        hr_node
-    );
+    assert_eq!(ref_at(batches[0].column(0).as_ref(), 0), hr_node);
     assert_eq!(
         batches[2]
             .column_by_name("title")
@@ -2000,12 +2029,12 @@ fn an_uncovered_node_is_forbidden_by_name_and_reads_are_filtered() {
     );
     let (cursor, _) = bob.open_column("title", None);
     let pages = bob.fetch(cursor, None, None).expect("the pages");
-    let rows: Vec<(u32, String)> = pages
+    let rows: Vec<(NodeRef, String)> = pages
         .iter()
         .flat_map(|(_, b)| {
             (0..b.num_rows()).map(move |i| {
                 (
-                    b.column(0).as_primitive::<UInt32Type>().value(i),
+                    ref_at(b.column(0).as_ref(), i),
                     b.column(2).as_string::<i32>().value(i).to_string(),
                 )
             })

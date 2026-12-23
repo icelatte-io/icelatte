@@ -38,9 +38,31 @@ impl FakeEngine {
     }
 }
 
+/// A node tag of the tests: the handle of the node whose slot is `n` — its
+/// reference (SPEC-02 §12.64 (a)); never a slot in four bytes.
+fn handle(n: u32) -> Vec<u8> {
+    icelatte_wire::handle::Handle::Reference(reference(n)).encode()
+}
+
+/// The reference of the node whose slot is `n`, under the tests' naming.
+fn reference(n: u32) -> icelatte_core::ids::NodeRef {
+    icelatte_core::ids::NodeRef::from_random_bits(u128::from(n))
+}
+
 impl CommandExecutor for FakeEngine {
     fn type_keys(&self) -> Vec<String> {
         self.types.clone()
+    }
+    /// The naming of the tests: a reference's low 32 bits are the slot; node
+    /// 9 is deleted — its slot answers, and no node is alive there.
+    fn slot_of(&self, handle: &icelatte_wire::handle::Handle) -> Option<NodeId> {
+        match handle {
+            icelatte_wire::handle::Handle::Reference(r) => {
+                let slot = u32::try_from(r.as_u128() & 0xFFFF_FFFF).ok()?;
+                (self.nodes.contains(&slot) || slot == 9).then_some(NodeId(slot))
+            }
+            icelatte_wire::handle::Handle::Address(_) => None,
+        }
     }
     fn type_code(&self, type_key: &str) -> Option<u16> {
         let idx = self.types.iter().position(|t| t == type_key)?;
@@ -185,6 +207,58 @@ fn hint_law_unknown_type() {
     assert!(err.hint.contains("project"));
 }
 
+/// A node tag is a handle (SPEC-02 §12.64 (a)): a slot in four bytes is not
+/// one; a reference no node was given is `NOT_FOUND`, naming the address; a
+/// deleted node's is refused by name — the address, never the slot.
+#[test]
+fn a_node_tag_is_a_handle_never_a_slot() {
+    let mut engine = FakeEngine::new();
+    let mut payload = BTreeMap::new();
+    payload.insert(
+        icelatte_wire::commands::tags::NODE,
+        0u32.to_le_bytes().to_vec(),
+    );
+    payload.insert(icelatte_wire::commands::tags::ATTR, b"amount".to_vec());
+    payload.insert(
+        icelatte_wire::commands::tags::VALUE,
+        vec![2, 20, 0, 0, 0, 0, 0, 0, 0],
+    );
+    let err = CommandDispatch::attr_set(&mut engine, &payload, 0.into())
+        .expect_err("four bytes are not a handle");
+    assert_eq!(err.code, codes::INVALID_KEY);
+    assert!(
+        err.detail.contains("a reference is 16 bytes"),
+        "four bytes after the form byte are no reference: {err:?}"
+    );
+
+    let unknown = icelatte_wire::handle::Handle::Reference(reference(77)).encode();
+    payload.insert(icelatte_wire::commands::tags::NODE, unknown);
+    let err = CommandDispatch::attr_set(&mut engine, &payload, 0.into())
+        .expect_err("no node has this reference");
+    assert_eq!(err.code, codes::NOT_FOUND);
+    assert!(
+        err.detail.contains(&format!(
+            "no node has the address `{}`",
+            reference(77).text()
+        )),
+        "{err:?}"
+    );
+    assert!(
+        !err.detail.contains("node 77"),
+        "a slot is in no message: {err:?}"
+    );
+
+    payload.insert(icelatte_wire::commands::tags::NODE, handle(9));
+    let err = CommandDispatch::attr_set(&mut engine, &payload, 0.into())
+        .expect_err("a deleted node is not alive");
+    assert_eq!(err.code, codes::NOT_FOUND);
+    assert!(
+        err.detail
+            .contains(&format!("node `{}` is not alive", reference(9).text())),
+        "{err:?}"
+    );
+}
+
 /// CREATE_NODE with parent + initial attrs: node created, attrs written.
 #[test]
 fn create_node_with_parent_and_attrs() {
@@ -192,10 +266,7 @@ fn create_node_with_parent_and_attrs() {
     let mut payload = BTreeMap::new();
     payload.insert(icelatte_wire::commands::tags::TYPE_KEY, b"task".to_vec());
     // parent = node 0 (project).
-    payload.insert(
-        icelatte_wire::commands::tags::PARENT,
-        0u32.to_le_bytes().to_vec(),
-    );
+    payload.insert(icelatte_wire::commands::tags::PARENT, handle(0));
     // initial attrs: [4]["title"][4][1,0,0,0,?"t"] — value = inline str "t"
     let mut attrs = Vec::new();
     attrs.extend_from_slice(&5u32.to_le_bytes());
@@ -224,10 +295,7 @@ fn containment_rejection_names_expected_type() {
     let mut engine = FakeEngine::new();
     let mut payload = BTreeMap::new();
     payload.insert(icelatte_wire::commands::tags::TYPE_KEY, b"task".to_vec());
-    payload.insert(
-        icelatte_wire::commands::tags::PARENT,
-        1u32.to_le_bytes().to_vec(),
-    );
+    payload.insert(icelatte_wire::commands::tags::PARENT, handle(1));
     let err = CommandDispatch::create_node(&mut engine, &payload, 1, 0.into())
         .expect_err("task under task rejected");
     assert_eq!(err.code, codes::CONTAINMENT);
@@ -238,10 +306,7 @@ fn containment_rejection_names_expected_type() {
 fn hint_law_unknown_attribute() {
     let mut engine = FakeEngine::new();
     let mut payload = BTreeMap::new();
-    payload.insert(
-        icelatte_wire::commands::tags::NODE,
-        0u32.to_le_bytes().to_vec(),
-    );
+    payload.insert(icelatte_wire::commands::tags::NODE, handle(0));
     payload.insert(icelatte_wire::commands::tags::ATTR, b"ghost".to_vec());
     payload.insert(
         icelatte_wire::commands::tags::VALUE,
@@ -257,10 +322,7 @@ fn hint_law_unknown_attribute() {
 fn r7_monotone_rejection_not_monotone_code() {
     let mut engine = FakeEngine::new();
     let mut p1 = BTreeMap::new();
-    p1.insert(
-        icelatte_wire::commands::tags::NODE,
-        0u32.to_le_bytes().to_vec(),
-    );
+    p1.insert(icelatte_wire::commands::tags::NODE, handle(0));
     p1.insert(icelatte_wire::commands::tags::ATTR, b"amount".to_vec());
     p1.insert(
         icelatte_wire::commands::tags::VALUE,
@@ -281,10 +343,7 @@ fn r7_monotone_rejection_not_monotone_code() {
 fn r12_append_only_rejection() {
     let mut engine = FakeEngine::new();
     let mut p1 = BTreeMap::new();
-    p1.insert(
-        icelatte_wire::commands::tags::NODE,
-        0u32.to_le_bytes().to_vec(),
-    );
+    p1.insert(icelatte_wire::commands::tags::NODE, handle(0));
     p1.insert(icelatte_wire::commands::tags::ATTR, b"amount".to_vec());
     p1.insert(
         icelatte_wire::commands::tags::K,
@@ -311,10 +370,7 @@ fn r12_append_only_rejection() {
 fn action_requirements_unmet_lists_rules() {
     let mut engine = FakeEngine::new();
     let mut payload = BTreeMap::new();
-    payload.insert(
-        icelatte_wire::commands::tags::NODE,
-        1u32.to_le_bytes().to_vec(),
-    );
+    payload.insert(icelatte_wire::commands::tags::NODE, handle(1));
     payload.insert(
         icelatte_wire::commands::tags::TRANSITION,
         b"complete".to_vec(),
@@ -336,19 +392,13 @@ fn delete_node_dependents_and_cascade() {
     let mut engine = FakeEngine::new();
     // give node 1 children/deps via the fake (stub counts)
     let mut payload = BTreeMap::new();
-    payload.insert(
-        icelatte_wire::commands::tags::NODE,
-        0u32.to_le_bytes().to_vec(),
-    );
+    payload.insert(icelatte_wire::commands::tags::NODE, handle(0));
     payload.insert(icelatte_wire::commands::tags::CASCADE, vec![0]);
     // FakeEngine delete_node: node 0 has children (nodes 1,2 created in
     // fixture default state) — but our fake just removes directly; the
     // hint path requires the counts, which the real engine computes.
     // Wire-layer test: cascade=false removes a leaf fine.
-    payload.insert(
-        icelatte_wire::commands::tags::NODE,
-        1u32.to_le_bytes().to_vec(),
-    );
+    payload.insert(icelatte_wire::commands::tags::NODE, handle(1));
     CommandDispatch::delete_node(&mut engine, &payload).expect("leaf removed");
     assert!(!engine.nodes.contains(&1));
 }
@@ -358,27 +408,15 @@ fn delete_node_dependents_and_cascade() {
 fn link_cycle_and_unlink() {
     let mut engine = FakeEngine::new();
     let mut link = BTreeMap::new();
-    link.insert(
-        icelatte_wire::commands::tags::SRC,
-        1u32.to_le_bytes().to_vec(),
-    );
-    link.insert(
-        icelatte_wire::commands::tags::DST,
-        0u32.to_le_bytes().to_vec(),
-    );
+    link.insert(icelatte_wire::commands::tags::SRC, handle(1));
+    link.insert(icelatte_wire::commands::tags::DST, handle(0));
     link.insert(icelatte_wire::commands::tags::KIND, vec![4]); // GUARD
     let (eid, _) = CommandDispatch::link(&mut engine, &link, 4).expect("link");
     assert!(eid > 0);
     // cycle: self-loop 0→0 closes a trivial walk
     let mut cyc = BTreeMap::new();
-    cyc.insert(
-        icelatte_wire::commands::tags::SRC,
-        0u32.to_le_bytes().to_vec(),
-    );
-    cyc.insert(
-        icelatte_wire::commands::tags::DST,
-        0u32.to_le_bytes().to_vec(),
-    );
+    cyc.insert(icelatte_wire::commands::tags::SRC, handle(0));
+    cyc.insert(icelatte_wire::commands::tags::DST, handle(0));
     let err = CommandDispatch::link(&mut engine, &cyc, 4).expect_err("cycle");
     assert_eq!(err.code, codes::CYCLE);
     // unlink

@@ -37,8 +37,10 @@ A password is never taken from the command line: a connection string that carrie
 
 ```sh
 icelatte-cli create-node --graph pm --type project title="First project"
-icelatte-cli --format json read-node 1
+icelatte-cli --format json read-node 00000000-0000-4000-8000-000000000001
 ```
+
+A node is named by its *reference* — a UUID in the layout of version 4, drawn by the kernel at the creation and printed by it, or given to it with `--reference`; every command that names a node takes it.
 
 Each invocation is one process that connects, runs, prints and exits. Its exit status is the command's: `0` when it answered, `1` when it was refused, `2` for a usage error, `3` when the connection or the kernel failed.
 
@@ -85,7 +87,7 @@ Through a pipe nothing of this is written: no prompt, no editing, and stdout car
 
 Three things need the session a shell holds:
 
-**A live watch.** `watch sub [--since <lsn>] [--kinds …] [--subtree <id>]` subscribes to events. While the shell is idle it keeps reading the connection, so events committed by *other* sessions print as they happen; `watch unsub <id>` stops it, `watch list` shows the subscriptions. The kinds are `state`, `attr`, `struct`, `action`, `enabled` and `timer`.
+**A live watch.** `watch sub [--since <lsn>] [--kinds …] [--subtree <address>]` subscribes to events. While the shell is idle it keeps reading the connection, so events committed by *other* sessions print as they happen; `watch unsub <id>` stops it, `watch list` shows the subscriptions. The kinds are `state`, `attr`, `struct`, `action`, `enabled` and `timer`.
 
 **A transaction across lines.** `txn begin` on one line, commands on the next lines, `txn rollback` or `txn commit` when ready. A refused command prints its error and returns to the prompt: the shell stays open.
 
@@ -109,7 +111,7 @@ Every cursor is one ascending sequence of `(node, key)`. A cursor narrows its ro
 
 ## Output and values
 
-Data goes to standard output, diagnostics to standard error. A value is parsed against its attribute's declared type — `true`, `42`, `1.5`, `12.34`, text as written, `0x…` bytes, an RFC 3339 timestamp, `1h30m`, `node:<id>`, an enum value, or `{ f0 = 1, f1 = "x" }` for a record — so the same word means what its attribute says.
+Data goes to standard output, diagnostics to standard error. A value is parsed against its attribute's declared type — `true`, `42`, `1.5`, `12.34`, text as written, `0x…` bytes, an RFC 3339 timestamp, `1h30m`, `node:<reference>`, an enum value, or `{ f0 = 1, f1 = "x" }` for a record — so the same word means what its attribute says.
 
 **On a terminal, an answer is laid out for the terminal's width** — `COLUMNS` when it is set, else the terminal's own size. A table wider than the terminal is wrapped column by column, its headers never broken; one whose headers do not fit becomes one block per record. `schema plan` is one card per operation: what it does, its verdict, what it uses and the way out of a refusal. A refusal prints what is wrong on the first line and the detail on the next. The shell reads the width again before each answer, and draws the line being edited again when the terminal is resized. In a pipe, in a file and in JSON nothing is ever wrapped or rearranged: those answers are what a script reads, and they do not change.
 

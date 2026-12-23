@@ -9,7 +9,10 @@ mod common;
 use common::{digest, kernel, key, subject};
 use icelatte_core::ids::NodeId;
 use icelatte_core::value::Value;
-use icelatte_tx::{Command, Kernel, KernelError, Read, ReadReply, Reply, TXN_ABORTED, codes};
+use icelatte_tx::{Kernel, KernelError, ReadReply, TXN_ABORTED, codes};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::path::Path;
 
 const SESSION: u64 = 0;
@@ -17,10 +20,11 @@ const OTHER: u64 = 1;
 
 fn project(kernel: &mut Kernel) -> u32 {
     match kernel
-        .execute(
+        .execute_slots(
             SESSION,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -46,6 +50,7 @@ fn set_title(node: u32, text: &str) -> Command {
 /// have. Returns its refusal.
 fn unknown_type() -> Command {
     Command::CreateNode {
+        reference: None,
         graph: key("pm"),
         node_type: key("no_such_type"),
         parent: None,
@@ -60,7 +65,7 @@ fn shown(text: &str) -> String {
 /// What the state holds as `node`'s title.
 fn the_title(kernel: &mut Kernel, node: u32) -> String {
     match kernel
-        .read(SESSION, &Read::NodeRead { node: NodeId(node) })
+        .read_slots(SESSION, &Read::NodeRead { node: NodeId(node) })
         .expect("the node is read")
     {
         ReadReply::Node(view) => view
@@ -75,7 +80,7 @@ fn the_title(kernel: &mut Kernel, node: u32) -> String {
 /// Fail in `session`: the unknown type, refused `NOT_FOUND`.
 fn failing(kernel: &mut Kernel, session: u64) {
     let err = kernel
-        .execute(session, &subject(), &unknown_type())
+        .execute_slots(session, &subject(), &unknown_type())
         .expect_err("a type the catalog does not have");
     assert_eq!(err.code, codes::NOT_FOUND, "{err:?}");
 }
@@ -93,7 +98,7 @@ fn ended<T: std::fmt::Debug>(result: Result<T, KernelError>, what: &str) -> Kern
 fn begin_and_fail(kernel: &mut Kernel, node: u32) {
     kernel.begin_txn(SESSION).expect("begin");
     kernel
-        .execute(SESSION, &subject(), &set_title(node, "on the scratch"))
+        .execute_slots(SESSION, &subject(), &set_title(node, "on the scratch"))
         .expect("allowed on the scratch");
     failing(kernel, SESSION);
 }
@@ -129,7 +134,7 @@ fn a_failed_txn_stays_ended_until_the_session_ends_it_by_name() {
     // Nothing runs behind the failure — not a command, not a BEGIN — and
     // nothing of it reaches the journal or the state.
     ended(
-        kernel.execute(SESSION, &subject(), &set_title(root, "behind")),
+        kernel.execute_slots(SESSION, &subject(), &set_title(root, "behind")),
         "a failed create_node",
     );
     ended(kernel.begin_txn(SESSION), "a failed create_node");
@@ -166,12 +171,12 @@ fn a_failed_txn_stays_ended_until_the_session_ends_it_by_name() {
 
     // After it, the session transacts as usual: auto-commit, and a txn.
     kernel
-        .execute(SESSION, &subject(), &set_title(root, "after"))
+        .execute_slots(SESSION, &subject(), &set_title(root, "after"))
         .expect("auto-commit again");
     assert_eq!(the_title(&mut kernel, root), shown("after"));
     kernel.begin_txn(SESSION).expect("begin");
     kernel
-        .execute(SESSION, &subject(), &set_title(root, "committed"))
+        .execute_slots(SESSION, &subject(), &set_title(root, "committed"))
         .expect("on the scratch");
     kernel.commit_txn(SESSION).expect("commit");
     assert_eq!(the_title(&mut kernel, root), shown("committed"));
@@ -204,7 +209,7 @@ fn a_rollback_ends_a_failed_txn_and_is_acknowledged() {
     assert_ne!(err.hint, TXN_ABORTED, "{err:?}");
 
     kernel
-        .execute(SESSION, &subject(), &set_title(root, "auto-commit"))
+        .execute_slots(SESSION, &subject(), &set_title(root, "auto-commit"))
         .expect("auto-commit");
     assert_eq!(the_title(&mut kernel, root), shown("auto-commit"));
     kernel.close().expect("close");
@@ -225,7 +230,7 @@ fn a_failure_outside_a_txn_ends_nothing() {
         "no txn, nothing to keep ended"
     );
     kernel
-        .execute(SESSION, &subject(), &set_title(root, "auto-commit"))
+        .execute_slots(SESSION, &subject(), &set_title(root, "auto-commit"))
         .expect("the next command runs as auto-commit");
     assert_eq!(the_title(&mut kernel, root), shown("auto-commit"));
     kernel.begin_txn(SESSION).expect("begin");
@@ -242,16 +247,16 @@ fn the_failed_txn_is_the_session_s_own() {
     // Another session writes, and holds the database's explicit txn, as
     // usual.
     kernel
-        .execute(OTHER, &subject(), &set_title(root, "another session"))
+        .execute_slots(OTHER, &subject(), &set_title(root, "another session"))
         .expect("auto-commit from another session");
     kernel.begin_txn(OTHER).expect("the other session begins");
     kernel
-        .execute(OTHER, &subject(), &set_title(root, "its scratch"))
+        .execute_slots(OTHER, &subject(), &set_title(root, "its scratch"))
         .expect("on its scratch");
 
     // The failed session is still refused.
     ended(
-        kernel.execute(SESSION, &subject(), &set_title(root, "behind")),
+        kernel.execute_slots(SESSION, &subject(), &set_title(root, "behind")),
         "a failed create_node",
     );
     // Its rollback ends its failed txn and touches no other's.
@@ -262,7 +267,7 @@ fn the_failed_txn_is_the_session_s_own() {
         "the other session's txn is still open"
     );
     kernel
-        .execute(OTHER, &subject(), &set_title(root, "still its scratch"))
+        .execute_slots(OTHER, &subject(), &set_title(root, "still its scratch"))
         .expect("still on its scratch");
     kernel.commit_txn(OTHER).expect("the other session commits");
     assert_eq!(the_title(&mut kernel, root), shown("still its scratch"));
@@ -282,11 +287,11 @@ fn two_sessions_may_each_hold_a_failed_txn() {
     assert_eq!(kernel.txn_ended(SESSION), Some("a failed create_node"));
     assert_eq!(kernel.txn_ended(OTHER), Some("a failed create_node"));
     ended(
-        kernel.execute(SESSION, &subject(), &set_title(root, "a")),
+        kernel.execute_slots(SESSION, &subject(), &set_title(root, "a")),
         "a failed create_node",
     );
     ended(
-        kernel.execute(OTHER, &subject(), &set_title(root, "b")),
+        kernel.execute_slots(OTHER, &subject(), &set_title(root, "b")),
         "a failed create_node",
     );
 
@@ -295,7 +300,7 @@ fn two_sessions_may_each_hold_a_failed_txn() {
     assert_eq!(kernel.txn_ended(SESSION), None);
     assert_eq!(kernel.txn_ended(OTHER), Some("a failed create_node"));
     ended(
-        kernel.execute(OTHER, &subject(), &set_title(root, "b")),
+        kernel.execute_slots(OTHER, &subject(), &set_title(root, "b")),
         "a failed create_node",
     );
     ended(
@@ -304,7 +309,7 @@ fn two_sessions_may_each_hold_a_failed_txn() {
     );
     assert_eq!(kernel.txn_ended(OTHER), None);
     kernel
-        .execute(OTHER, &subject(), &set_title(root, "b"))
+        .execute_slots(OTHER, &subject(), &set_title(root, "b"))
         .expect("auto-commit at last");
     assert_eq!(the_title(&mut kernel, root), shown("b"));
 }
@@ -315,10 +320,10 @@ fn a_command_that_never_joins_a_txn_ends_it() {
     let root = project(&mut kernel);
     kernel.begin_txn(SESSION).expect("begin");
     kernel
-        .execute(SESSION, &subject(), &set_title(root, "on the scratch"))
+        .execute_slots(SESSION, &subject(), &set_title(root, "on the scratch"))
         .expect("on the scratch");
     let err = kernel
-        .execute(SESSION, &subject(), &Command::SchemaTxn { ops: Vec::new() })
+        .execute_slots(SESSION, &subject(), &Command::SchemaTxn { ops: Vec::new() })
         .expect_err("SCHEMA_TXN never joins an explicit txn");
     assert_eq!(err.code, codes::INVALID_KEY, "{err:?}");
     assert!(
@@ -327,7 +332,7 @@ fn a_command_that_never_joins_a_txn_ends_it() {
     );
     assert_eq!(kernel.txn_ended(SESSION), Some("a failed schema_txn"));
     ended(
-        kernel.execute(SESSION, &subject(), &set_title(root, "behind")),
+        kernel.execute_slots(SESSION, &subject(), &set_title(root, "behind")),
         "a failed schema_txn",
     );
     kernel.rollback_txn(SESSION).expect("acknowledged");
@@ -360,7 +365,7 @@ fn a_frame_the_host_could_not_read_ends_the_txn() {
         Some("a CreateNode frame the host could not read")
     );
     ended(
-        kernel.execute(SESSION, &subject(), &set_title(root, "behind")),
+        kernel.execute_slots(SESSION, &subject(), &set_title(root, "behind")),
         "a CreateNode frame the host could not read",
     );
     assert_eq!(kernel.last_lsn(), before, "nothing of it was journaled");

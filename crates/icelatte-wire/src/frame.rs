@@ -35,6 +35,9 @@ pub enum FrameType {
     TxnBegin,
     TxnCommit,
     TxnRollback,
+    /// The session's context of addresses (SPEC-02 §12.65): of the address
+    /// book, with the three below — a host that serves none of them says so.
+    Context,
     // write 0x20–0x2F
     CreateNode,
     DeleteNode,
@@ -46,6 +49,10 @@ pub enum FrameType {
     Action,
     Grant,
     Revoke,
+    /// The address book (SPEC-02 §12.65): a node's name, its place, its alias.
+    RenameNode,
+    MoveNode,
+    SetAlias,
     // read/meta 0x30–0x3F
     Snapshot,
     NodeRead,
@@ -101,6 +108,7 @@ impl FrameType {
             FrameType::TxnBegin => 0x10,
             FrameType::TxnCommit => 0x11,
             FrameType::TxnRollback => 0x12,
+            FrameType::Context => 0x13,
             FrameType::CreateNode => 0x20,
             FrameType::DeleteNode => 0x21,
             FrameType::Link => 0x22,
@@ -111,6 +119,9 @@ impl FrameType {
             FrameType::Action => 0x27,
             FrameType::Grant => 0x28,
             FrameType::Revoke => 0x29,
+            FrameType::RenameNode => 0x2A,
+            FrameType::MoveNode => 0x2B,
+            FrameType::SetAlias => 0x2C,
             FrameType::Snapshot => 0x30,
             FrameType::NodeRead => 0x31,
             FrameType::CursorOpen => 0x32,
@@ -155,6 +166,7 @@ impl FrameType {
             0x10 => FrameType::TxnBegin,
             0x11 => FrameType::TxnCommit,
             0x12 => FrameType::TxnRollback,
+            0x13 => FrameType::Context,
             0x20 => FrameType::CreateNode,
             0x21 => FrameType::DeleteNode,
             0x22 => FrameType::Link,
@@ -165,6 +177,9 @@ impl FrameType {
             0x27 => FrameType::Action,
             0x28 => FrameType::Grant,
             0x29 => FrameType::Revoke,
+            0x2A => FrameType::RenameNode,
+            0x2B => FrameType::MoveNode,
+            0x2C => FrameType::SetAlias,
             0x30 => FrameType::Snapshot,
             0x31 => FrameType::NodeRead,
             0x32 => FrameType::CursorOpen,

@@ -19,6 +19,7 @@
 use crate::commands::{CommandError, codes};
 use crate::tlv::{TlvMap, decode_list, encode_list};
 use crate::value;
+use icelatte_core::ids::NodeRef;
 use icelatte_core::value::Value;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
@@ -774,15 +775,15 @@ fn target_of(text: &str) -> Option<GrantTarget> {
         return Key::parse(key).ok().map(GrantTarget::Graph);
     }
     text.strip_prefix("node:")
-        .and_then(|n| n.parse::<u32>().ok())
-        .map(|n| GrantTarget::Node(icelatte_core::ids::NodeId(n)))
+        .and_then(NodeRef::parse_text)
+        .map(GrantTarget::Node)
 }
 
 fn target_text(target: &GrantTarget) -> String {
     match target {
         GrantTarget::Database => "database".to_string(),
         GrantTarget::Graph(key) => format!("graph:{key}"),
-        GrantTarget::Node(node) => format!("node:{}", node.0),
+        GrantTarget::Node(node) => format!("node:{node}"),
     }
 }
 

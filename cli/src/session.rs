@@ -13,7 +13,7 @@ use icelatte_client::read::{
     SnapshotEdge, SnapshotNode, SnapshotVector, Vector as ClientVector, decode_watch_event,
 };
 use icelatte_client::request::{Actor, Guard, Request, Row as ClientRow, Target, Txn, ack_of};
-use icelatte_core::ids::NodeId;
+use icelatte_core::ids::{NodeId, NodeRef};
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::entities::{ActorClass, AttrType, GrantTarget};
 use icelatte_schema::key::Key;
@@ -78,7 +78,7 @@ pub struct StatusInfo {
 pub struct WatchRow {
     pub lsn: u64,
     pub kind: &'static str,
-    pub node: u32,
+    pub node: NodeRef,
     pub transition: Option<String>,
     pub enabled: Option<bool>,
 }
@@ -97,7 +97,7 @@ pub struct LiveWatch {
     pub watch_id: u64,
     pub kinds: Vec<EventKind>,
     pub include_timer: bool,
-    pub subtree: Option<u32>,
+    pub subtree: Option<NodeRef>,
     cursor_lsn: u64,
 }
 
@@ -120,7 +120,7 @@ pub struct LiveEvent {
     pub watch_id: u64,
     pub lsn: u64,
     pub kind: &'static str,
-    pub node: u32,
+    pub node: NodeRef,
     pub transition: Option<String>,
     pub enabled: Option<bool>,
 }
@@ -375,12 +375,14 @@ impl Session {
                         graph,
                         node_type,
                         parent,
+                        reference,
                         attrs,
                     } => {
                         let req = Request::CreateNode {
                             graph: graph.as_str().to_string(),
                             node_type: node_type.as_str().to_string(),
-                            parent: parent.map(|p| p.0),
+                            parent,
+                            reference,
                             attrs: attrs
                                 .into_iter()
                                 .map(|(k, v)| (k.as_str().to_string(), v))
@@ -389,15 +391,12 @@ impl Session {
                         let ack = ack_of(&req.send_with(c).map_err(client_error)?)
                             .map_err(client_error)?;
                         let node = ack.node.ok_or_else(|| {
-                            CliError::Internal("CREATE_NODE ACK carried no node id".into())
+                            CliError::Internal("CREATE_NODE ACK carried no node reference".into())
                         })?;
-                        Reply::Created(NodeId(node))
+                        Reply::Created(node)
                     }
                     Command::DeleteNode { node, cascade } => {
-                        let req = Request::DeleteNode {
-                            node: node.0,
-                            cascade,
-                        };
+                        let req = Request::DeleteNode { node, cascade };
                         let _ = req.send_with(c).map_err(client_error)?;
                         Reply::Ok
                     }
@@ -409,8 +408,8 @@ impl Session {
                         guard,
                     } => {
                         let req = Request::Link {
-                            src: src.0,
-                            dst: dst.0,
+                            src,
+                            dst,
                             kind,
                             aux,
                             guard: guard.map(|g| Guard {
@@ -435,7 +434,7 @@ impl Session {
                     }
                     Command::AttrSet { node, attr, value } => {
                         let req = Request::AttrSet {
-                            node: node.0,
+                            node,
                             attr: attr.as_str().to_string(),
                             value,
                         };
@@ -444,7 +443,7 @@ impl Session {
                     }
                     Command::RowAppend { node, set, rows } => {
                         let req = Request::RowAppend {
-                            node: node.0,
+                            node,
                             table_set: set.as_str().to_string(),
                             rows: rows
                                 .into_iter()
@@ -473,7 +472,7 @@ impl Session {
                     }
                     Command::CellsAppend { node, attr, cells } => {
                         let req = Request::CellsAppend {
-                            node: node.0,
+                            node,
                             attr: attr.as_str().to_string(),
                             cells,
                         };
@@ -496,7 +495,7 @@ impl Session {
                             }
                         };
                         let req = Request::Action {
-                            node: node.0,
+                            node,
                             transition: transition.as_str().to_string(),
                             actor: wire_actor,
                             payload,
@@ -520,12 +519,8 @@ impl Session {
                             node,
                             from,
                             to,
-                            spawned: acted.spawned.into_iter().map(NodeId).collect(),
-                            cancelled: acted
-                                .cancelled
-                                .into_iter()
-                                .map(|(n, reason)| (NodeId(n), reason))
-                                .collect(),
+                            spawned: acted.spawned,
+                            cancelled: acted.cancelled,
                         }
                     }
                     Command::Grant { grant } => {
@@ -572,7 +567,7 @@ impl Session {
                             let tr = Key::parse(&tr).map_err(|e| {
                                 CliError::Internal(format!("ADVANCE_TIME bad transition: {e}"))
                             })?;
-                            fired.push((NodeId(n), tr));
+                            fired.push((n, tr));
                         }
                         Reply::Advanced {
                             to_us: advanced.to_us,
@@ -799,7 +794,7 @@ impl Session {
     pub fn snapshot(
         &mut self,
         graph: Option<Key>,
-        subtree: Option<NodeId>,
+        subtree: Option<NodeRef>,
         at_epoch: Option<u64>,
     ) -> Result<DecodedSnapshot, CliError> {
         match &mut self.backend {
@@ -823,55 +818,68 @@ impl Session {
                         .map(|(k, _)| k.as_str().to_string())
                         .unwrap_or_default()
                 };
+                // The kernel's read model finds a node by its slot; the tool
+                // names it by its reference (SPEC-02 §12.64 (b)).
+                // The session's own view names the node: a node its open
+                // transaction made is in it (SPEC-02 §12.64).
+                let name = |slot: u32| kernel.read_state(0).reference_of(NodeId(slot));
                 let nodes = view
                     .nodes
                     .iter()
-                    .map(|n| SnapshotNode {
-                        node: n.node,
-                        graph: view
-                            .graphs
-                            .get(&n.graph)
-                            .map(|k| k.as_str().to_string())
-                            .unwrap_or_default(),
-                        type_key: n.type_key.as_ref().map(|k| k.as_str().to_string()),
-                        state: n.state_key.as_ref().map(|k| k.as_str().to_string()),
-                        epoch: n.epoch,
-                        parent: n.parent,
+                    .map(|n| {
+                        Ok(SnapshotNode {
+                            node: name(n.node)?,
+                            graph: view
+                                .graphs
+                                .get(&n.graph)
+                                .map(|k| k.as_str().to_string())
+                                .unwrap_or_default(),
+                            type_key: n.type_key.as_ref().map(|k| k.as_str().to_string()),
+                            state: n.state_key.as_ref().map(|k| k.as_str().to_string()),
+                            epoch: n.epoch,
+                            parent: n.parent.map(name).transpose()?,
+                        })
                     })
-                    .collect();
+                    .collect::<Result<_, CliError>>()?;
                 let edges = view
                     .edges
                     .iter()
-                    .map(|e| SnapshotEdge {
-                        edge_id: e.edge_id,
-                        src: e.src,
-                        dst: e.dst,
-                        kind: String::new(),
-                        aux: e.aux,
-                        kind_id: e.kind,
+                    .map(|e| {
+                        Ok(SnapshotEdge {
+                            edge_id: e.edge_id,
+                            src: name(e.src)?,
+                            dst: name(e.dst)?,
+                            kind: String::new(),
+                            aux: e.aux,
+                            kind_id: e.kind,
+                        })
                     })
-                    .collect();
+                    .collect::<Result<_, CliError>>()?;
                 let scalars = view
                     .scalars
                     .iter()
-                    .map(|c| SnapshotCell {
-                        node: c.node,
-                        attr: attr_name(c.attr),
-                        lsn: c.lsn,
-                        value: c.value.clone(),
+                    .map(|c| {
+                        Ok(SnapshotCell {
+                            node: name(c.node)?,
+                            attr: attr_name(c.attr),
+                            lsn: c.lsn,
+                            value: c.value.clone(),
+                        })
                     })
-                    .collect();
+                    .collect::<Result<_, CliError>>()?;
                 let vectors = view
                     .vectors
                     .iter()
-                    .map(|((node, attr), span)| SnapshotVector {
-                        node: *node,
-                        attr: attr_name(*attr),
-                        count: span.count,
-                        first_k: span.first_k,
-                        last_k: span.last_k,
+                    .map(|((node, attr), span)| {
+                        Ok(SnapshotVector {
+                            node: name(*node)?,
+                            attr: attr_name(*attr),
+                            count: span.count,
+                            first_k: span.first_k,
+                            last_k: span.last_k,
+                        })
                     })
-                    .collect();
+                    .collect::<Result<_, CliError>>()?;
                 Ok(DecodedSnapshot {
                     epoch: view.epoch,
                     nodes,
@@ -893,7 +901,7 @@ impl Session {
                         )));
                     }
                     (Some(g), None) => ClientScope::Graph(g.as_str().to_string()),
-                    (None, Some(root)) => ClientScope::Subtree(root.0),
+                    (None, Some(root)) => ClientScope::Subtree(root),
                     (None, None) => ClientScope::All,
                 };
                 ClientRead::snapshot(c, scope, at_epoch)
@@ -903,18 +911,22 @@ impl Session {
         }
     }
 
-    pub fn node_read(&mut self, node: NodeId) -> Result<NodeRead, CliError> {
+    pub fn node_read(&mut self, node: NodeRef) -> Result<NodeRead, CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
                 let ReadReply::Node(view) = kernel.read(0, &Read::NodeRead { node })? else {
                     return Err(CliError::Internal("NODE_READ answered another kind".into()));
                 };
+                // The kernel's slots, named by their references.
+                // The session's own view names the node: a node its open
+                // transaction made is in it (SPEC-02 §12.64).
+                let node = |slot: u32| kernel.read_state(0).reference_of(NodeId(slot));
                 Ok(NodeRead {
-                    node: view.node.node,
+                    node: node(view.node.node)?,
                     graph: view.graph.map(|k| k.as_str().to_string()),
                     type_key: view.node.type_key.map(|k| k.as_str().to_string()),
                     state: view.node.state_key.map(|k| k.as_str().to_string()),
-                    parent: view.node.parent,
+                    parent: view.node.parent.map(node).transpose()?,
                     epoch: view.node.epoch,
                     scalars: view
                         .scalars
@@ -939,12 +951,12 @@ impl Session {
                 let c = client
                     .as_mut()
                     .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
-                ClientRead::node(c, node.0).map_err(client_error)
+                ClientRead::node(c, node).map_err(client_error)
             }
         }
     }
 
-    pub fn blockers(&mut self, node: NodeId) -> Result<Vec<Blocker>, CliError> {
+    pub fn blockers(&mut self, node: NodeRef) -> Result<Vec<Blocker>, CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
                 let ReadReply::Blockers(entries) = kernel.read(0, &Read::Blockers { node })? else {
@@ -963,14 +975,14 @@ impl Session {
                 let c = client
                     .as_mut()
                     .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
-                c.blockers(node.0).map_err(client_error)
+                c.blockers(node).map_err(client_error)
             }
         }
     }
 
     pub fn history(
         &mut self,
-        node: NodeId,
+        node: NodeRef,
         range: Option<(u64, u64)>,
     ) -> Result<Vec<HistoryEntry>, CliError> {
         match &mut self.backend {
@@ -993,7 +1005,7 @@ impl Session {
                 let c = client
                     .as_mut()
                     .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
-                c.history(node.0, range).map_err(client_error)
+                c.history(node, range).map_err(client_error)
             }
         }
     }
@@ -1030,7 +1042,7 @@ impl Session {
                 let wire_selector = match selector {
                     Selector::All => CursorSelector::All,
                     Selector::Graph(g) => CursorSelector::Graph(g.as_str().to_string()),
-                    Selector::Subtree(root) => CursorSelector::Subtree(root.0),
+                    Selector::Subtree(root) => CursorSelector::Subtree(root),
                     Selector::ByState { node_type, state } => CursorSelector::ByState {
                         node_type: node_type.as_str().to_string(),
                         state: state.as_str().to_string(),
@@ -1110,8 +1122,8 @@ impl Session {
                     .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
                 let wire_scope = match scope {
                     KeyScope::KeyType => SharedCursorScope::KeyType,
-                    KeyScope::Subtree(root) => SharedCursorScope::Subtree(root.0),
-                    KeyScope::Node(node) => SharedCursorScope::Node(node.0),
+                    KeyScope::Subtree(root) => SharedCursorScope::Subtree(root),
+                    KeyScope::Node(node) => SharedCursorScope::Node(node),
                 };
                 let opened = c
                     .shared_cursor_open(&SharedCursorOpen {
@@ -1153,19 +1165,25 @@ impl Session {
                         None => window.bytes,
                     },
                 };
-                match kernel.read(0, &Read::CursorFetch { cursor, budget })? {
+                let reply = kernel.read(0, &Read::CursorFetch { cursor, budget })?;
+                // The session's own view names the node: a node its open
+                // transaction made is in it (SPEC-02 §12.64).
+                let name = |slot: u32| kernel.read_state(0).reference_of(NodeId(slot));
+                match reply {
                     ReadReply::Batch(batch) => Ok(CursorPage::Column {
                         attr: batch.schema.attr.as_str().to_string(),
                         rows: batch
                             .rows
                             .into_iter()
-                            .map(|r| ColumnRow {
-                                node: r.node,
-                                k: r.k,
-                                lsn: r.lsn,
-                                value: r.value,
+                            .map(|r| {
+                                Ok(ColumnRow {
+                                    node: name(r.node)?,
+                                    k: r.k,
+                                    lsn: r.lsn,
+                                    value: r.value,
+                                })
                             })
-                            .collect(),
+                            .collect::<Result<_, CliError>>()?,
                         remaining: batch.remaining,
                     }),
                     ReadReply::AlignedBatch(batch) => Ok(CursorPage::Aligned {
@@ -1179,21 +1197,23 @@ impl Session {
                         rows: batch
                             .rows
                             .into_iter()
-                            .map(|r| AlignedRow {
-                                node: r.node,
-                                k: r.k,
-                                cells: r
-                                    .cells
-                                    .into_iter()
-                                    .map(|opt| {
-                                        opt.map(|c| AlignedCell {
-                                            lsn: c.lsn,
-                                            value: c.value,
+                            .map(|r| {
+                                Ok(AlignedRow {
+                                    node: name(r.node)?,
+                                    k: r.k,
+                                    cells: r
+                                        .cells
+                                        .into_iter()
+                                        .map(|opt| {
+                                            opt.map(|c| AlignedCell {
+                                                lsn: c.lsn,
+                                                value: c.value,
+                                            })
                                         })
-                                    })
-                                    .collect(),
+                                        .collect(),
+                                })
                             })
-                            .collect(),
+                            .collect::<Result<_, CliError>>()?,
                         remaining: batch.remaining,
                     }),
                     _ => Err(CliError::Internal(
@@ -1247,7 +1267,7 @@ impl Session {
         &mut self,
         since: Option<u64>,
         kinds: &[EventKind],
-        subtree: Option<NodeId>,
+        subtree: Option<NodeRef>,
         max: Option<usize>,
     ) -> Result<WatchDrain, CliError> {
         match &mut self.backend {
@@ -1255,18 +1275,23 @@ impl Session {
                 let since = since.unwrap_or(0);
                 let events = kernel.watch_events_since(since, max.unwrap_or(usize::MAX));
                 let dropped = kernel.watch_events_dropped();
+                // The subtree's root, resolved to its slot; every node named
+                // back by its reference.
+                let root = subtree.map(|r| kernel.slot_of(&r)).transpose()?;
                 let rows = events
                     .iter()
                     .filter(|e| kinds.is_empty() || kinds.contains(&e.event.kind))
-                    .filter(|e| subtree.is_none_or(|root| kernel.in_subtree(e.event.node, root)))
-                    .map(|e| WatchRow {
-                        lsn: e.lsn,
-                        kind: event_kind_name(e.event.kind),
-                        node: e.event.node.0,
-                        transition: e.event.transition.as_ref().map(|t| t.as_str().to_string()),
-                        enabled: e.event.enabled,
+                    .filter(|e| root.is_none_or(|root| kernel.in_subtree(e.event.node, root)))
+                    .map(|e| {
+                        Ok(WatchRow {
+                            lsn: e.lsn,
+                            kind: event_kind_name(e.event.kind),
+                            node: kernel.reference_of(e.event.node)?,
+                            transition: e.event.transition.as_ref().map(|t| t.as_str().to_string()),
+                            enabled: e.event.enabled,
+                        })
                     })
-                    .collect();
+                    .collect::<Result<_, CliError>>()?;
                 Ok(WatchDrain {
                     since,
                     dropped,
@@ -1293,7 +1318,7 @@ impl Session {
                 let pre_events = c.events();
                 let pre_notices = c.notices();
                 let sub = c
-                    .watch_sub(mask, min_epoch, subtree.map(|n| n.0))
+                    .watch_sub(mask, min_epoch, subtree)
                     .map_err(client_error)?;
                 // A PING round-trip forces the server to flush queued backlog
                 // events before PONG returns; if WATCH_PAUSED arrived, renew
@@ -1377,7 +1402,7 @@ impl Session {
         since: Option<u64>,
         kinds: &[EventKind],
         include_timer: bool,
-        subtree: Option<NodeId>,
+        subtree: Option<NodeRef>,
     ) -> Result<(u64, u64), CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
@@ -1394,14 +1419,18 @@ impl Session {
                         if !kinds.is_empty() && !kinds.contains(&e.event.kind) {
                             continue;
                         }
-                        if subtree.is_some_and(|root| !kernel.in_subtree(e.event.node, root)) {
+                        if subtree.is_some_and(|root| {
+                            kernel
+                                .slot_of(&root)
+                                .is_ok_and(|root| !kernel.in_subtree(e.event.node, root))
+                        }) {
                             continue;
                         }
                         self.pending_events.push(LiveEvent {
                             watch_id,
                             lsn: e.lsn,
                             kind: event_kind_name(e.event.kind),
-                            node: e.event.node.0,
+                            node: kernel.reference_of(e.event.node)?,
                             transition: e.event.transition.as_ref().map(|t| t.as_str().to_string()),
                             enabled: e.event.enabled,
                         });
@@ -1412,7 +1441,7 @@ impl Session {
                     watch_id,
                     kinds: kinds.to_vec(),
                     include_timer,
-                    subtree: subtree.map(|n| n.0),
+                    subtree,
                     cursor_lsn,
                 });
                 Ok((watch_id, current_epoch))
@@ -1428,14 +1457,12 @@ impl Session {
                 if include_timer {
                     mask |= 1u64 << (WireEventKind::Timer as u64);
                 }
-                let sub = c
-                    .watch_sub(mask, since, subtree.map(|n| n.0))
-                    .map_err(client_error)?;
+                let sub = c.watch_sub(mask, since, subtree).map_err(client_error)?;
                 self.watches.push(LiveWatch {
                     watch_id: sub.watch_id,
                     kinds: kinds.to_vec(),
                     include_timer,
-                    subtree: subtree.map(|n| n.0),
+                    subtree,
                     cursor_lsn: sub.current_epoch,
                 });
                 self.collect_client_live()?;
@@ -1505,17 +1532,18 @@ impl Session {
                         if !sub.kinds.is_empty() && !sub.kinds.contains(&e.event.kind) {
                             continue;
                         }
-                        if sub
-                            .subtree
-                            .is_some_and(|root| !kernel.in_subtree(e.event.node, NodeId(root)))
-                        {
+                        if sub.subtree.is_some_and(|root| {
+                            kernel
+                                .slot_of(&root)
+                                .is_ok_and(|root| !kernel.in_subtree(e.event.node, root))
+                        }) {
                             continue;
                         }
                         self.pending_events.push(LiveEvent {
                             watch_id: sub.watch_id,
                             lsn: e.lsn,
                             kind: event_kind_name(e.event.kind),
-                            node: e.event.node.0,
+                            node: kernel.reference_of(e.event.node)?,
                             transition: e.event.transition.as_ref().map(|t| t.as_str().to_string()),
                             enabled: e.event.enabled,
                         });
@@ -1576,7 +1604,7 @@ impl Session {
 
     /// The next `k` of a node's vector: one past its greatest, `0` when it
     /// holds none (SPEC-01 DEC-03: the first cell is `k = 0`).
-    pub fn next_k(&mut self, node: NodeId, attr: &Key) -> Result<u64, CliError> {
+    pub fn next_k(&mut self, node: NodeRef, attr: &Key) -> Result<u64, CliError> {
         let view = self.node_read(node)?;
         Ok(view
             .vectors
@@ -1608,7 +1636,7 @@ fn map_target(target: GrantTarget) -> Target {
     match target {
         GrantTarget::Database => Target::Database,
         GrantTarget::Graph(k) => Target::Graph(k.as_str().to_string()),
-        GrantTarget::Node(n) => Target::Node(n.0),
+        GrantTarget::Node(n) => Target::Node(n),
     }
 }
 
@@ -1659,11 +1687,16 @@ pub fn parse_subject(text: &str) -> Result<Key, CliError> {
     })
 }
 
-/// A node id.
-pub fn parse_node(text: &str) -> Result<NodeId, CliError> {
-    text.parse::<u32>()
-        .map(NodeId)
-        .map_err(|_| CliError::Usage(format!("`{text}` is not a node id (a u32)")))
+/// A node, as a line names it: by its reference — a UUID in version 4's
+/// layout, read by its shape, with no sign before it (SPEC-02 §12.66). An
+/// address — `@alias`, a path — is the sentence's (`T-430.25`).
+pub fn parse_node(text: &str) -> Result<NodeRef, CliError> {
+    NodeRef::parse_text(text).ok_or_else(|| {
+        CliError::Usage(format!(
+            "`{text}` is not a reference: a node is named by its reference, a UUID in \
+             version 4's layout (8-4-4-4-12 hexadecimal digits)"
+        ))
+    })
 }
 
 /// An unsigned number.

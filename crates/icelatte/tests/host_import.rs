@@ -11,7 +11,9 @@ use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_storage::backup::{self, EXPORT_NAME};
-use icelatte_tx::{Command, Kernel, KernelLimits, KernelOptions, Reply, Subject};
+use icelatte_tx::{Kernel, KernelLimits, KernelOptions, Subject};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::path::Path;
 
 /// A scratch directory (TASKS.md T-525): never a name that exists,
@@ -26,6 +28,7 @@ fn key(s: &str) -> Key {
 
 fn options() -> KernelOptions {
     KernelOptions {
+        reference_source: icelatte_tx::state::os_reference_source(),
         limits: KernelLimits {
             journal_max_segment_bytes: 1 << 20,
             watch_buffer_events: 4096,
@@ -101,7 +104,7 @@ fn tiny_schema() -> Vec<SchemaOp> {
 /// Install the tiny schema and write `count` named nodes.
 fn populate(kernel: &mut Kernel, count: usize) {
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: tiny_schema() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: tiny_schema() })
         .expect("schema");
     named(kernel, count);
 }
@@ -109,10 +112,11 @@ fn populate(kernel: &mut Kernel, count: usize) {
 fn named(kernel: &mut Kernel, count: usize) {
     for i in 0..count {
         match kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::CreateNode {
+                    reference: None,
                     graph: key("g"),
                     node_type: key("thing"),
                     parent: None,

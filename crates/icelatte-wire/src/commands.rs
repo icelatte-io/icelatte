@@ -99,6 +99,9 @@ pub trait CommandExecutor {
     fn attr_id(&self, name: &str) -> Option<AttrId>;
     fn attr_keys(&self) -> Vec<String>;
     fn node_alive(&self, node: NodeId) -> bool;
+    /// The slot a handle names — a live node or a dead one; `None` when it
+    /// names none (SPEC-02 §12.66).
+    fn slot_of(&self, handle: &crate::handle::Handle) -> Option<NodeId>;
     fn create_root(&mut self, graph: u16, type_code: u16) -> Option<NodeId>;
     fn create_child(&mut self, parent: NodeId, type_code: u16) -> Option<NodeId>;
     fn child_count(&self, node: NodeId) -> usize;
@@ -132,6 +135,32 @@ pub fn parse_payload(payload: &[u8]) -> Result<BTreeMap<u16, Vec<u8>>, String> {
 pub struct CommandDispatch;
 
 impl CommandDispatch {
+    /// The node a node tag names, and how it was written: a handle (SPEC-02
+    /// §12.64 (a)) resolved at the boundary, before any check (§12.66). What
+    /// is not a handle is `INVALID_KEY`; what names no node is `NOT_FOUND`,
+    /// naming the address. A message names the node as it was written —
+    /// never by its slot.
+    fn node_of(
+        executor: &dyn CommandExecutor,
+        bytes: &[u8],
+        what: &'static str,
+    ) -> Result<(NodeId, String), CommandError> {
+        let handle = crate::handle::Handle::decode(bytes).map_err(|e| CommandError {
+            code: codes::INVALID_KEY,
+            hint: format!("tag {what}: a handle — a form byte, then its payload"),
+            detail: e.to_string(),
+        })?;
+        let named = handle.named();
+        match executor.slot_of(&handle) {
+            Some(node) => Ok((node, named)),
+            None => Err(CommandError {
+                code: codes::NOT_FOUND,
+                hint: "node must exist".into(),
+                detail: format!("no node has the address `{named}`"),
+            }),
+        }
+    }
+
     /// Hint law: unknown name ⇒ hint lists known names (capped 50).
     fn name_hint(kind: &str, name: &str, known: &mut Vec<String>) -> CommandError {
         known.sort();
@@ -167,13 +196,13 @@ impl CommandDispatch {
         };
 
         let node = match payload.get(&tags::PARENT) {
-            Some(bytes) if bytes.len() == 4 => {
-                let parent = NodeId(u32::from_le_bytes(fixed::<4>(bytes)?));
+            Some(bytes) => {
+                let (parent, named) = Self::node_of(executor, bytes, "0x0012 (parent)")?;
                 if !executor.node_alive(parent) {
                     return Err(CommandError {
                         code: codes::NOT_FOUND,
                         hint: "parent must exist".into(),
-                        detail: format!("parent {parent} not found"),
+                        detail: format!("parent `{named}` is not alive"),
                     });
                 }
                 executor
@@ -249,7 +278,7 @@ impl CommandDispatch {
                 detail: "DELETE_NODE without node".into(),
             });
         };
-        let node = NodeId(u32::from_le_bytes(fixed::<4>(bytes)?));
+        let (node, named) = Self::node_of(executor, bytes, "0x0020 (node)")?;
         let cascade = payload
             .get(&tags::CASCADE)
             .map(|b| !b.is_empty() && b[0] != 0)
@@ -262,7 +291,7 @@ impl CommandDispatch {
                 hint: format!(
                     "{children} children, {deps} dependency edges — use cascade or drain first"
                 ),
-                detail: format!("node {node} has dependents"),
+                detail: format!("node `{named}` has dependents"),
             });
         }
         executor
@@ -287,8 +316,8 @@ impl CommandDispatch {
                 detail: "LINK without endpoints".into(),
             });
         };
-        let src = NodeId(u32::from_le_bytes(fixed::<4>(src_b)?));
-        let dst = NodeId(u32::from_le_bytes(fixed::<4>(dst_b)?));
+        let (src, _) = Self::node_of(executor, src_b, "0x0030 (src)")?;
+        let (dst, _) = Self::node_of(executor, dst_b, "0x0031 (dst)")?;
         let kind = payload
             .get(&tags::KIND)
             .map(|b| b[0])
@@ -342,12 +371,12 @@ impl CommandDispatch {
                 detail: "ATTR_SET without node".into(),
             });
         };
-        let node = NodeId(u32::from_le_bytes(fixed::<4>(node_bytes)?));
+        let (node, named) = Self::node_of(executor, node_bytes, "0x0020 (node)")?;
         if !executor.node_alive(node) {
             return Err(CommandError {
                 code: codes::NOT_FOUND,
                 hint: "node must exist".into(),
-                detail: format!("node {node} not found"),
+                detail: format!("node `{named}` is not alive"),
             });
         }
         let attr_name = String::from_utf8_lossy(
@@ -394,7 +423,7 @@ impl CommandDispatch {
                 detail: "CELLS_APPEND without node".into(),
             });
         };
-        let node = NodeId(u32::from_le_bytes(fixed::<4>(node_bytes)?));
+        let node = Self::node_of(executor, node_bytes, "0x0020 (node)")?.0;
         let attr_name = String::from_utf8_lossy(
             payload
                 .get(&tags::ATTR)
@@ -453,7 +482,7 @@ impl CommandDispatch {
                 detail: "ACTION without node".into(),
             });
         };
-        let node = NodeId(u32::from_le_bytes(fixed::<4>(node_bytes)?));
+        let node = Self::node_of(executor, node_bytes, "0x0020 (node)")?.0;
         let tname = String::from_utf8_lossy(
             payload
                 .get(&tags::TRANSITION)
@@ -614,18 +643,11 @@ fn entries_of(payload: &TlvMap, tag: u16, what: &'static str) -> Result<Vec<TlvM
         .collect()
 }
 
-/// `ROW_APPEND {node, table_set, rows}` as the kernel takes it.
+/// `ROW_APPEND {table_set, rows}` as the kernel takes it. The node tag is
+/// a handle (SPEC-02 §12.64 (a)) and is the caller's to resolve.
 pub fn decode_row_append(
     payload: &TlvMap,
-) -> Result<(u32, Key, Vec<icelatte_tx::records::Row>), CommandError> {
-    let node =
-        u32::try_from(one_number::<4>(payload, tags::NODE, "ROW_APPEND: node")?).map_err(|_| {
-            CommandError {
-                code: codes::INVALID_KEY,
-                hint: "ROW_APPEND: node is a u32".into(),
-                detail: String::new(),
-            }
-        })?;
+) -> Result<(Key, Vec<icelatte_tx::records::Row>), CommandError> {
     let set = one_key(payload, column_tags::TABLE_SET, "ROW_APPEND: table_set")?;
     let rows = entries_of(payload, column_tags::ROWS, "ROW_APPEND: rows")?
         .into_iter()
@@ -655,20 +677,14 @@ pub fn decode_row_append(
             Ok(icelatte_tx::records::Row { k_skip, cells })
         })
         .collect::<Result<_, _>>()?;
-    Ok((node, set, rows))
+    Ok((set, rows))
 }
 
-/// `CELLS_APPEND {node, attr, cells}` as the kernel takes it.
+/// `CELLS_APPEND {attr, cells}` as the kernel takes it. The node tag is a
+/// handle (SPEC-02 §12.64 (a)) and is the caller's to resolve.
 pub fn decode_cells_append(
     payload: &TlvMap,
-) -> Result<(u32, Key, Vec<icelatte_tx::records::Cell>), CommandError> {
-    let node = u32::try_from(one_number::<4>(payload, tags::NODE, "CELLS_APPEND: node")?).map_err(
-        |_| CommandError {
-            code: codes::INVALID_KEY,
-            hint: "CELLS_APPEND: node is a u32".into(),
-            detail: String::new(),
-        },
-    )?;
+) -> Result<(Key, Vec<icelatte_tx::records::Cell>), CommandError> {
     let attr = one_key(payload, tags::ATTR, "CELLS_APPEND: attr")?;
     let cells = entries_of(payload, column_tags::CELLS, "CELLS_APPEND: cells")?
         .into_iter()
@@ -679,7 +695,7 @@ pub fn decode_cells_append(
             ))
         })
         .collect::<Result<_, _>>()?;
-    Ok((node, attr, cells))
+    Ok((attr, cells))
 }
 
 #[cfg(test)]
@@ -737,8 +753,7 @@ mod column_tests {
         payload.put(tags::NODE, 9u32.to_le_bytes().to_vec());
         payload.put_str(column_tags::TABLE_SET, "samples");
         payload.put(column_tags::ROWS, encode_list(&rows));
-        let (node, set, decoded) = decode_row_append(&payload).expect("the rows");
-        assert_eq!(node, 9);
+        let (set, decoded) = decode_row_append(&payload).expect("the rows");
         assert_eq!(set, Key::parse("samples").expect("key"));
         assert_eq!(decoded.len(), 2);
         assert_eq!(decoded[0].k_skip, 2);
@@ -774,8 +789,8 @@ mod column_tests {
                 ]),
             ]),
         );
-        let (node, attr, cells) = decode_cells_append(&payload).expect("the cells");
-        assert_eq!((node, attr), (9, Key::parse("temp").expect("key")));
+        let (attr, cells) = decode_cells_append(&payload).expect("the cells");
+        assert_eq!(attr, Key::parse("temp").expect("key"));
         assert_eq!(cells[0], (5, Value::F64(2.0)));
         assert_eq!(cells[1].0, 9);
         assert!(matches!(cells[1].1, Value::Record(_)));
@@ -795,9 +810,9 @@ mod column_tests {
             assert_eq!(err.code, codes::INVALID_KEY);
             assert!(err.hint.contains(hint), "{hint}: {err:?}");
         };
-        refused(&TlvMap::new(), "node");
+        // The node tag is the listener's to read (a handle, `serve::node_tag`);
+        // the decoder's payload is the set and its rows.
         let mut p = TlvMap::new();
-        p.put(tags::NODE, 9u32.to_le_bytes().to_vec());
         refused(&p, "table_set");
         let mut p2 = p.clone();
         p2.put_str(column_tags::TABLE_SET, "samples");
@@ -809,7 +824,7 @@ mod column_tests {
         p.put(column_tags::ROWS, encode_list(&[one_cell]));
         refused(&p, "a cell's value");
         let err = decode_cells_append(&TlvMap::new()).expect_err("refused");
-        assert!(err.hint.contains("node"));
+        assert!(err.hint.contains("attr is required"), "{err:?}");
     }
 }
 

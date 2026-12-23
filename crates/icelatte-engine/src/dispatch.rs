@@ -25,7 +25,7 @@ use crate::algebra::{GuardParams, Kind, evaluate_incoming};
 use crate::blockers::{Blocker, BlockerSet};
 use crate::fsm::{EngineError, FsmRegistry};
 use icelatte_core::arrays::GraphArrays;
-use icelatte_core::ids::{AttrId, KeyIndex, Lsn, NodeId};
+use icelatte_core::ids::{AttrId, KeyIndex, Lsn, NodeId, NodeRef};
 use icelatte_core::value::Value;
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::compile::Compiled;
@@ -86,6 +86,9 @@ pub enum EngineFact {
     /// spawn effect: AddVertex under the acting node, typed correctly.
     AddVertex {
         node: NodeId,
+        /// The created node's reference — derived from the creation's facts
+        /// (`NodeRef::derived`), the same at every replay.
+        reference: NodeRef,
         parent: NodeId,
         node_type: Key,
     },
@@ -149,6 +152,12 @@ pub enum DispatchError {
     UnknownNode {
         node: NodeId,
     },
+    /// A reference no node was ever given — in a payload's `node_ref`: an
+    /// answer, never a panic (the kernel's boundary answers `NOT_FOUND` for
+    /// one in a command before the engine sees it).
+    UnknownReference {
+        reference: NodeRef,
+    },
     /// Node's current state ≠ the transition's `from` (ORDER_CONFLICT family).
     StateMismatch {
         expected_from: Key,
@@ -191,6 +200,9 @@ impl fmt::Display for DispatchError {
             DispatchError::UnknownNodeType { key } => write!(f, "unknown node type `{key}`"),
             DispatchError::UnknownRule { key } => write!(f, "unknown rule `{key}`"),
             DispatchError::UnknownNode { node } => write!(f, "unknown node {}", node.0),
+            DispatchError::UnknownReference { reference } => {
+                write!(f, "no node has the reference {reference}")
+            }
             DispatchError::StateMismatch {
                 expected_from,
                 actual,
@@ -868,10 +880,19 @@ impl Machine {
                     let Some(Value::NodeRef(selected)) = payload else {
                         return Err(DispatchError::MissingBranchSelection);
                     };
-                    let selected = *selected;
+                    let selected =
+                        self.arrays
+                            .slot_of(selected)
+                            .ok_or(DispatchError::UnknownReference {
+                                reference: *selected,
+                            })?;
                     let (_kept, others) = self.xor_branches_of(node, selected)?;
                     for sibling in others {
-                        let reason = format!("select_branch: {selected:?} chosen over {sibling:?}");
+                        let reason = format!(
+                            "select_branch: {} chosen over {}",
+                            self.arrays.text_of(selected),
+                            self.arrays.text_of(sibling)
+                        );
                         match self.plan_cancel_motion(sibling)? {
                             Some((to, code)) => {
                                 check.cancels.push((sibling, reason, Some((to, code))))
@@ -889,7 +910,12 @@ impl Machine {
                     // Cancel ALL XOR siblings of the acting node's decision
                     // parent (reuses select_branch machinery, micro-dec 8).
                     for sibling in self.xor_siblings_via_parents(node) {
-                        let reason = format!("cancel_siblings: superseded by {node:?}");
+                        // The reason names the acting node by its reference
+                        // (SPEC-02 §12.64): a slot is in no reply.
+                        let reason = format!(
+                            "cancel_siblings: superseded by {}",
+                            self.arrays.text_of(node)
+                        );
                         if let Some((to, code)) = self.plan_cancel_motion(sibling)? {
                             check.cancels.push((sibling, reason, Some((to, code))));
                         }
@@ -924,13 +950,23 @@ impl Machine {
         let mut spawned = None;
         let mut cancelled = Vec::new();
         for (instance_of, child_type_code) in &check.spawns {
+            // The child takes the next slot; its reference is derived from the
+            // creation's facts, so a spawn by a guard — derived state, never
+            // journaled — replays to the same node.
+            let slot = self.arrays.id_space().watermark();
+            let reference = self
+                .arrays
+                .reference_of(node)
+                .map(|parent| NodeRef::derived(parent, *child_type_code, slot))
+                .ok_or(DispatchError::UnknownNode { node })?;
             let child = self
                 .arrays
-                .add_child(node, *child_type_code)
+                .add_child(node, *child_type_code, reference)
                 .map_err(|e| DispatchError::Engine(EngineError::Arrays(e)))?;
             self.initialize_node(child)?;
             engine_facts.push(EngineFact::AddVertex {
                 node: child,
+                reference,
                 parent: node,
                 node_type: instance_of.clone(),
             });
@@ -1145,7 +1181,13 @@ impl Machine {
         self.cells
             .iter()
             .find_map(|((node, _, _), cell)| match &cell.value {
-                Value::NodeRef(t) if targets.contains(t) && self.arrays.is_alive(NodeId(*node)) => {
+                Value::NodeRef(t)
+                    if self
+                        .arrays
+                        .slot_of(t)
+                        .is_some_and(|target| targets.contains(&target))
+                        && self.arrays.is_alive(NodeId(*node)) =>
+                {
                     Some(NodeId(*node))
                 }
                 _ => None,

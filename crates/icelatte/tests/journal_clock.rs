@@ -11,7 +11,9 @@ use icelatte_core::ids::NodeId;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{Command, Kernel, Reply, Subject};
+use icelatte_tx::{Kernel, Subject};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::time::{Duration, Instant};
 
 /// A scratch directory (TASKS.md T-525): never a name that exists,
@@ -126,10 +128,11 @@ fn schema() -> Vec<SchemaOp> {
 
 fn create_order(kernel: &mut Kernel) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("g"),
                 node_type: key("order"),
                 parent: None,
@@ -164,7 +167,7 @@ fn run_clock(
     loop {
         if let Some(to_us) = clock.next_tick() {
             let reply = kernel
-                .advance_time(0, &subject(), to_us)
+                .advance_time_slots(0, &subject(), to_us)
                 .unwrap_or_else(|e| panic!("a Host tick is never refused: {e}"));
             assert!(
                 kernel.logical_us() >= to_us,
@@ -231,7 +234,7 @@ fn a_deadline_fires_under_the_host_clock_and_a_restart_continues_where_time_stop
     let mut kernel =
         Kernel::create(&dir, 1, kernel_options(&config, monotonic_clock())).expect("create");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema() })
         .expect("schema");
     let order = create_order(&mut kernel);
     assert_eq!(kernel.logical_us(), 0);

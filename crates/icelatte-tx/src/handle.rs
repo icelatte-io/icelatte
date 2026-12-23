@@ -18,6 +18,7 @@ use crate::error::{KernelError, TxError};
 use crate::kernel::Kernel;
 use crate::lock::SubtreeLockTable;
 use crate::state::Subject;
+use icelatte_core::ids::NodeId;
 use std::sync::mpsc::{Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -25,7 +26,11 @@ use std::thread::JoinHandle;
 type Job = Box<dyn FnOnce(&mut Kernel) + Send + 'static>;
 
 /// One writer outcome: the caller's sequence tag and the command's result.
-pub type Outcome = (u64, Result<crate::command::Reply, KernelError>);
+pub type Outcome = (u64, Result<crate::command::Reply<NodeId>, KernelError>);
+
+/// What a writer hands the pool: its sequence number and the command, every
+/// node already resolved to its slot.
+type Queued = (u64, Command<NodeId>);
 
 /// A kernel on a dedicated sequencer thread.
 pub struct KernelHandle {
@@ -116,7 +121,7 @@ impl Drop for KernelHandle {
 
 /// The conflict domain of a command (ARCHITECTURE §8): the target node, plus
 /// its parent for structure changes.
-pub fn conflict_domain(cmd: &Command) -> Vec<icelatte_core::ids::NodeId> {
+pub fn conflict_domain(cmd: &Command<NodeId>) -> Vec<icelatte_core::ids::NodeId> {
     use Command::*;
     match cmd {
         CreateNode { parent, .. } => parent.iter().copied().collect(),
@@ -138,7 +143,7 @@ pub fn conflict_domain(cmd: &Command) -> Vec<icelatte_core::ids::NodeId> {
 pub struct WriterPool {
     locks: Arc<SubtreeLockTable>,
     outcomes: Arc<Mutex<Vec<Outcome>>>,
-    tx: SyncSender<(u64, Command)>,
+    tx: SyncSender<Queued>,
     join: Vec<JoinHandle<()>>,
 }
 
@@ -151,7 +156,7 @@ impl WriterPool {
     ) -> Result<Self, TxError> {
         let locks = Arc::new(SubtreeLockTable::new());
         let outcomes = Arc::new(Mutex::new(Vec::new()));
-        let (tx, rx) = std::sync::mpsc::sync_channel::<(u64, Command)>(queue_bound.max(1));
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Queued>(queue_bound.max(1));
         let rx = Arc::new(Mutex::new(rx));
         let mut join = Vec::with_capacity(workers.max(1));
         for i in 0..workers.max(1) {
@@ -185,7 +190,7 @@ impl WriterPool {
 
     /// Enqueue a command under its sequence tag (blocks when the queue is
     /// full — backpressure at the sequencing point).
-    pub fn enqueue(&self, seq: u64, cmd: Command) -> Result<(), TxError> {
+    pub fn enqueue(&self, seq: u64, cmd: Command<NodeId>) -> Result<(), TxError> {
         self.tx.send((seq, cmd)).map_err(|_| TxError::Closed)
     }
 
@@ -214,7 +219,7 @@ impl WriterPool {
 }
 
 fn writer_loop(
-    rx: Arc<Mutex<Receiver<(u64, Command)>>>,
+    rx: Arc<Mutex<Receiver<Queued>>>,
     locks: Arc<SubtreeLockTable>,
     handle: Arc<KernelHandle>,
     outcomes: Arc<Mutex<Vec<Outcome>>>,
@@ -237,7 +242,7 @@ fn writer_loop(
         // order is preserved because this writer's next command for the same
         // domain cannot lock until this one releases.
         let outcome = match handle
-            .submit(move |kernel| kernel.execute(0, &Subject::trusted("writer"), &cmd))
+            .submit(move |kernel| kernel.execute_slots(0, &Subject::trusted("writer"), &cmd))
         {
             Ok(rx) => match rx.recv() {
                 Ok(result) => result,

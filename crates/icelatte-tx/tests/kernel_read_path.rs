@@ -24,9 +24,13 @@ use icelatte_engine::algebra::GuardParams;
 use icelatte_engine::dispatch::kinds;
 use icelatte_schema::entities::ActorClass;
 use icelatte_tx::{
-    Budget, CellRow, Command, CursorFilter, GraphView, Kernel, KernelHandle, Read, ReadReply,
-    Reply, Row, Selector, SubtreeLockTable, VectorSpan, codes, shutdown_shared,
+    Budget, CellRow, CursorFilter, GraphView, Kernel, KernelHandle, ReadReply, Row,
+    SubtreeLockTable, VectorSpan, codes, shutdown_shared,
 };
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
+type Selector = icelatte_tx::Selector<NodeId>;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -40,10 +44,11 @@ fn create(
     attrs: Vec<(&str, Value)>,
 ) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent: parent.map(NodeId),
@@ -59,7 +64,7 @@ fn create(
 
 fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -74,7 +79,7 @@ fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
 /// Append `values` to the node's `log` vector, one row each.
 fn log_rows(kernel: &mut Kernel, node: NodeId, values: &[i64]) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -93,7 +98,7 @@ fn log_rows(kernel: &mut Kernel, node: NodeId, values: &[i64]) {
 }
 
 fn read(kernel: &mut Kernel, read: &Read) -> ReadReply {
-    kernel.read(0, read).expect("read succeeds")
+    kernel.read_slots(0, read).expect("read succeeds")
 }
 
 fn snapshot(kernel: &mut Kernel) -> GraphView {
@@ -200,7 +205,7 @@ fn column_reads_equal_the_engine_store_in_every_layer_state() {
     let dir = test_dir("parity");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let mut tasks = Vec::new();
@@ -225,7 +230,13 @@ fn column_reads_equal_the_engine_store_in_every_layer_state() {
             "due_at",
             Value::Timestamp(1_700_000_000_000_000 + i),
         );
-        set(&mut kernel, task, "owner", Value::NodeRef(project));
+        let project_reference = kernel.reference_of(project).unwrap();
+        set(
+            &mut kernel,
+            task,
+            "owner",
+            Value::NodeRef(project_reference),
+        );
         set(
             &mut kernel,
             task,
@@ -282,7 +293,7 @@ fn column_reads_equal_the_engine_store_in_every_layer_state() {
     );
     log_rows(&mut kernel, late, &[7, 8, 9]);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -313,7 +324,7 @@ fn populated(
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let nodes = (0..tasks)
@@ -372,7 +383,7 @@ fn wpt_8_1_snapshot_is_one_committed_epoch_under_concurrent_writers() {
                             value,
                         };
                         handle
-                            .submit(move |kernel| kernel.execute(0, &subject(), &cmd))
+                            .submit(move |kernel| kernel.execute_slots(0, &subject(), &cmd))
                             .expect("submit")
                             .recv()
                             .expect("receipt")
@@ -389,7 +400,7 @@ fn wpt_8_1_snapshot_is_one_committed_epoch_under_concurrent_writers() {
     while writers.iter().any(|w| !w.is_finished()) {
         let view = match handle
             .submit(|kernel| {
-                kernel.read(
+                kernel.read_slots(
                     0,
                     &Read::Snapshot {
                         graph: None,
@@ -499,7 +510,7 @@ fn wpt_8_2_time_travel_returns_the_exact_older_view_and_leaves_live_state_alone(
     let third = create(&mut kernel, "task", Some(project.0), vec![]);
     tasks.push(third);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -541,7 +552,7 @@ fn wpt_8_2_time_travel_returns_the_exact_older_view_and_leaves_live_state_alone(
 
     // Bounds.
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::Snapshot {
                 graph: None,
@@ -559,7 +570,7 @@ fn wpt_8_2_time_travel_returns_the_exact_older_view_and_leaves_live_state_alone(
     let retained = kernel.manifest().created_lsn;
     assert!(retained >= epoch_b, "the checkpoint is at or after epoch B");
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::Snapshot {
                 graph: None,
@@ -603,7 +614,7 @@ fn wpt_8_3_cursor_pages_a_million_cells_in_order_with_one_schema() {
     let dir = test_dir("wpt_8_3");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let mut tasks = Vec::new();
@@ -746,7 +757,7 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
     let [target, guard_source, inhibitor, ready] = [tasks[0], tasks[1], tasks[2], tasks[3]];
     for node in [target, guard_source, inhibitor] {
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::Action {
@@ -760,7 +771,7 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
     }
     // GUARD from guard_source: sigma `failed` (not reached) → pending.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -774,7 +785,7 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
         .expect("guard edge");
     // INHIBIT from inhibitor: the source is not success-terminal → active.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -797,13 +808,14 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
         blockers.iter().any(|(k, d)| k == "pending_guard"
             && d.contains("auto_done")
             && d.contains("failed")
-            && d.contains(&format!("source {}", guard_source.0))),
+            && d.contains(&format!("source {}", common::named(&kernel, guard_source)))),
         "the guard names its transition, its sigma and its source: {blockers:?}"
     );
     assert!(
-        blockers
-            .iter()
-            .any(|(k, d)| k == "inhibited" && d.contains(&format!("by source {}", inhibitor.0))),
+        blockers.iter().any(|(k, d)| {
+            k == "inhibited"
+                && d.contains(&format!("by source {}", common::named(&kernel, inhibitor)))
+        }),
         "the inhibition names its source: {blockers:?}"
     );
     assert!(
@@ -822,7 +834,13 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
 
     // Remove them one at a time and watch the entries leave.
     set(&mut kernel, target, "amount", Value::I64(20));
-    set(&mut kernel, target, "owner", Value::NodeRef(project));
+    let project_reference = kernel.reference_of(project).unwrap();
+    set(
+        &mut kernel,
+        target,
+        "owner",
+        Value::NodeRef(project_reference),
+    );
     let after_rules = blocker_kinds(&mut kernel, target);
     assert!(
         !after_rules.iter().any(|(k, _)| k == "unmet_rule"),
@@ -844,7 +862,7 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
     let guard_edge = edge_from(&kernel, guard_source);
     let inhibit_edge = edge_from(&kernel, inhibitor);
     kernel
-        .execute(0, &subject(), &Command::Unlink { edge: guard_edge })
+        .execute_slots(0, &subject(), &Command::Unlink { edge: guard_edge })
         .expect("unlink the guard");
     let after_guard = blocker_kinds(&mut kernel, target);
     assert!(
@@ -857,7 +875,7 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
     );
 
     kernel
-        .execute(0, &subject(), &Command::Unlink { edge: inhibit_edge })
+        .execute_slots(0, &subject(), &Command::Unlink { edge: inhibit_edge })
         .expect("unlink the inhibitor");
     assert!(
         blocker_kinds(&mut kernel, target).is_empty(),
@@ -865,7 +883,7 @@ fn wpt_8_4_blockers_name_guard_inhibition_and_unmet_rule_then_empty() {
     );
     // And the action that was blocked now fires.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -1065,7 +1083,7 @@ fn node_read_returns_scalars_records_and_vector_previews() {
     );
 
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::NodeRead {
                 node: NodeId(9_999),
@@ -1083,7 +1101,7 @@ fn history_lists_the_nodes_events_in_lsn_order_with_authors() {
     log_rows(&mut kernel, task, &[1, 2]);
     log_rows(&mut kernel, other, &[9]);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -1096,7 +1114,7 @@ fn history_lists_the_nodes_events_in_lsn_order_with_authors() {
         )
         .expect("link");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -1108,7 +1126,7 @@ fn history_lists_the_nodes_events_in_lsn_order_with_authors() {
         )
         .expect_err("spawn_sub is human-only");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -1121,7 +1139,7 @@ fn history_lists_the_nodes_events_in_lsn_order_with_authors() {
         .expect("spawn");
     let child = kernel.state().arrays().children_of(task)[0];
     kernel
-        .execute(0, &subject(), &Command::Unlink { edge: 0 })
+        .execute_slots(0, &subject(), &Command::Unlink { edge: 0 })
         .expect("unlink");
 
     let events = match read(
@@ -1157,7 +1175,7 @@ fn history_lists_the_nodes_events_in_lsn_order_with_authors() {
     assert!(
         events[0]
             .detail
-            .contains(&format!("under node {}", project.0)),
+            .contains(&format!("under node {}", common::named(&kernel, project))),
         "{}",
         events[0].detail
     );
@@ -1174,7 +1192,9 @@ fn history_lists_the_nodes_events_in_lsn_order_with_authors() {
     );
     assert!(
         events[4].detail.contains("to node")
-            && events[4].detail.contains(&format!("node {}", other.0))
+            && events[4]
+                .detail
+                .contains(&format!("node {}", common::named(&kernel, other)))
     );
     assert!(events[5].detail.contains("spawn_sub") && events[5].detail.contains("open → running"));
     assert_eq!(
@@ -1222,7 +1242,7 @@ fn cursors_belong_to_their_session_and_expire_after_their_idle_ttl() {
     let mut kernel =
         Kernel::create(&dir, 1, options_with(Arc::clone(&clock))).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(
@@ -1236,7 +1256,7 @@ fn cursors_belong_to_their_session_and_expire_after_their_idle_ttl() {
     // Cursors are session-scoped: a cursor opened under session 7 is
     // invisible to session 0.
     let mine = match kernel
-        .read(
+        .read_slots(
             7,
             &Read::CursorOpen {
                 attr: key("log"),
@@ -1251,7 +1271,7 @@ fn cursors_belong_to_their_session_and_expire_after_their_idle_ttl() {
         other => panic!("{other:?}"),
     };
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorFetch {
                 cursor: mine,
@@ -1275,7 +1295,7 @@ fn cursors_belong_to_their_session_and_expire_after_their_idle_ttl() {
     // Within the ttl a fetch works and refreshes the idle timer.
     clock.fetch_add(ttl_us, std::sync::atomic::Ordering::Relaxed);
     kernel
-        .read(
+        .read_slots(
             7,
             &Read::CursorFetch {
                 cursor: mine,
@@ -1285,7 +1305,7 @@ fn cursors_belong_to_their_session_and_expire_after_their_idle_ttl() {
         .expect("still alive at exactly the ttl");
     clock.fetch_add(ttl_us, std::sync::atomic::Ordering::Relaxed);
     kernel
-        .read(
+        .read_slots(
             7,
             &Read::CursorFetch {
                 cursor: mine,
@@ -1297,7 +1317,7 @@ fn cursors_belong_to_their_session_and_expire_after_their_idle_ttl() {
     // Idle past the ttl: gone, with a telling hint.
     clock.fetch_add(ttl_us + 1, std::sync::atomic::Ordering::Relaxed);
     let err = kernel
-        .read(
+        .read_slots(
             7,
             &Read::CursorFetch {
                 cursor: mine,
@@ -1326,7 +1346,7 @@ fn cursors_belong_to_their_session_and_expire_after_their_idle_ttl() {
     };
     // A budget without rows is a malformed request, not an empty page.
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorFetch {
                 cursor: again,
@@ -1340,7 +1360,7 @@ fn cursors_belong_to_their_session_and_expire_after_their_idle_ttl() {
     assert_eq!(err.code, codes::INVALID_KEY);
     read(&mut kernel, &Read::CursorClose { cursor: again });
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorFetch {
                 cursor: again,
@@ -1432,7 +1452,7 @@ fn selectors_and_filters_refuse_what_they_cannot_mean() {
 
     // Unknown names and malformed filters are refusals with the hint law.
     let open = |kernel: &mut Kernel, attr: &str, selector: Selector, filter: CursorFilter| {
-        kernel.read(
+        kernel.read_slots(
             0,
             &Read::CursorOpen {
                 attr: key(attr),
@@ -1496,7 +1516,7 @@ fn selectors_and_filters_refuse_what_they_cannot_mean() {
     .expect_err("string bounds on an i64 column");
     assert_eq!(err.code, codes::SCHEMA);
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::Snapshot {
                 graph: Some(key("no_graph")),
@@ -1507,7 +1527,7 @@ fn selectors_and_filters_refuse_what_they_cannot_mean() {
         .expect_err("unknown graph");
     assert!(err.hint.contains("known graphs: pm"), "{err}");
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::Snapshot {
                 graph: None,
@@ -1546,7 +1566,7 @@ fn a_snapshot_scopes_to_a_graph_or_subtree_and_reads_your_own_txn() {
     assert_eq!(whole.nodes.len(), 5, "project + 3 tasks + child");
     assert_eq!(whole.edges.len(), 0);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -1559,7 +1579,7 @@ fn a_snapshot_scopes_to_a_graph_or_subtree_and_reads_your_own_txn() {
         )
         .expect("link");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -1623,7 +1643,7 @@ fn a_snapshot_scopes_to_a_graph_or_subtree_and_reads_your_own_txn() {
     // the live state.
     kernel.begin_txn(5).expect("begin");
     kernel
-        .execute(
+        .execute_slots(
             5,
             &subject(),
             &Command::AttrSet {
@@ -1634,7 +1654,7 @@ fn a_snapshot_scopes_to_a_graph_or_subtree_and_reads_your_own_txn() {
         )
         .expect("in txn");
     let mine = match kernel
-        .read(
+        .read_slots(
             5,
             &Read::Snapshot {
                 graph: None,
@@ -1648,7 +1668,7 @@ fn a_snapshot_scopes_to_a_graph_or_subtree_and_reads_your_own_txn() {
         other => panic!("{other:?}"),
     };
     let others = match kernel
-        .read(
+        .read_slots(
             9,
             &Read::Snapshot {
                 graph: None,
@@ -1680,7 +1700,7 @@ fn a_snapshot_scopes_to_a_graph_or_subtree_and_reads_your_own_txn() {
 
 fn cells_append(kernel: &mut Kernel, node: NodeId, attr: &str, cells: Vec<(u64, Value)>) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CellsAppend {
@@ -1836,7 +1856,7 @@ fn t425_history_shows_guard_mirror_and_advance_time_guard_firings_live_and_reope
 
     // Add engine-only `lag_done` transition (running -> done, no actors).
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::SchemaTxn {
@@ -1860,10 +1880,11 @@ fn t425_history_shows_guard_mirror_and_advance_time_guard_firings_live_and_reope
 
     // Mirror target: a project node that mirrors `source`'s state.
     let echo = match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -1879,7 +1900,7 @@ fn t425_history_shows_guard_mirror_and_advance_time_guard_firings_live_and_reope
     // Move tasks to `running`.
     for n in [source, guard_target, lag_target] {
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::Action {
@@ -1894,7 +1915,7 @@ fn t425_history_shows_guard_mirror_and_advance_time_guard_firings_live_and_reope
 
     // Immediate guard: source `failed` -> fires `auto_done` on `guard_target`.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -1908,7 +1929,7 @@ fn t425_history_shows_guard_mirror_and_advance_time_guard_firings_live_and_reope
         .expect("guard link");
     // Mirror: source state copies onto `echo`.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -1922,7 +1943,7 @@ fn t425_history_shows_guard_mirror_and_advance_time_guard_firings_live_and_reope
         .expect("mirror link");
     // Lagged guard: source `failed` + 50 ms lag -> fires `lag_done` on `lag_target`.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -1943,7 +1964,7 @@ fn t425_history_shows_guard_mirror_and_advance_time_guard_firings_live_and_reope
     // Trigger source -> `failed`: fires `guard_target` immediately, mirrors `echo`,
     // and arms the 50 ms guard lag on `lag_target`.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -1958,14 +1979,14 @@ fn t425_history_shows_guard_mirror_and_advance_time_guard_firings_live_and_reope
     // Advance time 20 ms (lag not elapsed -> 0 fired), then 100 ms (guard fires
     // `lag_done` on `lag_target` and MUST be reported in `Reply::Advanced::fired`!).
     match kernel
-        .advance_time(0, &subject(), 20_000)
+        .advance_time_slots(0, &subject(), 20_000)
         .expect("advance 20ms")
     {
         Reply::Advanced { fired, .. } => assert!(fired.is_empty(), "not due yet: {fired:?}"),
         other => panic!("{other:?}"),
     }
     match kernel
-        .advance_time(0, &subject(), 100_000)
+        .advance_time_slots(0, &subject(), 100_000)
         .expect("advance 100ms")
     {
         Reply::Advanced { to_us, fired } => {
@@ -2161,11 +2182,11 @@ fn a_read_that_names_a_node_that_is_not_there_is_not_found() {
             },
         ),
     ] {
-        let err = kernel.read(0, &read).expect_err(said);
+        let err = kernel.read_slots(0, &read).expect_err(said);
         assert_eq!(err.code, codes::NOT_FOUND, "{said}: {err}");
         assert_eq!(
             (err.hint.as_str(), err.detail.as_str()),
-            ("node must exist", "node 999 not found"),
+            ("node must exist", "node slot 999 (no reference) not found"),
             "{said} names the node"
         );
     }

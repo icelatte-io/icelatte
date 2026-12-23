@@ -12,8 +12,13 @@
 //!   change) bumps that node's epoch by exactly 1.
 //! - CSR target lists are strictly ascending (binary-searchable); edge CSR
 //!   entries reference live edges only.
+//! - every slot holds one node's reference, and a reference names one slot
+//!   (SPEC-01 §19 DEC-70 (1); SPEC-03 §9.17 (c)): the reference is the
+//!   identifier a caller names a node by, the slot the kernel's own locater.
 
-use crate::ids::{EdgeId, Epoch, GraphId, IdSpaceError, NO_PARENT, NodeId, NodeIdSpace};
+use std::collections::HashMap;
+
+use crate::ids::{EdgeId, Epoch, GraphId, IdSpaceError, NO_PARENT, NodeId, NodeIdSpace, NodeRef};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArrayError {
@@ -42,6 +47,12 @@ pub enum ArrayError {
         node: NodeId,
     },
     EdgeAlreadyDead(EdgeId),
+    /// A reference another node holds — alive or deleted, a reference is
+    /// never given twice (SPEC-01 §19 DEC-70 (1)).
+    ReferenceHeld(NodeRef),
+    /// A node's reference is not one: the nil UUID, or another layout than
+    /// version 4's.
+    ReferenceNotVersion4(NodeRef),
 }
 
 impl std::fmt::Display for ArrayError {
@@ -73,6 +84,10 @@ impl std::fmt::Display for ArrayError {
             ArrayError::EdgeNotFound(e) => write!(f, "edge {e} not found"),
             ArrayError::SelfLoop { node } => write!(f, "self-loop on node {node}"),
             ArrayError::EdgeAlreadyDead(e) => write!(f, "edge {e} already removed"),
+            ArrayError::ReferenceHeld(r) => write!(f, "the reference {r} is held by a node"),
+            ArrayError::ReferenceNotVersion4(r) => {
+                write!(f, "the reference {r} is not a UUID in version 4's layout")
+            }
         }
     }
 }
@@ -115,6 +130,8 @@ pub struct RawArrays {
     pub dep_in_tgt: Vec<u32>,
     /// `(src, dst, kind, aux, alive)` per edge, edge_id == index.
     pub edges: Vec<(u32, u32, u8, u32, u8)>,
+    /// `reference[u8·16·V]` (SPEC-03 §9.17 (c)): each node's reference.
+    pub reference: Vec<[u8; 16]>,
 }
 
 /// Structural SoA/CSR arrays. `V` = id-space watermark; all per-node vectors
@@ -139,6 +156,10 @@ pub struct GraphArrays {
     dep_in_tgt: Vec<EdgeId>,
     // Edge table; edge_id == index.
     edges: Vec<EdgeRec>,
+    // The reference of each slot, and its inverse — the view from a reference
+    // to its slot. Both are rebuilt together at a snapshot restore.
+    reference: Vec<NodeRef>,
+    ref_index: HashMap<NodeRef, u32>,
 }
 
 impl GraphArrays {
@@ -160,6 +181,8 @@ impl GraphArrays {
             dep_in_off: vec![0; v + 1],
             dep_in_tgt: Vec::new(),
             edges: Vec::new(),
+            reference: vec![NodeRef::NIL; v],
+            ref_index: HashMap::new(),
         }
     }
 
@@ -192,6 +215,55 @@ impl GraphArrays {
         self.child_off.push(self.child_tgt.len() as u64);
         self.dep_out_off.push(self.dep_out_tgt.len() as u64);
         self.dep_in_off.push(self.dep_in_tgt.len() as u64);
+        self.reference.push(NodeRef::NIL);
+    }
+
+    /// The reference of a node — `None` for a slot no node was ever given.
+    pub fn reference_of(&self, id: NodeId) -> Option<NodeRef> {
+        self.reference.get(id.0 as usize).copied()
+    }
+
+    /// How a node is named in a message: its reference's text — a slot is
+    /// named by no reply (SPEC-02 §12.64). A slot no creation gave a
+    /// reference is said to be one: an invariant, never an answer.
+    pub fn text_of(&self, id: NodeId) -> String {
+        match self.reference_of(id) {
+            Some(reference) if !reference.is_nil() => reference.text(),
+            _ => format!("slot {} (no reference)", id.0),
+        }
+    }
+
+    /// Every slot's reference, in slot order — what a checkpoint carries
+    /// and what the reference table is loaded from.
+    pub fn references(&self) -> &[NodeRef] {
+        &self.reference
+    }
+
+    /// The slot a reference names — alive or deleted; `None` when no node
+    /// was ever given it. The liveness is the caller's to read.
+    pub fn slot_of(&self, reference: &NodeRef) -> Option<NodeId> {
+        self.ref_index.get(reference).map(|&s| NodeId(s))
+    }
+
+    /// Does a node — alive or deleted — hold this reference?
+    pub fn holds_reference(&self, reference: &NodeRef) -> bool {
+        self.ref_index.contains_key(reference)
+    }
+
+    fn check_reference(&self, reference: NodeRef) -> Result<(), ArrayError> {
+        if !reference.is_version4() {
+            return Err(ArrayError::ReferenceNotVersion4(reference));
+        }
+        if self.ref_index.contains_key(&reference) {
+            return Err(ArrayError::ReferenceHeld(reference));
+        }
+        Ok(())
+    }
+
+    fn set_reference(&mut self, id: NodeId, reference: NodeRef) {
+        let idx = id.0 as usize;
+        self.reference[idx] = reference;
+        self.ref_index.insert(reference, id.0);
     }
 
     fn alive_node(&self, id: NodeId) -> Result<usize, ArrayError> {
@@ -225,8 +297,15 @@ impl GraphArrays {
 
     // -- structural mutations ------------------------------------------------
 
-    /// Add a root of the composition forest (its own graph subset).
-    pub fn add_root(&mut self, graph: GraphId, node_type: u16) -> Result<NodeId, ArrayError> {
+    /// Add a root of the composition forest (its own graph subset), with
+    /// its reference — the node's identifier, checked before a slot is spent.
+    pub fn add_root(
+        &mut self,
+        graph: GraphId,
+        node_type: u16,
+        reference: NodeRef,
+    ) -> Result<NodeId, ArrayError> {
+        self.check_reference(reference)?;
         let id = self.space.allocate()?;
         self.grow_for();
         let idx = id.0 as usize;
@@ -235,11 +314,19 @@ impl GraphArrays {
         self.graph[idx] = graph;
         self.node_type[idx] = node_type;
         self.epoch[idx] = Epoch(1); // creation is the first mutation
+        self.set_reference(id, reference);
         Ok(id)
     }
 
-    /// Add a child under `parent` (composition edge, same graph, epoch bumps).
-    pub fn add_child(&mut self, parent: NodeId, node_type: u16) -> Result<NodeId, ArrayError> {
+    /// Add a child under `parent` (composition edge, same graph, epoch bumps),
+    /// with its reference.
+    pub fn add_child(
+        &mut self,
+        parent: NodeId,
+        node_type: u16,
+        reference: NodeRef,
+    ) -> Result<NodeId, ArrayError> {
+        self.check_reference(reference)?;
         let p = self.alive_node(parent).map_err(|e| match e {
             ArrayError::NodeNotFound(_) => ArrayError::ParentNotFound(parent),
             ArrayError::NodeDead(_) => ArrayError::ParentDead(parent),
@@ -253,6 +340,8 @@ impl GraphArrays {
         self.graph[idx] = self.graph[p];
         self.node_type[idx] = node_type;
         self.epoch[idx] = Epoch(1);
+
+        self.set_reference(id, reference);
 
         // Composition CSR insert for the parent.
         self.touch(parent);
@@ -501,6 +590,7 @@ impl GraphArrays {
                 .iter()
                 .map(|e| (e.src.0, e.dst.0, e.kind, e.aux, u8::from(e.alive)))
                 .collect(),
+            reference: self.reference.iter().map(|r| r.0).collect(),
         }
     }
 
@@ -517,12 +607,25 @@ impl GraphArrays {
             || raw.child_off.len() != v + 1
             || raw.dep_out_off.len() != v + 1
             || raw.dep_in_off.len() != v + 1
+            || raw.reference.len() != v
         {
             return Err(ArrayError::MalformedRaw {
                 reason: "per-node vector length mismatch".into(),
             });
         }
         let mut arrays = Self::new(NodeIdSpace::restore(v as u32));
+        arrays.reference = raw.reference.iter().map(|b| NodeRef(*b)).collect();
+        arrays.ref_index.clear();
+        for (idx, r) in arrays.reference.iter().enumerate() {
+            if !r.is_version4() || arrays.ref_index.insert(*r, idx as u32).is_some() {
+                return Err(ArrayError::MalformedRaw {
+                    reason: format!(
+                        "the reference {} of slot {idx} is held twice or is no reference",
+                        r.text()
+                    ),
+                });
+            }
+        }
         arrays.alive = raw.alive.iter().map(|a| *a != 0).collect();
         arrays.parent = raw
             .parent
@@ -582,6 +685,16 @@ impl GraphArrays {
         check_off(&self.child_off, "composition");
         check_off(&self.dep_out_off, "dep-out");
         check_off(&self.dep_in_off, "dep-in");
+        assert_eq!(self.reference.len(), v, "one reference a slot");
+        assert_eq!(self.ref_index.len(), v, "one slot a reference");
+        for (idx, r) in self.reference.iter().enumerate() {
+            assert!(r.is_version4(), "a slot holds a reference, not {r}");
+            assert_eq!(
+                self.ref_index.get(r),
+                Some(&(idx as u32)),
+                "a reference names the slot that holds it"
+            );
+        }
 
         for id in 0..v as u32 {
             let nid = NodeId(id);
@@ -638,10 +751,18 @@ mod tests {
     #[test]
     fn forest_build_delete_and_invariants() {
         let mut a = GraphArrays::new(NodeIdSpace::new());
-        let root = a.add_root(g(1), 10).unwrap();
-        let c1 = a.add_child(root, 10).unwrap();
-        let c2 = a.add_child(root, 11).unwrap();
-        let gc = a.add_child(c1, 11).unwrap();
+        let root = a
+            .add_root(g(1), 10, NodeRef::from_random_bits(1007))
+            .unwrap();
+        let c1 = a
+            .add_child(root, 10, NodeRef::from_random_bits(1008))
+            .unwrap();
+        let c2 = a
+            .add_child(root, 11, NodeRef::from_random_bits(1009))
+            .unwrap();
+        let gc = a
+            .add_child(c1, 11, NodeRef::from_random_bits(1010))
+            .unwrap();
         a.assert_invariants();
 
         assert_eq!(a.parent_of(c1), Some(root));
@@ -674,8 +795,12 @@ mod tests {
     #[test]
     fn composition_never_crosses_graphs() {
         let mut a = GraphArrays::new(NodeIdSpace::new());
-        let r1 = a.add_root(g(1), 0).unwrap();
-        let r2 = a.add_root(g(2), 0).unwrap();
+        let r1 = a
+            .add_root(g(1), 0, NodeRef::from_random_bits(1011))
+            .unwrap();
+        let r2 = a
+            .add_root(g(2), 0, NodeRef::from_random_bits(1012))
+            .unwrap();
         // Composition is same-graph by construction (child inherits parent's
         // graph); the cross-graph case is structurally impossible: assert the
         // two roots own disjoint graph subsets.
@@ -687,8 +812,12 @@ mod tests {
     #[test]
     fn dependency_edges_attach_remove_epoch_bumps() {
         let mut a = GraphArrays::new(NodeIdSpace::new());
-        let x = a.add_root(g(1), 0).unwrap();
-        let y = a.add_root(g(2), 0).unwrap();
+        let x = a
+            .add_root(g(1), 0, NodeRef::from_random_bits(1013))
+            .unwrap();
+        let y = a
+            .add_root(g(2), 0, NodeRef::from_random_bits(1014))
+            .unwrap();
         let ex = a.epoch_of(x);
         let ey = a.epoch_of(y);
 
@@ -725,7 +854,9 @@ mod tests {
     #[test]
     fn self_loop_and_unknown_targets_rejected() {
         let mut a = GraphArrays::new(NodeIdSpace::new());
-        let x = a.add_root(g(1), 0).unwrap();
+        let x = a
+            .add_root(g(1), 0, NodeRef::from_random_bits(1015))
+            .unwrap();
         assert!(matches!(
             a.add_edge(x, x, 0, 0),
             Err(ArrayError::SelfLoop { node: _ })
@@ -744,7 +875,9 @@ mod tests {
     #[test]
     fn state_and_attr_count_bump_epoch() {
         let mut a = GraphArrays::new(NodeIdSpace::new());
-        let n = a.add_root(g(0), 5).unwrap();
+        let n = a
+            .add_root(g(0), 5, NodeRef::from_random_bits(1016))
+            .unwrap();
         assert_eq!(a.state_of(n), 0);
         assert_eq!(a.type_of(n), 5);
         a.set_state(n, 7).unwrap();
@@ -759,27 +892,38 @@ mod tests {
     #[test]
     fn dead_nodes_are_rejected_on_mutation() {
         let mut a = GraphArrays::new(NodeIdSpace::new());
-        let n = a.add_root(g(0), 0).unwrap();
+        let n = a
+            .add_root(g(0), 0, NodeRef::from_random_bits(1017))
+            .unwrap();
         a.delete_node(n).unwrap();
         assert!(matches!(a.delete_node(n), Err(ArrayError::NodeDead(_))));
         assert!(matches!(a.set_state(n, 1), Err(ArrayError::NodeDead(_))));
-        assert!(matches!(a.add_child(n, 0), Err(ArrayError::ParentDead(_))));
+        assert!(matches!(
+            a.add_child(n, 0, NodeRef::from_random_bits(1018)),
+            Err(ArrayError::ParentDead(_))
+        ));
     }
 
     // Larger forest keeps CSR invariants under interleaved deletes.
     #[test]
     fn interleaved_structure_stays_consistent() {
         let mut a = GraphArrays::new(NodeIdSpace::new());
-        let r = a.add_root(g(3), 0).unwrap();
+        let r = a
+            .add_root(g(3), 0, NodeRef::from_random_bits(1019))
+            .unwrap();
         let mut kids = Vec::new();
-        for _ in 0..8 {
-            kids.push(a.add_child(r, 0).unwrap());
+        // A reference is never given twice (SPEC-01 §19 DEC-70 (1)).
+        for i in 0..8u128 {
+            kids.push(
+                a.add_child(r, 0, NodeRef::from_random_bits(1020 + i))
+                    .unwrap(),
+            );
         }
         // Remove every second child, then re-add: CSR runs stay sorted.
         for k in kids.iter().step_by(2).copied().collect::<Vec<_>>() {
             a.delete_node(k).unwrap();
         }
-        let later = a.add_child(r, 0).unwrap();
+        let later = a.add_child(r, 0, NodeRef::from_random_bits(1030)).unwrap();
         a.assert_invariants();
         let children = a.children_of(r);
         assert!(children.windows(2).all(|w| w[0].0 < w[1].0));

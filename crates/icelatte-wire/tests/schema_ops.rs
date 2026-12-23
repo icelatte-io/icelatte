@@ -200,7 +200,7 @@ fn every_op() -> Vec<SchemaOp> {
         SchemaOp::Revoke {
             role: key("reader"),
             subject: "bob".into(),
-            target: GrantTarget::Node(icelatte_core::ids::NodeId(7)),
+            target: GrantTarget::Node(icelatte_core::ids::NodeRef::from_random_bits(7)),
         },
         SchemaOp::DeprecateAttribute {
             attr_key: key("legacy"),

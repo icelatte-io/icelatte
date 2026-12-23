@@ -6,6 +6,7 @@
 //! in bold over a rule. Every other stream — a pipe, a file, a script, JSON
 //! Lines — is plain, byte for byte as it was.
 
+use icelatte_core::ids::NodeRef;
 use serde_json::Value;
 use std::fmt;
 
@@ -137,6 +138,14 @@ impl From<Value> for Dual {
             other => other.to_string(),
         };
         Dual(value, text)
+    }
+}
+
+/// A node's reference: its text form, the same in a pipe and in JSON Lines
+/// (DEC-70 (11); a terminal shows the path and the alias beside it).
+impl From<NodeRef> for Dual {
+    fn from(reference: NodeRef) -> Self {
+        reference.text().into()
     }
 }
 

@@ -80,17 +80,17 @@ Time here is the database's own: see [Dependencies, guards and time](dependencie
 An action fires a transition the caller's actor class may invoke:
 
 ```sh
-icelatte-cli action 1 complete                 # a person
-icelatte-cli action 0 approve --actor agent --payload '{ amount = 10, note = "ok" }'
+icelatte-cli action 00000000-0000-4000-8000-000000000002 complete                 # a person
+icelatte-cli action 00000000-0000-4000-8000-000000000001 approve --actor agent --payload '{ amount = 10, note = "ok" }'
 ```
 
-The reply names the node, the state it left and the one it reached, and what its effects did:
+The reply names the node by its reference, the state it left and the one it reached, and what its effects did:
 
 ```text
-node       0
+node       00000000-0000-4000-8000-000000000001
 from       open
 to         open
-spawned    [1]
+spawned    ["4e0d7b21-9c36-4f58-8a52-1d6b3e0c5a97"]
 cancelled  0
 ```
 

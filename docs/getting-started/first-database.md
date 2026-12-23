@@ -41,39 +41,41 @@ A rejected operation is refused with its reason — an operation that would make
 
 Nodes are created under a graph and a node type, with their attributes; an attribute is written with `set-attr`; and a node's state moves only by an action on a transition. There is no command that writes a state.
 
+Every node has a *reference* — a UUID in the layout of version 4, drawn by the kernel at the creation — and every command that names a node takes it. A creation answers with the reference it drew, or takes one with `--reference`; the commands here give their nodes references so that the lines after them can name them.
+
 ```sh
-icelatte-cli create-node --graph pm --type project title="First project"
-icelatte-cli create-node --graph pm --type project title="Second project"
-icelatte-cli set-attr 1 amount 10
-icelatte-cli action 1 start
+icelatte-cli create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type project title="First project"
+icelatte-cli create-node --reference 00000000-0000-4000-8000-000000000002 --graph pm --type project title="Second project"
+icelatte-cli set-attr 00000000-0000-4000-8000-000000000002 amount 10
+icelatte-cli action 00000000-0000-4000-8000-000000000002 start
 ```
 
 ```text
-node  0
-node  1
-node  1
+node  00000000-0000-4000-8000-000000000001
+node  00000000-0000-4000-8000-000000000002
+node  00000000-0000-4000-8000-000000000002
 set   true
-node       1
+node       00000000-0000-4000-8000-000000000002
 from       open
 to         running
 spawned    []
 cancelled  0
 ```
 
-Node ids start at 0. The action's answer names the node, the state it left and the state it reached, and what its effects did.
+The action's answer names the node, the state it left and the state it reached, and what its effects did.
 
 ## 3. Read, and read the past
 
 ```sh
-icelatte-cli read-node 1        # the node: its state and its scalar attributes
+icelatte-cli read-node 00000000-0000-4000-8000-000000000002   # the node: its state and its scalar attributes
 icelatte-cli snapshot --graph pm     # every node, edge and cell of a graph, as of one epoch
-icelatte-cli history 1          # what the journal holds for the node
-icelatte-cli blockers 1         # what holds the node back
+icelatte-cli history 00000000-0000-4000-8000-000000000002           # what the journal holds for the node
+icelatte-cli blockers 00000000-0000-4000-8000-000000000002          # what holds the node back
 icelatte-cli cursor --attr title     # every cell of one attribute
 ```
 
 ```sh
-icelatte-cli history 1
+icelatte-cli history 00000000-0000-4000-8000-000000000002
 ```
 
 ```text
@@ -85,7 +87,7 @@ lsn  kind        detail                           author
 ```
 
 ```sh
-icelatte-cli blockers 1
+icelatte-cli blockers 00000000-0000-4000-8000-000000000002
 ```
 
 `blockers` prints what holds a node back — a requirement that does not hold, a guard that waits for its source; for a node nothing holds back it prints nothing.
@@ -98,8 +100,8 @@ icelatte-cli --format json snapshot --graph pm --at-epoch 30
 
 ```text
 {"epoch":30,"kind":"snapshot"}
-{"epoch":3,"graph":"pm","kind":"node","node":0,"parent":null,"state":"open","type":"project"}
-{"epoch":4,"graph":"pm","kind":"node","node":1,"parent":null,"state":"open","type":"project"}
+{"epoch":3,"graph":"pm","kind":"node","node":"00000000-0000-4000-8000-000000000001","parent":null,"state":"open","type":"project"}
+{"epoch":4,"graph":"pm","kind":"node","node":"00000000-0000-4000-8000-000000000002","parent":null,"state":"open","type":"project"}
 …
 ```
 
@@ -126,9 +128,11 @@ printf 'txn begin\ncreate-node --graph pm --type project title="Streamed atomic"
 
 ```text
 {"txn":"open"}
-{"node":3}
+{"node":"8f1c3e62-0b47-4d5a-9c37-2e9f6a1d0b48"}
 {"first_lsn":71,"last_lsn":75,"txn":"committed"}
 ```
+
+The creation was given no reference: the kernel drew the one it answered with.
 
 A line that fails stops the script, names the file and the line, and rolls back an open transaction; what committed before it stands, and its output has already been printed.
 
@@ -151,18 +155,18 @@ watch sub --kinds state
 watch_id       1
 current_epoch  46
 subscribed     true
-create-node --graph pm --type project title="Third project"
-node  2
+create-node --reference 00000000-0000-4000-8000-000000000003 --graph pm --type project title="Third project"
+node  00000000-0000-4000-8000-000000000003
 txn begin
 txn  open
-[watch 1] lsn=51 kind=state node=2
-set-attr 2 title Renamed
-node  2
+[watch 1] lsn=51 kind=state node=00000000-0000-4000-8000-000000000003
+set-attr 00000000-0000-4000-8000-000000000003 title Renamed
+node  00000000-0000-4000-8000-000000000003
 set   true
 txn rollback
 txn  rolled_back
-read-node 2
-node    2
+read-node 00000000-0000-4000-8000-000000000003
+node    00000000-0000-4000-8000-000000000003
 graph   pm
 type    project
 state   open
@@ -174,12 +178,12 @@ title  "Third project"
 cursor open --attr title
 cursor  1
 cursor fetch 1 --rows 2
-node  k  lsn  value
-0     0  19   "First project"
-1     0  24   "Second project"
+node                                  k  lsn  value
+00000000-0000-4000-8000-000000000001  0  19   "First project"
+00000000-0000-4000-8000-000000000002  0  24   "Second project"
 cursor fetch 1 --rows 2
-node  k  lsn  value
-2     0  49   "Third project"
+node                                  k  lsn  value
+00000000-0000-4000-8000-000000000003  0  49   "Third project"
 cursor close 1
 cursor  1
 closed  true
@@ -196,11 +200,11 @@ The rolled-back transaction left the third project's title as it was.
 `--format json` before the command prints one JSON object per record on standard output; diagnostics and logs stay on standard error. Text and JSON carry the same fields.
 
 ```sh
-icelatte-cli --format json read-node 1
+icelatte-cli --format json read-node 00000000-0000-4000-8000-000000000002
 ```
 
 ```text
-{"epoch":5,"graph":"pm","node":1,"parent":null,"scalars":{"amount":10,"title":"Second project"},"state":"running","type":"project","vectors":[]}
+{"epoch":5,"graph":"pm","node":"00000000-0000-4000-8000-000000000002","parent":null,"scalars":{"amount":10,"title":"Second project"},"state":"running","type":"project","vectors":[]}
 ```
 
 ## 7. More databases

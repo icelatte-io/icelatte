@@ -38,23 +38,6 @@ pub enum Answer {
     Reindexed(Reindexed),
 }
 
-/// The operator block came by a minor version (DEC-44): the frame leaves
-/// only for a host whose PARAMS say that minor or later.
-pub(crate) fn need_minor<T: Transport>(
-    session: &Session<T>,
-    verb: &'static str,
-) -> Result<(), ClientError> {
-    let host = session.host_minor();
-    if host >= icelatte_wire::handshake::WIRE_PROTOCOL_MINOR {
-        return Ok(());
-    }
-    Err(ClientError::Minor {
-        verb,
-        need: icelatte_wire::handshake::WIRE_PROTOCOL_MINOR,
-        host,
-    })
-}
-
 impl Operator {
     /// Its name, as the registry spells the frame.
     pub fn name(self) -> &'static str {
@@ -76,7 +59,6 @@ impl Operator {
 
     /// Send it, and the answer decoded; the server's refusal is the error.
     pub fn send_with<T: Transport>(self, session: &mut Session<T>) -> Result<Answer, ClientError> {
-        need_minor(session, self.name())?;
         let reply = session.request(self.frame_type(), TlvMap::new())?;
         let wanted = match self {
             Operator::Status => "STATUS's ACK",
@@ -188,7 +170,6 @@ fn of_the_database(named: &str, asked: &str, verb: &'static str) -> Result<(), C
 /// is present. `administer` at the session's database; a refusal is the
 /// error, its code kept.
 pub fn database_list<T: Transport>(session: &mut Session<T>) -> Result<Vec<Listed>, ClientError> {
-    need_minor(session, "DATABASE_LIST")?;
     let reply = session.request(FrameType::DatabaseList, TlvMap::new())?;
     acknowledged(&reply, "DATABASE_LIST's ACK")?;
     Ok(operator::decode_databases(&reply.payload)?)
@@ -201,7 +182,6 @@ pub fn database_status<T: Transport>(
     session: &mut Session<T>,
     key: &str,
 ) -> Result<DatabaseStatus, ClientError> {
-    need_minor(session, "DATABASE_STATUS")?;
     let reply = session.request(FrameType::DatabaseStatus, keyed(key))?;
     acknowledged(&reply, "DATABASE_STATUS's ACK")?;
     let status = operator::decode_database_status(&reply.payload)?;
@@ -216,7 +196,6 @@ pub fn database_create<T: Transport>(
     session: &mut Session<T>,
     key: &str,
 ) -> Result<Created, ClientError> {
-    need_minor(session, "DATABASE_CREATE")?;
     let reply = session.request(FrameType::DatabaseCreate, keyed(key))?;
     acknowledged(&reply, "DATABASE_CREATE's ACK")?;
     let created = operator::decode_created(&reply.payload)?;
@@ -231,7 +210,6 @@ pub fn database_drop<T: Transport>(
     session: &mut Session<T>,
     key: &str,
 ) -> Result<Dropped, ClientError> {
-    need_minor(session, "DATABASE_DROP")?;
     let reply = session.request(FrameType::DatabaseDrop, keyed(key))?;
     acknowledged(&reply, "DATABASE_DROP's ACK")?;
     let dropped = operator::decode_dropped(&reply.payload)?;
@@ -248,17 +226,12 @@ mod tests {
     use icelatte_wire::control::tags as c;
     use std::time::Duration;
 
-    const BUDGET: Duration = Duration::from_secs(5);
-
-    /// PARAMS of a host of the minor before the operator block — it says
-    /// no version of the product either.
-    fn old_params() -> Params {
-        let mut t = TlvMap::new();
-        t.put(c::PROTOCOL_VERSION, ((1u32) << 16).to_le_bytes().to_vec());
-        t.put_u64(c::CAPABILITIES, 0);
-        t.put_u64(c::MAX_FRAME, 64 * 1024);
-        Params::of_payload(&t.encode()).expect("PARAMS")
+    /// A reference for a test: version 4's layout over the number's bits.
+    fn r(n: u64) -> icelatte_core::ids::NodeRef {
+        icelatte_core::ids::NodeRef::from_random_bits(u128::from(n))
     }
+
+    const BUDGET: Duration = Duration::from_secs(5);
 
     fn over(params: &Params, wire: Scripted) -> Session<Scripted> {
         let mut ready = TlvMap::new();
@@ -281,78 +254,6 @@ mod tests {
         t.put_u64(c::REQUEST_ID, 1);
         fields(&mut t);
         Frame::new(FrameType::Ack, t.encode())
-    }
-
-    /// The operator block came by minor 1 (DEC-44): to a host whose PARAMS
-    /// say an older minor no operator frame leaves — the error says which
-    /// verb, which minor it needs and which the host has.
-    #[test]
-    fn no_operator_frame_leaves_for_a_host_of_an_older_minor() {
-        let params = old_params();
-        assert_eq!((params.major(), params.minor()), (1, 0));
-        assert_eq!(
-            params.server_version, None,
-            "a host of that minor says no version"
-        );
-        let mut session = over(&params, Scripted::default());
-        assert_eq!(session.host_minor(), 0);
-        let mut said = Vec::new();
-        for (verb, refused) in [
-            ("STATUS", Operator::Status.send_with(&mut session).err()),
-            (
-                "CHECKPOINT",
-                Operator::Checkpoint.send_with(&mut session).err(),
-            ),
-            ("REINDEX", Operator::Reindex.send_with(&mut session).err()),
-            (
-                "ADVANCE_TIME",
-                crate::Request::AdvanceTime { to_us: 5 }
-                    .send_with(&mut session)
-                    .err(),
-            ),
-            ("DATABASE_LIST", database_list(&mut session).err()),
-            ("DATABASE_STATUS", database_status(&mut session, "pm").err()),
-            ("DATABASE_CREATE", database_create(&mut session, "pm").err()),
-            ("DATABASE_DROP", database_drop(&mut session, "pm").err()),
-        ] {
-            match refused {
-                Some(ClientError::Minor {
-                    verb: got,
-                    need,
-                    host,
-                }) => {
-                    assert_eq!((got, need, host), (verb, 1, 0));
-                    said.push(got);
-                }
-                other => panic!("{verb}: {other:?}"),
-            }
-        }
-        assert_eq!(
-            said,
-            vec![
-                "STATUS",
-                "CHECKPOINT",
-                "REINDEX",
-                "ADVANCE_TIME",
-                "DATABASE_LIST",
-                "DATABASE_STATUS",
-                "DATABASE_CREATE",
-                "DATABASE_DROP",
-            ]
-        );
-        assert!(
-            session.transport().sent.is_empty(),
-            "not one frame left for the old host"
-        );
-        assert_eq!(
-            ClientError::Minor {
-                verb: "STATUS",
-                need: 1,
-                host: 0
-            }
-            .to_string(),
-            "STATUS needs protocol minor 1; the host's PARAMS say minor 0 — not sent"
-        );
     }
 
     /// The server's refusal is the error, whole; and an ACK a field is
@@ -449,7 +350,7 @@ mod tests {
 
         let advanced = Advanced {
             to_us: 9_000,
-            fired: vec![(3, "fail".to_string())],
+            fired: vec![(r(3), "fail".to_string())],
         };
         let mut session = answering(&params, ack(|t| operator::put_advanced(t, &advanced)));
         assert_eq!(

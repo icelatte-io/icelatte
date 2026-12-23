@@ -190,7 +190,7 @@ impl ZoneBytes {
             }
             Value::NodeRef(n) => {
                 z.tag = 6;
-                z.bytes = n.0.to_be_bytes().to_vec();
+                z.bytes = n.0.to_vec();
             }
             Value::Enum(x) => {
                 z.tag = 7;
@@ -446,7 +446,6 @@ impl PartBuilder {
                                     Value::I64(x) | Value::Timestamp(x) | Value::Duration(x) => {
                                         Ok(*x)
                                     }
-                                    Value::NodeRef(n) => Ok(n.0 as i64),
                                     other => Err(bad(other)),
                                 })
                                 .collect::<Result<Vec<i64>, PartError>>()?,
@@ -474,6 +473,8 @@ impl PartBuilder {
                                 .iter()
                                 .map(|v| match v {
                                     Value::Bytes(b) => Ok(b.to_vec()),
+                                    // A `node_ref` cell: the reference's 16 bytes (SPEC-03 §9.17).
+                                    Value::NodeRef(n) => Ok(n.0.to_vec()),
                                     other => Err(bad(other)),
                                 })
                                 .collect::<Result<Vec<Vec<u8>>, PartError>>()?,

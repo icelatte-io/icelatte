@@ -182,7 +182,7 @@ impl Validators {
             ));
         }
         if let Value::NodeRef(target) = value
-            && !arrays.is_alive(*target)
+            && !arrays.slot_of(target).is_some_and(|id| arrays.is_alive(id))
         {
             return Err(Violation::new(
                 "R6",

@@ -85,7 +85,7 @@ echo "### 4. Write, act, and read over the wire"
 run_cli script tour.txt
 run_cli snapshot --graph pm
 run_cli cursor --attr title
-run_cli --format json read-node 1
+run_cli --format json read-node 00000000-0000-4000-8000-000000000002
 
 echo
 echo "### 5. Streaming script - and interactive shell over the wire"
@@ -97,7 +97,7 @@ printf 'txn begin\ncreate-node --graph pm --type project title="Streamed atomic"
 echo
 echo '$ printf ... | icelatte-cli --format json shell'
 # `.watches` with no subscription prints nothing: stdout is the one answer.
-printf '.watches\nread-node 2\n.quit\n' \
+printf '.watches\nread-node 00000000-0000-4000-8000-000000000002\n.quit\n' \
   | "$CLI" --format json shell
 
 echo
@@ -107,8 +107,8 @@ run_cli --connect "$UDS_URL" database list
 
 echo
 echo "### 7. Refused commands change nothing"
-run_cli action 1 start
-run_cli read-node 99
+run_cli action 00000000-0000-4000-8000-000000000002 start
+run_cli read-node 00000000-0000-4000-8000-000000000099
 ICELATTE_PASSWORD=wrong run_cli status
 
 echo
@@ -135,4 +135,4 @@ run_cli --config "$WORK/laptop.toml" user list
 run_cli --config "$WORK/laptop.toml" database export demo --to "$WORK/backup"
 run_cli --config "$WORK/laptop.toml" --db demo verify
 run_cli --dir "$WORK/restore" --profile dev database import demo --from "$WORK/backup"
-run_cli --dir "$WORK/restore" --profile dev --db demo read-node 1
+run_cli --dir "$WORK/restore" --profile dev --db demo read-node 00000000-0000-4000-8000-000000000002

@@ -5,6 +5,7 @@
 use crate::commands::CommandError;
 use crate::control::operator_tags as op;
 use crate::tlv::{TlvMap, decode_list, encode_list};
+use icelatte_core::ids::NodeRef;
 
 fn malformed(hint: &str, detail: impl std::fmt::Display) -> CommandError {
     CommandError {
@@ -262,7 +263,9 @@ pub fn decode_checkpoint(payload: &[u8]) -> Result<Checkpoint, CommandError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Advanced {
     pub to_us: u64,
-    pub fired: Vec<(u32, String)>,
+    /// Each deadline that fired: the node, by its reference (SPEC-02 §12.64
+    /// (c)), and the transition.
+    pub fired: Vec<(NodeRef, String)>,
 }
 
 /// ADVANCE_TIME's fields, into the ACK that carries them.
@@ -272,7 +275,7 @@ pub fn put_advanced(t: &mut TlvMap, advanced: &Advanced) {
         .iter()
         .map(|(node, transition)| {
             entry(&[
-                (op::NODE, node.to_le_bytes().to_vec()),
+                (op::NODE, node.0.to_vec()),
                 (op::TRANSITION, transition.as_bytes().to_vec()),
             ])
         })
@@ -304,10 +307,14 @@ pub fn decode_advanced(payload: &[u8]) -> Result<Advanced, CommandError> {
 
 /// The deadlines ADVANCE_TIME fired, from its ACK — in firing order. None
 /// listed: none fired.
-pub fn decode_fired(t: &TlvMap) -> Result<Vec<(u32, String)>, CommandError> {
+pub fn decode_fired(t: &TlvMap) -> Result<Vec<(NodeRef, String)>, CommandError> {
     let mut fired = Vec::new();
     for one in entries(t.get(op::FIRED).unwrap_or(&[]), "`fired`")? {
-        let node = need_u32(&one, op::NODE, "a fired deadline's node")?;
+        let bytes = one
+            .get(op::NODE)
+            .ok_or_else(|| malformed("a fired deadline's node", "the entry names none"))?;
+        let node = crate::handle::decode_reference(bytes)
+            .map_err(|e| malformed("a fired deadline's node", e))?;
         let transition = need_string(&one, op::TRANSITION, "a fired deadline's transition")?;
         fired.push((node, transition));
     }
@@ -608,7 +615,10 @@ mod tests {
         );
         let advanced = Advanced {
             to_us: 9_000,
-            fired: vec![(3, "close".into()), (8, "expire".into())],
+            fired: vec![
+                (NodeRef::from_random_bits(3), "close".into()),
+                (NodeRef::from_random_bits(8), "expire".into()),
+            ],
         };
         assert_eq!(decode_advanced(&advanced_payload(&advanced)), Ok(advanced));
         assert_eq!(
@@ -690,12 +700,17 @@ mod tests {
 
         let advanced = Advanced {
             to_us: 9_000,
-            fired: vec![(3, "close".into())],
+            fired: vec![(NodeRef::from_random_bits(3), "close".into())],
         };
         let raw = TlvMap::decode(&advanced_payload(&advanced)).expect("TLV");
         let fired = decode_list(raw.get(op::FIRED).expect("the list")).expect("a list");
         let one = TlvMap::decode(fired[0]).expect("an entry");
-        assert_eq!(four(&one, op::NODE), 3u32.to_le_bytes());
+        // A fired transition names its node by the reference — 16 bytes,
+        // never a slot in four (SPEC-02 §12.64 (c)).
+        assert_eq!(
+            one.get(op::NODE),
+            Some(NodeRef::from_random_bits(3).0.as_slice())
+        );
 
         let created = Created {
             key: "pm".into(),

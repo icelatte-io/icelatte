@@ -7,19 +7,22 @@
 //! - node types, attributes, transitions and graphs ride by KEY, never by a
 //!   position-dependent code — ids are resolved at apply time against the
 //!   lineage of the epoch (ARCHITECTURE §4);
+//! - a node is named by its REFERENCE — 16 bytes — never by its slot
+//!   (SPEC-03 §9.17 (a)): replay resolves a reference to the slot through the
+//!   view the creation records build;
 //! - deterministic: a record always encodes to the same bytes (SPEC-03 D1,
 //!   D4 — nothing wall-clock, hostname or PID enters a payload).
 //!
 //! | kind          | payload                                                                                     |
 //! |---------------|---------------------------------------------------------------------------------------------|
-//! | `ADD_VERTEX`  | `[node u32][parent u32: 0xFFFFFFFF = root][graph u16][type key][author u8: 0 user, 1 engine]`  |
-//! | `DEL_VERTEX`  | `[node u32]`                                                                                |
-//! | `ADD_EDGE`    | `[edge u64][src u32][dst u32][kind u8][aux u32][guard u8: 0 none, 1 (sigma key)(tau key)]`  |
+//! | `ADD_VERTEX`  | `[node ref16][parent ref16: all zero = root][graph u16][type key][name str][author u8: 0 user, 1 engine]` |
+//! | `DEL_VERTEX`  | `[node ref16]`                                                                              |
+//! | `ADD_EDGE`    | `[edge u64][src ref16][dst ref16][kind u8][aux u32][guard u8: 0 none, 1 (sigma key)(tau key)]`|
 //! | `DEL_EDGE`    | `[edge u64]`                                                                                |
-//! | `SET_ATTR`    | `[node u32][attr key][value]`                                                               |
-//! | `APPEND_CELLS`| `[node u32][attr key][count u32]([k u64][value]) × count`                                   |
-//! | `ROW_APPEND`  | `[node u32][set key][count u32]([k_skip u32][cells u32]([attr key][value]) × cells) × count`|
-//! | `ACTION`      | `[node u32][transition key][actor u8][subject str][payload u8 (0 none, 1 value)][from key][to key]` |
+//! | `SET_ATTR`    | `[node ref16][attr key][value]`                                                             |
+//! | `APPEND_CELLS`| `[node ref16][attr key][count u32]([k u64][value]) × count`                                 |
+//! | `ROW_APPEND`  | `[node ref16][set key][count u32]([k_skip u32][cells u32]([attr key][value]) × cells) × count`|
+//! | `ACTION`      | `[node ref16][transition key][actor u8][subject str][payload u8 (0 none, 1 value)][from key][to key]` |
 //! | `SCHEMA_TXN`  | op-log encoding of the ops (`icelatte_schema::opslog`)                                       |
 //! | `GRANT`       | op-log encoding of the single `GrantOp`                                                     |
 //! | `REVOKE`      | op-log encoding of the single `Revoke`                                                      |
@@ -28,6 +31,7 @@
 //! the same txn: replay verifies it against what the action produced and
 //! never creates the vertex twice.
 
+use icelatte_core::ids::NodeRef;
 use icelatte_core::value::Value;
 use icelatte_engine::algebra::GuardParams;
 use icelatte_schema::entities::{ActorClass, Grant, GrantTarget};
@@ -58,20 +62,25 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RecordData {
     AddVertex {
-        node: u32,
+        /// The created node's reference (SPEC-03 §9.17 (b)); its slot is the
+        /// order of its creation.
+        node: NodeRef,
         /// `None` = composition root.
-        parent: Option<u32>,
+        parent: Option<NodeRef>,
         graph: u16,
         node_type: Key,
+        /// The node's name — the caller's or the kernel's (SPEC-01 §19
+        /// DEC-70 (2)).
+        name: String,
         authored: Author,
     },
     DelVertex {
-        node: u32,
+        node: NodeRef,
     },
     AddEdge {
         edge: u64,
-        src: u32,
-        dst: u32,
+        src: NodeRef,
+        dst: NodeRef,
         kind: u8,
         aux: u32,
         /// GUARD params (SPEC-01 §10 as read by DEC-13). Layout: after the
@@ -85,22 +94,22 @@ pub enum RecordData {
         edge: u64,
     },
     SetAttr {
-        node: u32,
+        node: NodeRef,
         attr: Key,
         value: Value,
     },
     AppendCells {
-        node: u32,
+        node: NodeRef,
         attr: Key,
         cells: Vec<Cell>,
     },
     RowAppend {
-        node: u32,
+        node: NodeRef,
         set: Key,
         rows: Vec<Row>,
     },
     Action {
-        node: u32,
+        node: NodeRef,
         transition: Key,
         actor: ActorClass,
         subject: String,
@@ -186,19 +195,17 @@ impl Record {
                 parent,
                 graph,
                 node_type,
+                name,
                 authored,
             } => {
-                out.extend_from_slice(&node.to_le_bytes());
-                out.extend_from_slice(
-                    &parent
-                        .unwrap_or(icelatte_core::ids::NO_PARENT)
-                        .to_le_bytes(),
-                );
+                out.extend_from_slice(&node.0);
+                out.extend_from_slice(&parent.unwrap_or(NodeRef::NIL).0);
                 out.extend_from_slice(&graph.to_le_bytes());
                 put_key(&mut out, node_type);
+                put_text(&mut out, name);
                 out.push(*authored as u8);
             }
-            DelVertex { node } => out.extend_from_slice(&node.to_le_bytes()),
+            DelVertex { node } => out.extend_from_slice(&node.0),
             AddEdge {
                 edge,
                 src,
@@ -208,8 +215,8 @@ impl Record {
                 guard,
             } => {
                 out.extend_from_slice(&edge.to_le_bytes());
-                out.extend_from_slice(&src.to_le_bytes());
-                out.extend_from_slice(&dst.to_le_bytes());
+                out.extend_from_slice(&src.0);
+                out.extend_from_slice(&dst.0);
                 out.push(*kind);
                 out.extend_from_slice(&aux.to_le_bytes());
                 match guard {
@@ -237,12 +244,12 @@ impl Record {
             }
             DelEdge { edge } => out.extend_from_slice(&edge.to_le_bytes()),
             SetAttr { node, attr, value } => {
-                out.extend_from_slice(&node.to_le_bytes());
+                out.extend_from_slice(&node.0);
                 put_key(&mut out, attr);
                 put_value(&mut out, value);
             }
             AppendCells { node, attr, cells } => {
-                out.extend_from_slice(&node.to_le_bytes());
+                out.extend_from_slice(&node.0);
                 put_key(&mut out, attr);
                 out.extend_from_slice(&(cells.len() as u32).to_le_bytes());
                 for (k, value) in cells {
@@ -251,7 +258,7 @@ impl Record {
                 }
             }
             RowAppend { node, set, rows } => {
-                out.extend_from_slice(&node.to_le_bytes());
+                out.extend_from_slice(&node.0);
                 put_key(&mut out, set);
                 out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
                 for row in rows {
@@ -276,7 +283,7 @@ impl Record {
                 // The transition the timer was armed for belongs to the
                 // timer's record alone (SPEC-03 §9.15).
                 debug_assert!(armed.is_none() || *actor == ActorClass::Timer);
-                out.extend_from_slice(&node.to_le_bytes());
+                out.extend_from_slice(&node.0);
                 put_key(&mut out, transition);
                 out.push(actor_code(*actor));
                 put_text(&mut out, subject);
@@ -350,24 +357,31 @@ impl Record {
         };
         let data = match kind {
             RecordKind::AddVertex => {
-                let node = r.u32()?;
-                let parent = r.u32()?;
+                let node = r.reference()?;
+                let parent = r.reference()?;
                 let graph = r.u16()?;
                 let node_type = r.key()?;
+                let name = r.text()?;
                 let authored = Author::try_from(r.u8()?)?;
+                if !node.is_version4() || node.is_nil() {
+                    return Err(RecordError::NotAReference(node));
+                }
                 RecordData::AddVertex {
                     node,
-                    parent: (parent != icelatte_core::ids::NO_PARENT).then_some(parent),
+                    parent: (!parent.is_nil()).then_some(parent),
                     graph,
                     node_type,
+                    name,
                     authored,
                 }
             }
-            RecordKind::DelVertex => RecordData::DelVertex { node: r.u32()? },
+            RecordKind::DelVertex => RecordData::DelVertex {
+                node: r.reference()?,
+            },
             RecordKind::AddEdge => {
                 let edge = r.u64()?;
-                let src = r.u32()?;
-                let dst = r.u32()?;
+                let src = r.reference()?;
+                let dst = r.reference()?;
                 let kind = r.u8()?;
                 let aux = r.u32()?;
                 let guard = match r.u8()? {
@@ -410,12 +424,12 @@ impl Record {
             }
             RecordKind::DelEdge => RecordData::DelEdge { edge: r.u64()? },
             RecordKind::SetAttr => RecordData::SetAttr {
-                node: r.u32()?,
+                node: r.reference()?,
                 attr: r.key()?,
                 value: r.value()?,
             },
             RecordKind::AppendCells => {
-                let node = r.u32()?;
+                let node = r.reference()?;
                 let attr = r.key()?;
                 let count = r.u32()? as usize;
                 let mut cells = Vec::with_capacity(count.min(1 << 20));
@@ -427,7 +441,7 @@ impl Record {
                 RecordData::AppendCells { node, attr, cells }
             }
             RecordKind::RowAppendBatch => {
-                let node = r.u32()?;
+                let node = r.reference()?;
                 let set = r.key()?;
                 let count = r.u32()? as usize;
                 let mut rows = Vec::with_capacity(count.min(1 << 16));
@@ -445,7 +459,7 @@ impl Record {
                 RecordData::RowAppend { node, set, rows }
             }
             RecordKind::Action => {
-                let node = r.u32()?;
+                let node = r.reference()?;
                 let transition = r.key()?;
                 let actor = actor_from(r.u8()?)?;
                 let subject = r.text()?;
@@ -691,6 +705,9 @@ pub enum RecordError {
     NotTheTimer {
         actor: u8,
     },
+    /// A creation record whose reference is none: the nil UUID, or another
+    /// layout than version 4's (SPEC-03 §9.17 (b)).
+    NotAReference(NodeRef),
 }
 
 impl fmt::Display for RecordError {
@@ -711,6 +728,9 @@ impl fmt::Display for RecordError {
                     f,
                     "record field `armed` names the timer's place, but the actor is {actor}"
                 )
+            }
+            Self::NotAReference(r) => {
+                write!(f, "a creation record carries {r}, which is not a reference")
             }
         }
     }
@@ -751,6 +771,11 @@ impl Reader<'_> {
 
     fn u64(&mut self) -> Result<u64, RecordError> {
         Ok(u64::from_le_bytes(le(self.take(8)?)))
+    }
+
+    /// A node's reference: 16 bytes (SPEC-03 §9.17 (a)).
+    fn reference(&mut self) -> Result<NodeRef, RecordError> {
+        Ok(NodeRef(le(self.take(16)?)))
     }
 
     fn key(&mut self) -> Result<Key, RecordError> {

@@ -195,7 +195,7 @@ fn drop(global: &Global, name: &str, out: &mut Out) -> Result<(), CliError> {
             let target = match &grant.target {
                 icelatte_schema::entities::GrantTarget::Database => String::from("the database"),
                 icelatte_schema::entities::GrantTarget::Graph(key) => format!("graph `{key}`"),
-                icelatte_schema::entities::GrantTarget::Node(node) => format!("node {}", node.0),
+                icelatte_schema::entities::GrantTarget::Node(node) => format!("node {node}"),
             };
             format!("`{}` on {target}", grant.role)
         })

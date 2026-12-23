@@ -5,7 +5,7 @@
 //! `icelatte`'s `reads` tests.
 
 use arrow::array::AsArray;
-use arrow::array::types::{Float64Type, Int64Type, UInt32Type, UInt64Type};
+use arrow::array::types::{Float64Type, Int64Type, UInt64Type};
 use icelatte_core::value::Value;
 use icelatte_schema::key::Key;
 use icelatte_tx::read::{Batch, CellRow, CellType, ColumnSchema};
@@ -14,6 +14,33 @@ use icelatte_wire::commands::codes;
 use icelatte_wire::frame::{Frame, FrameType, parse_frame};
 use icelatte_wire::reads::{self, ArrowMeta, Options, arrow_header, read_tags};
 use icelatte_wire::tlv::TlvMap;
+
+/// The test's naming: a slot names the reference whose low 32 bits it is.
+fn names(slot: u32) -> Result<icelatte_core::ids::NodeRef, icelatte_wire::arrow::PayloadError> {
+    Ok(icelatte_core::ids::NodeRef::from_random_bits(u128::from(
+        slot,
+    )))
+}
+
+/// The test's resolver: a reference is itself; an address names none.
+fn resolve(
+    handle: &icelatte_wire::handle::Handle,
+) -> Result<icelatte_core::ids::NodeRef, icelatte_wire::commands::CommandError> {
+    match handle {
+        icelatte_wire::handle::Handle::Reference(r) => Ok(*r),
+        icelatte_wire::handle::Handle::Address(a) => Err(icelatte_wire::commands::CommandError {
+            code: icelatte_wire::commands::codes::NOT_FOUND,
+            hint: format!("no node has the address `{a}`"),
+            detail: String::new(),
+        }),
+    }
+}
+
+/// The slot a 16-byte reference names under the test's naming: its low 32 bits.
+fn named_slot(reference: &[u8]) -> u32 {
+    let bytes = <[u8; 16]>::try_from(reference).expect("16 bytes");
+    u32::try_from(u128::from_be_bytes(bytes) & 0xFFFF_FFFF).expect("a slot")
+}
 
 fn key(s: &str) -> Key {
     Key::parse(s).expect("a key")
@@ -58,7 +85,7 @@ fn wpt_8_3_the_schema_is_stable_across_a_cursors_pages() {
     let mut schemas = Vec::new();
     let mut back: Vec<(u32, u64, f64)> = Vec::new();
     for page in &pages {
-        let batch = column_batch(page).expect("the batch");
+        let batch = column_batch(page, &names).expect("the batch");
         let schema = batch.schema();
         let names: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
         assert_eq!(names, vec!["node_id", "k", "temp", "lsn"]);
@@ -68,11 +95,16 @@ fn wpt_8_3_the_schema_is_stable_across_a_cursors_pages() {
         assert_eq!(read.len(), 1);
         let read = &read[0];
         assert_eq!(read.schema(), schema, "the stream carries the schema");
-        let nodes = read.column(0).as_primitive::<UInt32Type>();
+        // `node_id` is the node's reference, 16 bytes (SPEC-02 §12.64 (c)).
+        assert_eq!(
+            read.column(0).data_type(),
+            &arrow::datatypes::DataType::FixedSizeBinary(icelatte_wire::arrow::REFERENCE_BYTES)
+        );
+        let nodes = read.column(0).as_fixed_size_binary();
         let ks = read.column(1).as_primitive::<UInt64Type>();
         let values = read.column(2).as_primitive::<Float64Type>();
         for i in 0..read.num_rows() {
-            back.push((nodes.value(i), ks.value(i), values.value(i)));
+            back.push((named_slot(nodes.value(i)), ks.value(i), values.value(i)));
         }
     }
     assert_eq!(schemas.len(), 3);
@@ -101,7 +133,7 @@ fn wpt_8_3_the_schema_is_stable_across_a_cursors_pages() {
 /// codec, and comes apart into its header and its streams.
 #[test]
 fn a_data_arrow_frame_crosses_the_frame_codec() {
-    let batch = column_batch(&page(rows(0, 3), false)).expect("the batch");
+    let batch = column_batch(&page(rows(0, 3), false), &names).expect("the batch");
     let ipc = stream(&batch).expect("ipc");
     let frame = ArrowFrame::one(arrow_header(12, ArrowMeta::EMPTY), ipc);
     let wire = Frame::new(FrameType::DataArrow, frame.encode());
@@ -131,7 +163,7 @@ fn a_data_arrow_frame_crosses_the_frame_codec() {
         }],
         remaining: false,
     };
-    let read = read_stream(&stream(&column_batch(&i64).expect("the batch")).expect("ipc"))
+    let read = read_stream(&stream(&column_batch(&i64, &names).expect("the batch")).expect("ipc"))
         .expect("the batches");
     assert_eq!(read[0].column(2).as_primitive::<Int64Type>().value(0), 7);
 }
@@ -143,10 +175,11 @@ fn read_refusals_and_the_schema_read_frame() {
     let mut t = TlvMap::new();
     t.put_u64(0x0001, 1);
     t.put(read_tags::INDEX, vec![reads::INDEX_SHARED_KEY]);
-    let err = reads::decode_read(FrameType::CursorOpen, &t).expect_err("no key type");
+    let err = reads::decode_read(FrameType::CursorOpen, &t, &resolve).expect_err("no key type");
     assert_eq!(err.code, codes::INVALID_KEY);
     assert!(err.hint.contains("key_type"), "{}", err.hint);
-    let read = reads::decode_read(FrameType::SchemaRead, &TlvMap::new()).expect("schema read");
+    let read =
+        reads::decode_read(FrameType::SchemaRead, &TlvMap::new(), &resolve).expect("schema read");
     assert_eq!(read.options, Options::Plain);
     assert!(matches!(
         read.read,

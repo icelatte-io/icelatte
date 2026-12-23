@@ -50,6 +50,16 @@ impl WatchSource for FakeSource {
             .cloned()
             .collect()
     }
+    /// A reference whose low 32 bits are the slot it names — the test's
+    /// own convention (SPEC-02 §12.66: the kernel's doing in a Host).
+    fn slot_of(&self, handle: &icelatte_wire::handle::Handle) -> Option<u32> {
+        match handle {
+            icelatte_wire::handle::Handle::Reference(r) => {
+                Some(u32::try_from(r.as_u128() & 0xFFFF_FFFF).ok()?)
+            }
+            icelatte_wire::handle::Handle::Address(_) => None,
+        }
+    }
     fn in_subtree(&self, node: u32, root: u32) -> bool {
         if node == root {
             return true;
@@ -73,7 +83,13 @@ fn sub_payload(
 ) -> BTreeMap<u16, Vec<u8>> {
     let mut m = BTreeMap::new();
     if let Some(root) = subtree {
-        m.insert(watch_tags::SUBTREE, root.to_le_bytes().to_vec());
+        m.insert(
+            watch_tags::SUBTREE,
+            icelatte_wire::handle::Handle::Reference(
+                icelatte_core::ids::NodeRef::from_random_bits(u128::from(root)),
+            )
+            .encode(),
+        );
     }
     if let Some(k) = kinds {
         m.insert(watch_tags::KINDS, k);

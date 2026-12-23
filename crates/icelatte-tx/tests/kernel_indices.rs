@@ -27,10 +27,11 @@ use icelatte_core::value::Value;
 use icelatte_engine::algebra::GuardParams;
 use icelatte_schema::entities::{ActorClass, IndexDef, IndexKind};
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{
-    Command, IndexStats, Kernel, Read, ReadReply, Reply, Row, Selection, Selector, codes,
-    select_nodes_from,
-};
+use icelatte_tx::{IndexStats, Kernel, ReadReply, Row, Selection, codes, select_nodes_from};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
+type Selector = icelatte_tx::Selector<NodeId>;
 use std::collections::{BTreeMap, BTreeSet};
 
 const ANY_BYTES: usize = usize::MAX;
@@ -43,10 +44,11 @@ fn create(
     attrs: Vec<(&str, Value)>,
 ) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent: parent.map(NodeId),
@@ -62,7 +64,7 @@ fn create(
 
 fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -76,7 +78,7 @@ fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
 
 fn action(kernel: &mut Kernel, node: NodeId, transition: &str) -> Reply {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -132,7 +134,7 @@ fn index_ops() -> Vec<SchemaOp> {
 
 fn schema(kernel: &mut Kernel, ops: Vec<SchemaOp>) {
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect("schema txn");
 }
 
@@ -416,7 +418,7 @@ fn sgt_12_1_by_state_index_equals_the_manual_filter_and_drop_rebuild_is_identica
     // The same query through a cursor moves the kernel's counter.
     let open_by_state = |kernel: &mut Kernel| {
         kernel
-            .read(
+            .read_slots(
                 0,
                 &Read::CursorOpen {
                     attr: key("title"),
@@ -514,7 +516,7 @@ fn sgt_12_1_by_state_index_equals_the_manual_filter_and_drop_rebuild_is_identica
     set(&mut kernel, running[1], "amount", Value::I64(20));
     action(&mut kernel, running[1], "complete");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -554,7 +556,7 @@ fn selectors_fall_back_to_the_scan_only_while_no_index_is_declared() {
         tasks.push(create(&mut kernel, "task", Some(project.0), attrs));
     }
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -645,7 +647,7 @@ fn selectors_fall_back_to_the_scan_only_while_no_index_is_declared() {
     // A column cursor goes through the same selector and moves the kernel's
     // counters: its rows come from the view whenever one is declared.
     let id = match kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorOpen {
                 attr: key("title"),
@@ -660,7 +662,7 @@ fn selectors_fall_back_to_the_scan_only_while_no_index_is_declared() {
         other => panic!("{other:?}"),
     };
     match kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorFetch {
                 cursor: id,
@@ -696,7 +698,7 @@ fn selectors_fall_back_to_the_scan_only_while_no_index_is_declared() {
         }],
     );
     let id = match kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorOpen {
                 attr: key("title"),
@@ -711,7 +713,7 @@ fn selectors_fall_back_to_the_scan_only_while_no_index_is_declared() {
         other => panic!("{other:?}"),
     };
     match kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorFetch {
                 cursor: id,
@@ -741,7 +743,7 @@ fn selectors_fall_back_to_the_scan_only_while_no_index_is_declared() {
 
     // Refusals keep the hint law.
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorOpen {
                 attr: key("title"),
@@ -823,7 +825,7 @@ fn index_views_follow_every_mutation_path() {
         BTreeSet::from([bare.0])
     );
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -841,7 +843,7 @@ fn index_views_follow_every_mutation_path() {
         BTreeSet::from([first.0])
     );
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CellsAppend {
@@ -867,7 +869,7 @@ fn index_views_follow_every_mutation_path() {
     // the link; DEC-10, `guard_arming.rs`.)
     action(&mut kernel, second, "start");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -909,7 +911,7 @@ fn index_views_follow_every_mutation_path() {
     );
     action(&mut kernel, third, "start");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -965,7 +967,7 @@ fn index_views_follow_every_mutation_path() {
 
     // An engine-authored spawn: the child enters every view it belongs to.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -1025,7 +1027,7 @@ fn index_views_follow_every_mutation_path() {
     );
     assert_eq!(amount_holders(&mut kernel, 5), BTreeSet::from([bare.0]));
     kernel
-        .execute(
+        .execute_slots(
             5,
             &subject(),
             &Command::AttrSet {
@@ -1059,7 +1061,7 @@ fn index_views_follow_every_mutation_path() {
 
     kernel.begin_txn(5).expect("begin");
     kernel
-        .execute(
+        .execute_slots(
             5,
             &subject(),
             &Command::AttrSet {
@@ -1085,7 +1087,7 @@ fn index_views_follow_every_mutation_path() {
 
     // A cascade delete: the task and its spawned child leave every view.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -1296,7 +1298,7 @@ fn a_random_log_with_indices_replays_identically() {
         }
         let node = live[rng.below(live.len() as u64) as usize];
         let try_action = |kernel: &mut Kernel, transition: &str| {
-            let _ = kernel.execute(
+            let _ = kernel.execute_slots(
                 0,
                 &subject(),
                 &Command::Action {
@@ -1312,7 +1314,7 @@ fn a_random_log_with_indices_replays_identically() {
                 let next = amounts.get(&node.0).copied().unwrap_or(0) + 1;
                 amounts.insert(node.0, next);
                 kernel
-                    .execute(
+                    .execute_slots(
                         0,
                         &subject(),
                         &Command::AttrSet {
@@ -1325,7 +1327,7 @@ fn a_random_log_with_indices_replays_identically() {
             }
             1 => {
                 kernel
-                    .execute(
+                    .execute_slots(
                         0,
                         &subject(),
                         &Command::RowAppend {
@@ -1344,7 +1346,7 @@ fn a_random_log_with_indices_replays_identically() {
             }
             2 => {
                 kernel
-                    .execute(
+                    .execute_slots(
                         0,
                         &subject(),
                         &Command::RowAppend {
@@ -1360,7 +1362,7 @@ fn a_random_log_with_indices_replays_identically() {
             }
             3 => {
                 kernel
-                    .execute(
+                    .execute_slots(
                         0,
                         &subject(),
                         &Command::AttrSet {
@@ -1387,7 +1389,7 @@ fn a_random_log_with_indices_replays_identically() {
             7 => {
                 // A leaf leaves; refused with dependents otherwise.
                 let removed = kernel
-                    .execute(
+                    .execute_slots(
                         0,
                         &subject(),
                         &Command::DeleteNode {
@@ -1615,7 +1617,7 @@ fn grants_do_not_rebuild_the_index_views() {
     };
     for _ in 0..3 {
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::Grant {
@@ -1625,7 +1627,7 @@ fn grants_do_not_rebuild_the_index_views() {
             .expect("grant");
     }
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Revoke {

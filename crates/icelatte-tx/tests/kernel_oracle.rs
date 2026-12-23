@@ -25,7 +25,10 @@ use icelatte_engine::dispatch::kinds;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{Command, Kernel, KernelError, Read, Reply, Row, Subject, codes};
+use icelatte_tx::{Kernel, KernelError, Row, Subject, codes};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use icelatte_validate::RequiredScope;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -289,9 +292,10 @@ fn a_title(rng: &mut Rng) -> Value {
 /// each — refusals are part of the transcript.
 fn run_log(dir: &Path, seed: u64, commands: usize) -> LogOutcome {
     let mut rng = Rng::new(seed);
-    let mut kernel = Kernel::create(dir, 1, options()).expect("create database");
+    let mut kernel =
+        Kernel::create(dir, 1, common::seeded_source(options(), seed)).expect("create database");
     kernel
-        .execute(
+        .execute_slots(
             TXN_SESSION,
             &Subject::trusted("oracle"),
             &Command::SchemaTxn {
@@ -366,7 +370,7 @@ fn run_log(dir: &Path, seed: u64, commands: usize) -> LogOutcome {
                         },
                     }
                 };
-                let denied = kernel.read_as(STRANGER, &stranger, &read);
+                let denied = kernel.read_as_slots(STRANGER, &stranger, &read);
                 let err = denied.expect_err("stranger holds no read grant");
                 assert_eq!(err.code, codes::FORBIDDEN, "{err}");
                 transcript.push(format!("STRANGER read => err {} {}", err.code, err.detail));
@@ -378,13 +382,14 @@ fn run_log(dir: &Path, seed: u64, commands: usize) -> LogOutcome {
                         value: a_title(&mut stranger_rng),
                     },
                     None => Command::CreateNode {
+                        reference: None,
                         graph: key_of("pm"),
                         node_type: key_of("project"),
                         parent: None,
                         attrs: Vec::new(),
                     },
                 };
-                let denied = kernel.execute(STRANGER, &stranger, &cmd);
+                let denied = kernel.execute_slots(STRANGER, &stranger, &cmd);
                 let err = denied.expect_err("stranger holds no write grant");
                 assert_eq!(err.code, codes::FORBIDDEN, "{err}");
                 transcript.push(format!("STRANGER cmd => err {} {}", err.code, err.detail));
@@ -402,7 +407,13 @@ fn run_log(dir: &Path, seed: u64, commands: usize) -> LogOutcome {
         let racing = in_txn && rng.chance(50);
         let result = if racing {
             if rng.chance(50) {
-                kernel.advance_time(RACER, &subject, step(&world, &mut rng))
+                kernel.execute_slots(
+                    RACER,
+                    &subject,
+                    &Command::AdvanceTime {
+                        to_us: step(&world, &mut rng),
+                    },
+                )
             } else {
                 let cmd = match world.node(&mut rng) {
                     Some(node) if kernel.state().arrays().is_alive(node) => Command::AttrSet {
@@ -411,13 +422,14 @@ fn run_log(dir: &Path, seed: u64, commands: usize) -> LogOutcome {
                         value: a_title(&mut rng),
                     },
                     _ => Command::CreateNode {
+                        reference: None,
                         graph: key_of("pm"),
                         node_type: key_of("project"),
                         parent: None,
                         attrs: Vec::new(),
                     },
                 };
-                let r = kernel.execute(RACER, &subject, &cmd);
+                let r = kernel.execute_slots(RACER, &subject, &cmd);
                 if let Ok(Reply::Created(id)) = &r {
                     world.nodes.push(*id);
                 }
@@ -441,7 +453,7 @@ fn run_log(dir: &Path, seed: u64, commands: usize) -> LogOutcome {
                     "not sent: a client asks for time from outside its txn",
                 ))
             } else {
-                let result = kernel.execute(TXN_SESSION, &subject, &cmd);
+                let result = kernel.execute_slots(TXN_SESSION, &subject, &cmd);
                 transcript.push(format!("{cmd:?} => {}", answer(&result)));
                 if on_purpose {
                     transcript.push("ADVANCE_TIME inside the txn, on purpose".to_string());
@@ -563,6 +575,7 @@ fn command(rng: &mut Rng, world: &mut World, kernel: &Kernel) -> Command {
                     to_us: step(world, rng),
                 },
                 (false, _) | (true, Some(_)) => Command::CreateNode {
+                    reference: None,
                     graph: key_of("pm"),
                     node_type: key_of(node_type),
                     parent,
@@ -622,7 +635,18 @@ fn command(rng: &mut Rng, world: &mut World, kernel: &Kernel) -> Command {
                 let value = match attr {
                     "title" => a_title(rng),
                     "amount" => Value::I64(rng.below(1_000_000) as i64),
-                    "owner" => Value::NodeRef(NodeId(rng.below(50) as u32)),
+                    // A project's reference when the slot is one; otherwise a
+                    // reference no node holds — R6's refusal, part of the log.
+                    "owner" => kernel
+                        .reference_of(NodeId(rng.below(50) as u32))
+                        .map_or_else(
+                            |_: KernelError| {
+                                Value::NodeRef(icelatte_core::ids::NodeRef::from_random_bits(
+                                    u128::from(rng.below(1u64 << 60)),
+                                ))
+                            },
+                            Value::NodeRef,
+                        ),
                     _ => Value::Enum(0),
                 };
                 Command::AttrSet {
@@ -800,9 +824,10 @@ fn sft_1_1_across_1000_randomized_logs_the_kernel_is_deterministic() {
 #[test]
 fn the_files_a_log_leaves_do_not_depend_on_how_long_it_took() {
     fn run(dir: &Path, pause: Option<Duration>) -> Vec<(PathBuf, Vec<u8>)> {
-        let mut kernel = Kernel::create(dir, 1, options()).expect("create database");
+        let mut kernel = Kernel::create(dir, 1, common::seeded_source(options(), 0x5EED_C10C))
+            .expect("create database");
         kernel
-            .execute(
+            .execute_slots(
                 TXN_SESSION,
                 &Subject::trusted("oracle"),
                 &Command::SchemaTxn {
@@ -811,10 +836,11 @@ fn the_files_a_log_leaves_do_not_depend_on_how_long_it_took() {
             )
             .expect("schema");
         kernel
-            .execute(
+            .execute_slots(
                 TXN_SESSION,
                 &Subject::trusted("oracle"),
                 &Command::CreateNode {
+                    reference: None,
                     graph: key_of("pm"),
                     node_type: key_of("project"),
                     parent: None,

@@ -210,6 +210,7 @@ fn rejected_action_leaves_no_partial_effect() {
         .add_root(
             icelatte_core::ids::GraphId(0),
             machine.node_type_code(&key("task")).unwrap(),
+            icelatte_core::ids::NodeRef::from_random_bits(2001),
         )
         .unwrap();
     machine.initialize_node(task).unwrap();
@@ -254,6 +255,7 @@ fn check_action_mutates_nothing_and_apply_does_the_work() {
         .add_root(
             icelatte_core::ids::GraphId(0),
             machine.node_type_code(&key("task")).unwrap(),
+            icelatte_core::ids::NodeRef::from_random_bits(2002),
         )
         .unwrap();
     machine.initialize_node(task).unwrap();
@@ -307,6 +309,7 @@ fn type_codes_come_from_the_caller_and_survive_a_recompile() {
         .add_root(
             icelatte_core::ids::GraphId(0),
             machine.node_type_code(&key("task")).unwrap(),
+            icelatte_core::ids::NodeRef::from_random_bits(2003),
         )
         .unwrap();
     assert_eq!(machine.node_type_code(&key("task")), Some(7));
@@ -329,6 +332,7 @@ fn initialize_node_enters_the_models_initial_state() {
         .add_root(
             icelatte_core::ids::GraphId(0),
             machine.node_type_code(&key("task")).unwrap(),
+            icelatte_core::ids::NodeRef::from_random_bits(2004),
         )
         .unwrap();
     // Creation alone leaves code 0 = `done`, a terminal — never a start state.
@@ -355,6 +359,7 @@ fn remove_edge_forgets_guard_params_and_aux_ids_are_never_reused() {
         .add_root(
             icelatte_core::ids::GraphId(0),
             machine.node_type_code(&key("task")).unwrap(),
+            icelatte_core::ids::NodeRef::from_random_bits(2005),
         )
         .unwrap();
     let b = machine
@@ -362,6 +367,7 @@ fn remove_edge_forgets_guard_params_and_aux_ids_are_never_reused() {
         .add_root(
             icelatte_core::ids::GraphId(0),
             machine.node_type_code(&key("task")).unwrap(),
+            icelatte_core::ids::NodeRef::from_random_bits(2006),
         )
         .unwrap();
     machine.initialize_node(a).unwrap();
@@ -400,11 +406,19 @@ fn node_ref_holder_sees_live_referencers_only() {
     let code = machine.node_type_code(&key("task")).unwrap();
     let target = machine
         .arrays
-        .add_root(icelatte_core::ids::GraphId(0), code)
+        .add_root(
+            icelatte_core::ids::GraphId(0),
+            code,
+            icelatte_core::ids::NodeRef::from_random_bits(1032),
+        )
         .unwrap();
     let holder = machine
         .arrays
-        .add_root(icelatte_core::ids::GraphId(0), code)
+        .add_root(
+            icelatte_core::ids::GraphId(0),
+            code,
+            icelatte_core::ids::NodeRef::from_random_bits(1033),
+        )
         .unwrap();
     machine.initialize_node(target).unwrap();
     machine.initialize_node(holder).unwrap();
@@ -420,12 +434,13 @@ fn node_ref_holder_sees_live_referencers_only() {
     let targets = std::collections::BTreeSet::from([target]);
     assert_eq!(machine.node_ref_holder(&targets), None);
 
+    let target_reference = machine.arrays.reference_of(target).unwrap();
     machine
         .set_cell(
             holder,
             &key("amount"),
             icelatte_core::ids::KeyIndex(0),
-            Value::NodeRef(target),
+            Value::NodeRef(target_reference),
             icelatte_core::ids::Lsn(2),
         )
         .unwrap();
@@ -447,11 +462,19 @@ fn drop_cells_removes_exactly_that_nodes_cells() {
     let code = machine.node_type_code(&key("task")).unwrap();
     let a = machine
         .arrays
-        .add_root(icelatte_core::ids::GraphId(0), code)
+        .add_root(
+            icelatte_core::ids::GraphId(0),
+            code,
+            icelatte_core::ids::NodeRef::from_random_bits(1034),
+        )
         .unwrap();
     let b = machine
         .arrays
-        .add_root(icelatte_core::ids::GraphId(0), code)
+        .add_root(
+            icelatte_core::ids::GraphId(0),
+            code,
+            icelatte_core::ids::NodeRef::from_random_bits(1035),
+        )
         .unwrap();
     for (node, text) in [(a, "a"), (b, "b")] {
         machine
@@ -599,6 +622,7 @@ fn record_fields_are_addressed_by_declaration_order() {
         .add_root(
             icelatte_core::ids::GraphId(0),
             machine.node_type_code(&key("doc")).unwrap(),
+            icelatte_core::ids::NodeRef::from_random_bits(2007),
         )
         .unwrap();
     machine.initialize_node(doc).unwrap();

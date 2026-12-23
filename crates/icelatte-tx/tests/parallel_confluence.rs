@@ -16,9 +16,11 @@ use icelatte_core::ids::NodeId;
 use icelatte_core::value::Value;
 use icelatte_engine::dispatch::kinds;
 use icelatte_tx::{
-    Command, Kernel, KernelHandle, Reply, Row, Subject, SubtreeLockTable, WriterPool, codes,
-    conflict_domain, shutdown_shared,
+    Kernel, KernelHandle, Row, Subject, SubtreeLockTable, WriterPool, codes, conflict_domain,
+    shutdown_shared,
 };
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,18 +35,20 @@ fn database(
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
-    let created = |kernel: &mut Kernel, cmd: Command| match kernel.execute(0, &subject(), &cmd) {
-        Ok(Reply::Created(id)) => id,
-        Ok(other) => panic!("expected Created, got {other:?}"),
-        Err(err) => panic!("setup command refused: {err}"),
-    };
+    let created =
+        |kernel: &mut Kernel, cmd: Command| match kernel.execute_slots(0, &subject(), &cmd) {
+            Ok(Reply::Created(id)) => id,
+            Ok(other) => panic!("expected Created, got {other:?}"),
+            Err(err) => panic!("setup command refused: {err}"),
+        };
     let mut roots = Vec::new();
     for _ in 0..projects {
         roots.push(created(
             &mut kernel,
             Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -57,6 +61,7 @@ fn database(
         nodes.push(created(
             &mut kernel,
             Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("task"),
                 parent: Some(roots[i % roots.len()]),
@@ -250,7 +255,11 @@ fn single_node_contention_preserves_each_writers_order() {
                 let _guard = locks.acquire(vec![task]).expect("lock");
                 let rx = handle
                     .submit(move |kernel| {
-                        kernel.execute(0, &Subject::trusted("writer"), &row(task, w * 1000 + seq))
+                        kernel.execute_slots(
+                            0,
+                            &Subject::trusted("writer"),
+                            &row(task, w * 1000 + seq),
+                        )
                     })
                     .expect("submit");
                 rx.recv().expect("receipt").expect("append accepted");
@@ -317,7 +326,9 @@ fn ordered_acquisition_is_deadlock_free() {
                 };
                 let _guard = locks.acquire(conflict_domain(&cmd)).expect("lock");
                 let rx = handle
-                    .submit(move |kernel| kernel.execute(0, &Subject::trusted("linker"), &cmd))
+                    .submit(move |kernel| {
+                        kernel.execute_slots(0, &Subject::trusted("linker"), &cmd)
+                    })
                     .expect("submit");
                 if let Err(err) = rx.recv().expect("receipt") {
                     // Self-loops and cycles are the only refusals here.
@@ -354,7 +365,7 @@ fn inline_sequencer_is_dense_and_exact() {
     let lsn0 = kernel.last_lsn();
     for (i, task) in tasks.iter().enumerate() {
         kernel
-            .execute(0, &subject(), &row(*task, i as i64))
+            .execute_slots(0, &subject(), &row(*task, i as i64))
             .expect("append");
         assert_eq!(kernel.last_lsn(), lsn0 + 3 * (i as u64 + 1));
     }

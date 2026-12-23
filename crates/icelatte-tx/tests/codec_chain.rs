@@ -23,7 +23,9 @@ use icelatte_storage::codecs::{
     BITPACK, DELTA, DELTA_OF_DELTA, DICTIONARY, GORILLA, IDENTITY, NO_FRAME, ZSTD,
 };
 use icelatte_storage::part::Part;
-use icelatte_tx::{Command, Kernel, KernelOptions, Reply, Row};
+use icelatte_tx::{Kernel, KernelOptions, Row};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::path::Path;
 
 /// Options with every non-bool part framed (threshold 0) — the chain test's
@@ -68,7 +70,7 @@ fn schema_with_bool() -> Vec<SchemaOp> {
 
 fn install(kernel: &mut Kernel, ops: Vec<SchemaOp>) {
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect("schema");
 }
 
@@ -85,10 +87,11 @@ fn record(i: i64) -> Value {
 /// One task with a cell of every scalar kind, and rows in both table sets.
 fn write_everything(kernel: &mut Kernel) -> NodeId {
     let project = match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -101,17 +104,21 @@ fn write_everything(kernel: &mut Kernel) -> NodeId {
         other => panic!("expected Created, got {other:?}"),
     };
     let task = match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("task"),
                 parent: Some(project),
                 attrs: vec![
                     (key("title"), Value::str("every kind").expect("str")),
                     (key("amount"), Value::I64(5)),
-                    (key("owner"), Value::NodeRef(project)),
+                    (
+                        key("owner"),
+                        Value::NodeRef(kernel.reference_of(project).unwrap()),
+                    ),
                     (key("evidence"), record(1)),
                     (key("prio"), Value::Enum(1)),
                     (
@@ -134,7 +141,7 @@ fn write_everything(kernel: &mut Kernel) -> NodeId {
         other => panic!("expected Created, got {other:?}"),
     };
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -153,7 +160,7 @@ fn write_everything(kernel: &mut Kernel) -> NodeId {
         )
         .expect("rows");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -227,7 +234,9 @@ fn every_attribute_kind_gets_its_chain_and_bool_gets_no_frame() {
 
     for (attr_key, want) in [
         ("title", (DICTIONARY, ZSTD)),
-        ("owner", (DELTA, ZSTD)),
+        // A reference is 128 bits of a UUID: delta would gain nothing, so a
+        // `node_ref` takes the default chain — identity and zstd (SPEC-03 §5).
+        ("owner", (IDENTITY, ZSTD)),
         ("evidence", (IDENTITY, ZSTD)),
         ("prio", (DICTIONARY, ZSTD)),
         ("budget", (IDENTITY, ZSTD)),
@@ -249,7 +258,7 @@ fn every_attribute_kind_gets_its_chain_and_bool_gets_no_frame() {
 
     // What was written is what a cursor reads, through the frames.
     let reply = kernel
-        .read(0, &icelatte_tx::Read::NodeRead { node: task })
+        .read_slots(0, &icelatte_tx::Read::<NodeId>::NodeRead { node: task })
         .expect("node read");
     let icelatte_tx::ReadReply::Node(view) = reply else {
         panic!("expected a node view");
@@ -290,10 +299,11 @@ fn an_override_pins_the_whole_chain_and_wins_over_the_default() {
     let (dir, mut kernel) = fresh("chain-override", ops);
     let text = "the same long line of text, repeated, repeated, repeated";
     let project = match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -307,10 +317,11 @@ fn an_override_pins_the_whole_chain_and_wins_over_the_default() {
     };
     for _ in 0..30 {
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::CreateNode {
+                    reference: None,
                     graph: key("pm"),
                     node_type: key("task"),
                     parent: Some(project),
@@ -366,10 +377,11 @@ fn an_unknown_override_name_fails_the_checkpoint_by_name() {
     }
     let (_dir, mut kernel) = fresh("chain-unknown", ops);
     let project = match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -382,10 +394,11 @@ fn an_unknown_override_name_fails_the_checkpoint_by_name() {
         other => panic!("expected Created, got {other:?}"),
     };
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("task"),
                 parent: Some(project),
@@ -411,9 +424,9 @@ fn framed_parts_read_back_identically_before_and_after_a_restart() {
         let mut out = Vec::new();
         for attr in ["log", "reading", "score", "due_at", "title"] {
             let cursor = kernel
-                .read(
+                .read_slots(
                     0,
-                    &icelatte_tx::Read::CursorOpen {
+                    &icelatte_tx::Read::<NodeId>::CursorOpen {
                         attr: key(attr),
                         selector: icelatte_tx::Selector::Subtree(task),
                         filter: Default::default(),
@@ -426,9 +439,9 @@ fn framed_parts_read_back_identically_before_and_after_a_restart() {
             };
             loop {
                 let reply = kernel
-                    .read(
+                    .read_slots(
                         0,
-                        &icelatte_tx::Read::CursorFetch {
+                        &icelatte_tx::Read::<NodeId>::CursorFetch {
                             cursor: id,
                             budget: icelatte_tx::Budget {
                                 rows: 16,

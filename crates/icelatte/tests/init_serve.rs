@@ -362,8 +362,9 @@ fn schema() -> Vec<SchemaOp> {
     ]
 }
 
-/// A node created over the wire: its id.
-fn create_thing(session: &mut Session) -> u32 {
+/// A node created over the wire: its reference — 16 bytes in the ACK
+/// (SPEC-02 §12.64 (c)); never a slot.
+fn create_thing(session: &mut Session) -> NodeRef {
     let created = session.request(
         FrameType::CreateNode,
         tlv(&[
@@ -372,7 +373,9 @@ fn create_thing(session: &mut Session) -> u32 {
         ]),
     );
     assert_eq!(created.frame_type, FrameType::Ack, "{}", describe(&created));
-    get_u32(&decode(&created), NODE).expect("the node id")
+    let ack = decode(&created);
+    let reference = ack.get(NODE).expect("the node's reference");
+    icelatte_wire::handle::decode_reference(reference).expect("16 bytes, in version 4's layout")
 }
 
 // -- the acceptance ---------------------------------------------------------------
@@ -465,13 +468,14 @@ fn the_portable_layout_init_then_serve_answers_a_wire_client() {
     };
     assert!(ack.get_u64(REQUEST_ID).is_some(), "{ack:?}");
     let node = create_thing(&mut session);
-    let Answer::Ack(read) = session.read(FrameType::NodeRead, tlv(&[(R_NODE, u32le(node))])) else {
+    let handle = icelatte_wire::handle::Handle::Reference(node).encode();
+    let Answer::Ack(read) = session.read(FrameType::NodeRead, tlv(&[(R_NODE, handle)])) else {
         panic!("NODE_READ is an ACK");
     };
     assert_eq!(
-        read.get_u64(R_NODE),
-        Some(u64::from(node)),
-        "the node read back"
+        read.get(R_NODE),
+        Some(node.0.as_slice()),
+        "the node read back by its reference"
     );
     session.bye();
     assert_eq!(
@@ -559,7 +563,10 @@ fn a_user_layout_lives_by_the_xdg_directories_and_serve_needs_no_flag() {
     let Answer::Ack(_) = session.read(FrameType::SchemaTxn, ops_frame(&schema())) else {
         panic!("SCHEMA_TXN is answered with an ACK");
     };
-    assert_eq!(create_thing(&mut session), 0);
+    assert!(
+        create_thing(&mut session).is_version4(),
+        "the write answered with the node's reference"
+    );
     session.bye();
     let out = stop(child);
     let log = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -663,7 +670,10 @@ fn the_system_layout_keeps_configuration_and_data_apart() {
     let Answer::Ack(_) = session.read(FrameType::SchemaTxn, ops_frame(&schema())) else {
         panic!("SCHEMA_TXN is answered with an ACK");
     };
-    assert_eq!(create_thing(&mut session), 0);
+    assert!(
+        create_thing(&mut session).is_version4(),
+        "the write answered with the node's reference"
+    );
     session.bye();
     let out = stop(child);
     let log = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -809,7 +819,10 @@ fn a_tcp_listener_asked_for_gets_a_development_certificate_and_requires_tls() {
     let Answer::Ack(_) = session.read(FrameType::SchemaTxn, ops_frame(&schema())) else {
         panic!("SCHEMA_TXN is answered with an ACK");
     };
-    assert_eq!(create_thing(&mut session), 0);
+    assert!(
+        create_thing(&mut session).is_version4(),
+        "the write answered with the node's reference"
+    );
     session.bye();
     stop(child);
 }

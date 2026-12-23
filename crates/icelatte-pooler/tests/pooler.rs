@@ -366,7 +366,7 @@ fn a_client_that_comes_back_after_an_upstream_loss_resumes_by_its_own_token() {
     let events = back.drain();
     assert!(
         events.iter().any(|e| {
-            e.get_u64(WATCH_ID) == Some(watch) && get_u32(e, EVENT_NODE) == Some(accrued)
+            e.get_u64(WATCH_ID) == Some(watch) && get_node(e, EVENT_NODE) == Some(accrued)
         }),
         "what accrued while it was away: {}",
         events
@@ -591,7 +591,7 @@ fn a_client_with_one_keepalive_unanswered_is_still_resumed() {
 
 /// A column of `count` cells on `node`'s `attr`, `per` a command: cell `k`
 /// holds `k`.
-fn append_cells(s: &mut Session, node: u32, attr: &str, count: u64, per: u64) {
+fn append_cells(s: &mut Session, node: NodeRef, attr: &str, count: u64, per: u64) {
     let mut k = 0;
     while k < count {
         let end = (k + per).min(count);
@@ -610,7 +610,7 @@ fn append_cells(s: &mut Session, node: u32, attr: &str, count: u64, per: u64) {
         let reply = s.request(
             FrameType::CellsAppend,
             tlv(&[
-                (w::NODE, u32le(node)),
+                (w::NODE, node_handle(node)),
                 (w::ATTR, attr.as_bytes().to_vec()),
                 (COL_CELLS, icelatte_wire::tlv::encode_list(&cells)),
             ]),
@@ -664,7 +664,7 @@ fn a_bulk_fetch_through_the_pooler_completes() {
             assert_eq!(
                 fields,
                 vec![
-                    "node_id:UInt32".to_string(),
+                    "node_id:FixedSizeBinary(16)".to_string(),
                     "k:UInt64".to_string(),
                     "log:Int64".to_string(),
                     // The LSN that wrote each cell (SPEC-02 §12.55, DEC-45).
@@ -679,7 +679,8 @@ fn a_bulk_fetch_through_the_pooler_completes() {
     }
     assert_eq!(fetches, 4, "four windows read the column");
     assert!(frames > 4, "pages of several frames: {frames}");
-    let expected: Vec<(u32, u64)> = (0..20_000u64).map(|k| (task, k)).collect();
+    let expected: Vec<(icelatte_core::ids::NodeRef, u64)> =
+        (0..20_000u64).map(|k| (task, k)).collect();
     assert_eq!(keys, expected, "every cell once, in order");
     assert_eq!(pooler.upstream_replacements(), 0, "nothing was lost");
     client.bye();

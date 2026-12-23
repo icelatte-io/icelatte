@@ -53,7 +53,13 @@ fn r9_record_bounds() {
 #[test]
 fn r6_write_schema() {
     let mut arrays = GraphArrays::new(NodeIdSpace::new());
-    let alive = arrays.add_root(1.into(), 1).unwrap();
+    let alive = arrays
+        .add_root(
+            1.into(),
+            1,
+            icelatte_core::ids::NodeRef::from_random_bits(1022),
+        )
+        .unwrap();
 
     // Undeclared attr.
     let err = Validators::r6_write_schema(false, &key("ghost"), true, &Value::I64(1), &arrays)
@@ -77,7 +83,7 @@ fn r6_write_schema() {
         true,
         &key("ref_attr"),
         true,
-        &Value::NodeRef(NodeId(999)),
+        &Value::NodeRef(icelatte_core::ids::NodeRef::from_random_bits(999)),
         &arrays,
     )
     .expect_err("dead node_ref");
@@ -89,7 +95,7 @@ fn r6_write_schema() {
             true,
             &key("ref_attr"),
             true,
-            &Value::NodeRef(alive),
+            &Value::NodeRef(arrays.reference_of(alive).unwrap()),
             &arrays,
         )
         .is_ok()
@@ -189,9 +195,27 @@ fn r2_containment() {
 #[test]
 fn r3_dependency_acyclicity() {
     let mut arrays = GraphArrays::new(NodeIdSpace::new());
-    let a = arrays.add_root(1.into(), 1).unwrap();
-    let b = arrays.add_root(1.into(), 1).unwrap();
-    let c = arrays.add_root(1.into(), 1).unwrap();
+    let a = arrays
+        .add_root(
+            1.into(),
+            1,
+            icelatte_core::ids::NodeRef::from_random_bits(1023),
+        )
+        .unwrap();
+    let b = arrays
+        .add_root(
+            1.into(),
+            1,
+            icelatte_core::ids::NodeRef::from_random_bits(1024),
+        )
+        .unwrap();
+    let c = arrays
+        .add_root(
+            1.into(),
+            1,
+            icelatte_core::ids::NodeRef::from_random_bits(1025),
+        )
+        .unwrap();
     // Chain a←b←c (dependency edges b→a, c→b).
     arrays.add_edge(b, a, 4, 0).unwrap();
     arrays.add_edge(c, b, 4, 0).unwrap();
@@ -216,9 +240,27 @@ fn r3_dependency_acyclicity() {
 #[test]
 fn r3_dag_edge_allowed() {
     let mut arrays = GraphArrays::new(NodeIdSpace::new());
-    let a = arrays.add_root(1.into(), 1).unwrap();
-    let b = arrays.add_root(1.into(), 1).unwrap();
-    let c = arrays.add_root(1.into(), 1).unwrap();
+    let a = arrays
+        .add_root(
+            1.into(),
+            1,
+            icelatte_core::ids::NodeRef::from_random_bits(1026),
+        )
+        .unwrap();
+    let b = arrays
+        .add_root(
+            1.into(),
+            1,
+            icelatte_core::ids::NodeRef::from_random_bits(1027),
+        )
+        .unwrap();
+    let c = arrays
+        .add_root(
+            1.into(),
+            1,
+            icelatte_core::ids::NodeRef::from_random_bits(1028),
+        )
+        .unwrap();
     arrays.add_edge(a, b, 4, 0).unwrap(); // a→b
     // Snapshot AFTER all nodes exist (dep_out walks the real topology).
     let snapshot = arrays.clone();

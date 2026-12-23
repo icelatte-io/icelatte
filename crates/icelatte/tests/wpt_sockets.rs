@@ -48,48 +48,48 @@ fn database_with_finish(name: &str) -> Fixture {
         .expect("shape"),
     );
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: vec![finish] })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: vec![finish] })
         .expect("the finish transition");
     kernel.close().expect("close");
     fx
 }
 
-fn create_under(s: &mut Session, node_type: &str, parent: Option<u32>) -> Frame {
+fn create_under(s: &mut Session, node_type: &str, parent: Option<NodeRef>) -> Frame {
     let mut map = tlv(&[
         (w::GRAPH, b"pm".to_vec()),
         (w::TYPE_KEY, node_type.as_bytes().to_vec()),
     ]);
     if let Some(p) = parent {
-        map.put(w::PARENT, u32le(p));
+        map.put(w::PARENT, node_handle(p));
     }
     s.request(FrameType::CreateNode, map)
 }
 
-fn set_i64(s: &mut Session, node: u32, attr: &str, value: i64) -> Frame {
+fn set_i64(s: &mut Session, node: NodeRef, attr: &str, value: i64) -> Frame {
     let mut v = vec![2];
     v.extend_from_slice(&value.to_le_bytes());
     let map = tlv(&[
-        (WRITE_NODE, u32le(node)),
+        (WRITE_NODE, node_handle(node)),
         (ATTR, attr.as_bytes().to_vec()),
         (VALUE, v),
     ]);
     s.request(FrameType::AttrSet, map)
 }
 
-fn set_text(s: &mut Session, node: u32, attr: &str, value: &str) -> Frame {
+fn set_text(s: &mut Session, node: NodeRef, attr: &str, value: &str) -> Frame {
     let mut v = vec![5];
     v.extend_from_slice(value.as_bytes());
     let map = tlv(&[
-        (WRITE_NODE, u32le(node)),
+        (WRITE_NODE, node_handle(node)),
         (ATTR, attr.as_bytes().to_vec()),
         (VALUE, v),
     ]);
     s.request(FrameType::AttrSet, map)
 }
 
-fn transition(s: &mut Session, node: u32, transition: &str) -> Frame {
+fn transition(s: &mut Session, node: NodeRef, transition: &str) -> Frame {
     let map = tlv(&[
-        (WRITE_NODE, u32le(node)),
+        (WRITE_NODE, node_handle(node)),
         (w::TRANSITION, transition.as_bytes().to_vec()),
         (w::ACTOR_HINT, b"human".to_vec()),
     ]);
@@ -98,8 +98,15 @@ fn transition(s: &mut Session, node: u32, transition: &str) -> Frame {
 
 // -- WPT-5.1, WPT-2.3 ------------------------------------------------------------------
 
-/// One planned write: the node id it will create is known in advance (a
-/// fresh database numbers from 0), so the whole log can be pipelined.
+/// The reference the plan gives the node of logical id `i`: supplied by the
+/// caller in `CREATE_NODE` (SPEC-01 §19 DEC-70 (1)), so the whole log can be
+/// pipelined — a client that draws no reference learns it only from the ACK.
+fn reference(i: u32) -> NodeRef {
+    NodeRef::from_random_bits(u128::from(i) + 1)
+}
+
+/// One planned write: the node it creates is known in advance — the plan
+/// supplies its reference — so the whole log can be pipelined.
 #[derive(Clone, Debug)]
 enum Step {
     Create {
@@ -162,15 +169,21 @@ fn plan(n: usize) -> Vec<Step> {
 fn wire_frame(step: &Step, request_id: u64) -> Frame {
     let (ft, mut map) = match step {
         Step::Create {
-            node_type, parent, ..
+            node_type,
+            parent,
+            id,
         } => {
             let mut map = tlv(&[
                 (w::GRAPH, b"pm".to_vec()),
                 (w::TYPE_KEY, node_type.as_bytes().to_vec()),
             ]);
             if let Some(p) = parent {
-                map.put(w::PARENT, u32le(*p));
+                map.put(w::PARENT, node_handle(reference(*p)));
             }
+            map.put(
+                icelatte_wire::handle::address_book::REFERENCE,
+                reference(*id).0.to_vec(),
+            );
             (FrameType::CreateNode, map)
         }
         Step::SetAmount { node, value } => {
@@ -179,7 +192,7 @@ fn wire_frame(step: &Step, request_id: u64) -> Frame {
             (
                 FrameType::AttrSet,
                 tlv(&[
-                    (WRITE_NODE, u32le(*node)),
+                    (WRITE_NODE, node_handle(reference(*node))),
                     (ATTR, b"amount".to_vec()),
                     (VALUE, v),
                 ]),
@@ -191,7 +204,7 @@ fn wire_frame(step: &Step, request_id: u64) -> Frame {
             (
                 FrameType::AttrSet,
                 tlv(&[
-                    (WRITE_NODE, u32le(*node)),
+                    (WRITE_NODE, node_handle(reference(*node))),
                     (ATTR, b"title".to_vec()),
                     (VALUE, v),
                 ]),
@@ -202,23 +215,26 @@ fn wire_frame(step: &Step, request_id: u64) -> Frame {
     Frame::new(ft, map.encode())
 }
 
-fn library_command(step: &Step) -> Command {
+fn library_command(step: &Step) -> icelatte_tx::Command<NodeRef> {
     match step {
         Step::Create {
-            node_type, parent, ..
-        } => Command::CreateNode {
+            node_type,
+            parent,
+            id,
+        } => icelatte_tx::Command::CreateNode {
+            reference: Some(reference(*id)),
             graph: key("pm"),
             node_type: key(node_type),
-            parent: parent.map(NodeId),
+            parent: parent.map(reference),
             attrs: Vec::new(),
         },
-        Step::SetAmount { node, value } => Command::AttrSet {
-            node: NodeId(*node),
+        Step::SetAmount { node, value } => icelatte_tx::Command::AttrSet {
+            node: reference(*node),
             attr: key("amount"),
             value: Value::I64(*value),
         },
-        Step::SetTitle { node, value } => Command::AttrSet {
-            node: NodeId(*node),
+        Step::SetTitle { node, value } => icelatte_tx::Command::AttrSet {
+            node: reference(*node),
             attr: key("title"),
             value: Value::str(*value).expect("value"),
         },
@@ -332,7 +348,7 @@ fn wpt_5_2_the_middle_command_invalid_applies_none_of_the_three() {
         tlv(&[
             (w::GRAPH, b"pm".to_vec()),
             (w::TYPE_KEY, b"task".to_vec()),
-            (w::PARENT, u32le(project)),
+            (w::PARENT, node_handle(project)),
         ]),
     );
     push(
@@ -340,7 +356,7 @@ fn wpt_5_2_the_middle_command_invalid_applies_none_of_the_three() {
         tlv(&[
             (w::GRAPH, b"pm".to_vec()),
             (w::TYPE_KEY, b"no_such_type".to_vec()),
-            (w::PARENT, u32le(project)),
+            (w::PARENT, node_handle(project)),
         ]),
     );
     push(
@@ -407,12 +423,17 @@ fn wpt_5_2_the_middle_command_invalid_applies_none_of_the_three() {
     s.bye();
 
     let kernel = handle.shutdown().expect("kernel back");
-    // Two nodes: the first project and the later txn's. The aborted txn's
-    // id was never spent — the later node took it.
-    assert_eq!(later, task, "the aborted txn's id was not spent");
+    // Two nodes: the first project and the later txn's — the aborted txn's
+    // create never landed. Each creation draws its own reference.
+    assert_ne!(later, task, "each creation draws its own reference");
     assert_eq!(nodes(&kernel), 2, "neither create of the failed txn landed");
-    assert!(kernel.state().arrays().is_alive(NodeId(later)));
-    assert!(kernel.state().arrays().is_alive(NodeId(project)));
+    let alive = |reference: &NodeRef| {
+        kernel
+            .slot_of(reference)
+            .is_ok_and(|node| kernel.state().arrays().is_alive(node))
+    };
+    assert!(alive(&later));
+    assert!(alive(&project));
     let units = journal_units(&fx.dir);
     let failed_txn: Vec<&Vec<RecordData>> = units
         .iter()
@@ -446,7 +467,7 @@ fn nothing_runs_behind_a_failure_not_even_an_unreadable_frame() {
         tlv(&[
             (w::GRAPH, b"pm".to_vec()),
             (w::TYPE_KEY, b"no_such_type".to_vec()),
-            (w::PARENT, u32le(project)),
+            (w::PARENT, node_handle(project)),
         ]),
     );
     let (code, _, _) = error_of(&s.reply_of());
@@ -558,8 +579,12 @@ fn wpt_5_2_rollback_after_the_failure_is_acknowledged() {
 
 const REPLY_EDGE: u16 = 0x0091;
 
-fn link(s: &mut Session, src: u32, dst: u32, kind: u8) -> Frame {
-    let map = tlv(&[(SRC, u32le(src)), (DST, u32le(dst)), (KIND, vec![kind])]);
+fn link(s: &mut Session, src: NodeRef, dst: NodeRef, kind: u8) -> Frame {
+    let map = tlv(&[
+        (SRC, node_handle(src)),
+        (DST, node_handle(dst)),
+        (KIND, vec![kind]),
+    ]);
     s.request(FrameType::Link, map)
 }
 
@@ -651,8 +676,10 @@ fn wpt_7_3_delete_without_cascade_is_refused_and_with_cascade_removes_the_subtre
     let watch = sub.get_u64(WATCH_ID).expect("watch id");
 
     // No cascade: refused, and nothing was deleted.
-    let (code, _, detail) =
-        error_of(&s.request(FrameType::DeleteNode, tlv(&[(WRITE_NODE, u32le(project))])));
+    let (code, _, detail) = error_of(&s.request(
+        FrameType::DeleteNode,
+        tlv(&[(WRITE_NODE, node_handle(project))]),
+    ));
     assert_eq!(code, codes::HAS_DEPENDENTS, "{detail}");
     assert_eq!(s.ping().frame_type, FrameType::Pong);
     assert!(s.drain().is_empty(), "a refused delete deletes nothing");
@@ -660,15 +687,15 @@ fn wpt_7_3_delete_without_cascade_is_refused_and_with_cascade_removes_the_subtre
     // Cascade: the subtree goes — children before parent, the bystander stays.
     let deleted = s.request(
         FrameType::DeleteNode,
-        tlv(&[(WRITE_NODE, u32le(project)), (CASCADE, vec![1])]),
+        tlv(&[(WRITE_NODE, node_handle(project)), (CASCADE, vec![1])]),
     );
     assert_eq!(deleted.frame_type, FrameType::Ack, "{}", describe(&deleted));
     assert_eq!(s.ping().frame_type, FrameType::Pong);
-    let gone: Vec<u32> = s
+    let gone: Vec<NodeRef> = s
         .drain()
         .into_iter()
         .filter(|e| e.get_u64(WATCH_ID) == Some(watch))
-        .filter_map(|e| get_u32(&e, EVENT_NODE))
+        .filter_map(|e| get_node(&e, EVENT_NODE))
         .collect();
     assert_eq!(
         gone,
@@ -679,17 +706,21 @@ fn wpt_7_3_delete_without_cascade_is_refused_and_with_cascade_removes_the_subtre
     let kernel = handle.shutdown().expect("kernel back");
     for gone in [project, task, subtask] {
         assert!(
-            !kernel.state().arrays().is_alive(NodeId(gone)),
+            !kernel
+                .slot_of(&gone)
+                .is_ok_and(|node| kernel.state().arrays().is_alive(node)),
             "{gone} deleted"
         );
     }
     assert!(
-        kernel.state().arrays().is_alive(NodeId(bystander)),
+        kernel
+            .slot_of(&bystander)
+            .is_ok_and(|node| kernel.state().arrays().is_alive(node)),
         "nothing else"
     );
     let units = journal_units(&fx.dir);
     let last = &units[units.len() - 1];
-    let deleted: Vec<u32> = last
+    let deleted: Vec<NodeRef> = last
         .iter()
         .filter_map(|r| match r {
             RecordData::DelVertex { node } => Some(*node),
@@ -739,7 +770,10 @@ fn wpt_7_5_the_journal_carries_the_grant_and_both_decisions() {
         alice.request(FrameType::Grant, map.clone()).frame_type,
         FrameType::Ack
     );
-    assert_eq!(node_of(&bob.create("project", None)), 0, "allowed");
+    assert!(
+        node_of(&bob.create("project", None)).is_version4(),
+        "allowed"
+    );
     assert_eq!(
         alice.request(FrameType::Revoke, map).frame_type,
         FrameType::Ack
@@ -820,10 +854,10 @@ fn renew(conn: &mut Conn, frames: u32) {
 /// Subscribe to structure events — under `subtree` when given — and return
 /// the watch's id. Done before anything is written: a watch starts at the
 /// epoch of its subscription.
-fn subscribe(s: &mut Session, subtree: Option<u32>) -> u64 {
+fn subscribe(s: &mut Session, subtree: Option<NodeRef>) -> u64 {
     let mut map = tlv(&[(KINDS, u64le(1 << KIND_STRUCT))]);
     if let Some(root) = subtree {
-        map.put(SUBTREE, u32le(root));
+        map.put(SUBTREE, node_handle(root));
     }
     let sub = decode(&s.request(FrameType::WatchSub, map));
     sub.get_u64(WATCH_ID).expect("watch id")
@@ -832,7 +866,7 @@ fn subscribe(s: &mut Session, subtree: Option<u32>) -> u64 {
 /// A reader thread: every event of `watch` until `expected` have arrived —
 /// the credit renewed as the frames are consumed, the server's PINGs
 /// answered.
-fn read_struct_events(mut s: Session, watch: u64, expected: usize) -> Vec<(u64, u32)> {
+fn read_struct_events(mut s: Session, watch: u64, expected: usize) -> Vec<(u64, NodeRef)> {
     let mut got = Vec::new();
     let by = Instant::now() + Duration::from_secs(60);
     let mut since_renew = 0u32;
@@ -864,7 +898,7 @@ fn read_struct_events(mut s: Session, watch: u64, expected: usize) -> Vec<(u64, 
         );
         got.push((
             t.get_u64(EVENT_EPOCH).expect("epoch"),
-            get_u32(&t, EVENT_NODE).expect("node"),
+            get_node(&t, EVENT_NODE).expect("node"),
         ));
         since_renew += 1;
         if since_renew == 32 {
@@ -876,7 +910,7 @@ fn read_struct_events(mut s: Session, watch: u64, expected: usize) -> Vec<(u64, 
 }
 
 /// A writer thread: `count` tasks under `root`, the credit renewed as it goes.
-fn write_tasks(mut s: Session, root: u32, count: usize) {
+fn write_tasks(mut s: Session, root: NodeRef, count: usize) {
     for i in 0..count {
         let ack = create_under(&mut s, "task", Some(root));
         assert_eq!(ack.frame_type, FrameType::Ack, "{}", describe(&ack));
@@ -934,15 +968,21 @@ fn wpt_9_1_five_hundred_concurrent_mutations_on_a_watched_subtree_are_ordered_an
     );
     setup.bye();
     let kernel = handle.shutdown().expect("kernel back");
-    let mut expected: Vec<(u64, u32)> = kernel
+    let root_slot = kernel.slot_of(&root).expect("the root the reference names");
+    let mut expected: Vec<(u64, NodeRef)> = kernel
         .watch_events_since(0, usize::MAX)
         .into_iter()
         .filter(|e| {
             icelatte_tx::EventKind::Struct == e.event.kind
-                && kernel.in_subtree(e.event.node, NodeId(root))
-                && e.event.node != NodeId(root)
+                && kernel.in_subtree(e.event.node, root_slot)
+                && e.event.node != root_slot
         })
-        .map(|e| (e.lsn, e.event.node.0))
+        .map(|e| {
+            (
+                e.lsn,
+                kernel.reference_of(e.event.node).expect("a reference"),
+            )
+        })
         .collect();
     let mut received = got.clone();
     expected.sort();
@@ -989,7 +1029,7 @@ fn wpt_9_3_five_subscribers_each_receive_a_thousand_events_in_order() {
     for writer in writers {
         writer.join().expect("the writer thread");
     }
-    let feeds: Vec<Vec<(u64, u32)>> = subscribers
+    let feeds: Vec<Vec<(u64, NodeRef)>> = subscribers
         .into_iter()
         .map(|s| s.join().expect("the subscriber thread"))
         .collect();
@@ -1092,7 +1132,7 @@ fn wpt_6_2_a_stalled_watch_consumer_slows_no_one_and_resumes_on_credit() {
         if t.get_u64(WATCH_ID) == Some(stalled_watch) {
             missed.push((
                 t.get_u64(EVENT_EPOCH).expect("epoch"),
-                get_u32(&t, EVENT_NODE).expect("node"),
+                get_node(&t, EVENT_NODE).expect("node"),
             ));
         }
     }
@@ -1102,13 +1142,19 @@ fn wpt_6_2_a_stalled_watch_consumer_slows_no_one_and_resumes_on_credit() {
     active.bye();
     setup.bye();
     let kernel = handle.shutdown().expect("kernel back");
-    let journal: Vec<(u64, u32)> = kernel
+    let root_slot = kernel.slot_of(&root).expect("the root the reference names");
+    let journal: Vec<(u64, NodeRef)> = kernel
         .watch_events_since(0, usize::MAX)
         .into_iter()
-        .filter(|e| icelatte_tx::EventKind::Struct == e.event.kind && e.event.node != NodeId(root))
-        .map(|e| (e.lsn, e.event.node.0))
+        .filter(|e| icelatte_tx::EventKind::Struct == e.event.kind && e.event.node != root_slot)
+        .map(|e| {
+            (
+                e.lsn,
+                kernel.reference_of(e.event.node).expect("a reference"),
+            )
+        })
         .collect();
-    let missing: Vec<&(u64, u32)> = journal.iter().filter(|e| !missed.contains(e)).collect();
+    let missing: Vec<&(u64, NodeRef)> = journal.iter().filter(|e| !missed.contains(e)).collect();
     assert!(
         missing.is_empty(),
         "{} of {} events arrived; the journal has {}; missing {:?} (early: {})",
@@ -1342,4 +1388,248 @@ fn wpt_10_6_the_keepalive_reloads_live_and_the_frame_clamp_waits_for_a_restart()
     );
     let _ = fresh;
     handle.shutdown().expect("kernel back");
+}
+
+// -- WPT-7.6: no frame carries the slot -----------------------------------------------
+
+/// The frames of the data plane — the ones whose tags name nodes.
+fn data_plane() -> Vec<FrameType> {
+    use FrameType::*;
+    vec![
+        TxnBegin,
+        TxnCommit,
+        TxnRollback,
+        CreateNode,
+        DeleteNode,
+        Link,
+        Unlink,
+        AttrSet,
+        RowAppend,
+        CellsAppend,
+        Action,
+        Grant,
+        Revoke,
+        Snapshot,
+        NodeRead,
+        CursorOpen,
+        CursorFetch,
+        CursorClose,
+        Blockers,
+        History,
+        Ack,
+        Event,
+        WatchSub,
+        WatchUnsub,
+        Status,
+        Checkpoint,
+        AdvanceTime,
+        Reindex,
+    ]
+}
+
+/// Every tag whose value names a node (SPEC-02 §12.64 (c)): a handle in a
+/// request, a reference in an answer.
+fn node_naming_tags() -> Vec<u16> {
+    vec![
+        w::PARENT,
+        w::NODE,
+        w::SRC,
+        w::DST,
+        rt::SUBTREE,
+        rt::NODE,
+        wt::SUBTREE,
+        c::NODE,
+        icelatte_wire::control::operator_tags::NODE,
+        wt::EVENT_NODE,
+        icelatte_wire::watches::event_tags::PARENT,
+        icelatte_wire::watches::event_tags::OTHER,
+        icelatte_wire::watches::event_tags::CANCEL_SIBLINGS,
+    ]
+}
+
+/// One tag value that names a node, read by what it must be: in a request
+/// a handle — the form byte `0`, then 16 bytes (a reference by its bytes is
+/// what the tests send; an address is a form of its own, checked by its
+/// shape elsewhere) —; in an answer the reference alone, 16 bytes.
+fn node_field_is_a_reference(sent: bool, tag: u16, value: &[u8], frame: FrameType) {
+    if sent {
+        assert_eq!(
+            value.len(),
+            17,
+            "{frame:?}, tag {tag:#06x}: a request names a node by a handle"
+        );
+        assert_eq!(
+            value[0],
+            icelatte_wire::handle::FORM_REFERENCE,
+            "{frame:?}, tag {tag:#06x}"
+        );
+        icelatte_wire::handle::decode_reference(&value[1..])
+            .unwrap_or_else(|e| panic!("{frame:?}, tag {tag:#06x}: {e}"));
+    } else {
+        assert_eq!(
+            value.len(),
+            16,
+            "{frame:?}, tag {tag:#06x}: an answer names a node by its reference, never its slot"
+        );
+        icelatte_wire::handle::decode_reference(value)
+            .unwrap_or_else(|e| panic!("{frame:?}, tag {tag:#06x}: {e}"));
+    }
+}
+
+/// A session's tape, read back as frames: every frame of the data plane
+/// carries its node tags as references do, and nothing four bytes long
+/// sits where a node is named. The counts come back — frames, node fields —
+/// so the caller proves the tape said something.
+fn no_slot_in(tape: &[u8], sent: bool) -> (usize, usize) {
+    let plane = data_plane();
+    let naming = node_naming_tags();
+    let mut at = 0;
+    let (mut frames, mut fields) = (0, 0);
+    while at < tape.len() {
+        let frame_type = FrameType::from_byte(tape[at]).expect("a frame type on the tape");
+        let len =
+            u32::from_le_bytes([tape[at + 1], tape[at + 2], tape[at + 3], tape[at + 4]]) as usize;
+        let payload = &tape[at + 5..at + 5 + len];
+        at += 5 + len;
+        frames += 1;
+        if !plane.contains(&frame_type) || payload.is_empty() {
+            continue;
+        }
+        if frame_type == FrameType::DataArrow {
+            // An Arrow answer names its nodes in its columns: every column
+            // of nodes is 16 bytes a value (§12.13 (c), §12.64 (c)).
+            let (_, streams) =
+                icelatte_wire::arrow::ArrowFrame::decode(payload).expect("an Arrow frame");
+            for stream in streams {
+                for batch in icelatte_wire::arrow::read_stream(stream).expect("the batches") {
+                    for field in batch.schema().fields() {
+                        if ["node_id", "parent", "src", "dst"].contains(&field.name().as_str()) {
+                            assert_eq!(
+                                field.data_type(),
+                                &arrow::datatypes::DataType::FixedSizeBinary(16),
+                                "{}: a reference a value",
+                                field.name()
+                            );
+                            fields += batch.num_rows();
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        let tlv = TlvMap::decode(payload).expect("a data-plane frame is TLV");
+        let (tag, value): (Vec<u16>, Vec<Vec<u8>>) = tlv.into_owned().into_iter().unzip();
+        for (tag, value) in tag.into_iter().zip(value) {
+            if naming.contains(&tag) {
+                fields += 1;
+                node_field_is_a_reference(sent, tag, &value, frame_type);
+            }
+        }
+        // The ACK of an action lists the nodes it spawned — a reference an
+        // entry — and the ones it cancelled — an entry naming its node.
+        let tlv = TlvMap::decode(payload).expect("a data-plane frame is TLV");
+        if let Some(spawned) = tlv.get(c::SPAWNED) {
+            for entry in icelatte_wire::tlv::decode_list(spawned).expect("a list") {
+                fields += 1;
+                node_field_is_a_reference(sent, c::SPAWNED, entry, frame_type);
+            }
+        }
+        if let Some(cancelled) = tlv.get(c::CANCELLED) {
+            for entry in icelatte_wire::tlv::decode_list(cancelled).expect("a list") {
+                let entry = TlvMap::decode(entry).expect("an entry");
+                let node = entry.get(c::NODE).expect("the entry names its node");
+                fields += 1;
+                node_field_is_a_reference(sent, c::NODE, node, frame_type);
+            }
+        }
+    }
+    (frames, fields)
+}
+
+/// WPT-7.6: the dense slot stays inside the kernel — no frame carries it.
+/// A session writes and reads every kind of node-bearing frame; its wire
+/// record, read back as frames, names a node by its reference alone: 16
+/// bytes in every answer and event, a handle in every request.
+#[test]
+fn wpt_7_6_no_frame_carries_the_slot() {
+    let fx = database_with_finish("wpt-7-6");
+    let tune = Tune::default();
+    let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
+    let mut s = arrow_session(&fx, &tune, 1);
+
+    // A drawn reference, a supplied one, a child, a spawn, an edge, and
+    // every read that names a node.
+    let drawn = node_of(&s.create("project", None));
+    let task = node_of(&create_under(&mut s, "task", Some(drawn)));
+    let mut map = tlv(&[
+        (w::GRAPH, b"pm".to_vec()),
+        (w::TYPE_KEY, b"project".to_vec()),
+    ]);
+    map.put(
+        icelatte_wire::handle::address_book::REFERENCE,
+        reference(77).0.to_vec(),
+    );
+    let supplied = node_of(&s.request(FrameType::CreateNode, map));
+    assert_eq!(supplied, reference(77), "the reference the caller gave");
+    assert!(drawn.is_version4() && task.is_version4());
+    assert_eq!(
+        set_text(&mut s, task, "title", "t").frame_type,
+        FrameType::Ack
+    );
+    let spawned = transition(&mut s, task, "spawn_sub");
+    assert_eq!(spawned.frame_type, FrameType::Ack, "{}", describe(&spawned));
+    link(&mut s, task, drawn, 1);
+    for read in [FrameType::NodeRead, FrameType::Blockers, FrameType::History] {
+        let reply = s.request(read, tlv(&[(R_NODE, node_handle(task))]));
+        assert_eq!(
+            reply.frame_type,
+            FrameType::Ack,
+            "{read:?}: {}",
+            describe(&reply)
+        );
+    }
+    let scoped = s.request(FrameType::Snapshot, tlv(&[(R_SUBTREE, node_handle(drawn))]));
+    assert_eq!(
+        scoped.frame_type,
+        FrameType::DataArrow,
+        "{}",
+        describe(&scoped)
+    );
+    let sub = s.request(FrameType::WatchSub, tlv(&[(SUBTREE, node_handle(drawn))]));
+    assert_eq!(sub.frame_type, FrameType::Ack, "{}", describe(&sub));
+    // A second task completes; an event of the watched subtree reaches the
+    // session.
+    let second = node_of(&create_under(&mut s, "task", Some(drawn)));
+    assert_eq!(
+        set_text(&mut s, second, "title", "t").frame_type,
+        FrameType::Ack
+    );
+    assert_eq!(
+        set_i64(&mut s, second, "amount", 10).frame_type,
+        FrameType::Ack
+    );
+    let done = transition(&mut s, second, "finish");
+    assert_eq!(done.frame_type, FrameType::Ack, "{}", describe(&done));
+    let events = s.events();
+    assert!(
+        events.iter().any(|e| e.get(EVENT_NODE).is_some()),
+        "a watch event names its node: {events:?}"
+    );
+    s.ping();
+
+    let (sent, received) = s.wire_tape();
+    s.bye();
+    let kernel = handle.shutdown().expect("kernel back");
+    assert!(kernel.slot_of(&drawn).is_ok(), "the session wrote");
+
+    let (sent_frames, sent_fields) = no_slot_in(&sent, true);
+    let (got_frames, got_fields) = no_slot_in(&received, false);
+    assert!(
+        sent_frames > 12 && got_frames > 12,
+        "{sent_frames} sent, {got_frames} received"
+    );
+    assert!(
+        sent_fields >= 12 && got_fields >= 12,
+        "{sent_fields} node fields sent, {got_fields} received: the tape names nodes"
+    );
 }

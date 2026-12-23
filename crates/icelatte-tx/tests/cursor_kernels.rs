@@ -11,20 +11,22 @@ use common::*;
 use icelatte_core::ids::NodeId;
 use icelatte_core::value::Value;
 use icelatte_tx::read::{AggFn, Direction, Kernel as CursorKernel};
-use icelatte_tx::{
-    Budget, Command, CursorFilter, Kernel, KernelError, Read, ReadReply, Reply, Row, Selector,
-    codes,
-};
+use icelatte_tx::{Budget, CursorFilter, Kernel, KernelError, ReadReply, Row, codes};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
+type Selector = icelatte_tx::Selector<NodeId>;
 use std::collections::BTreeMap;
 
 const ANY_BYTES: usize = usize::MAX;
 
 fn create(kernel: &mut Kernel, node_type: &str, parent: Option<NodeId>) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent,
@@ -56,7 +58,7 @@ fn append(kernel: &mut Kernel, node: NodeId, cells: &[i64], first_k: u64) {
         })
         .collect();
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -79,7 +81,7 @@ fn open(
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema_ops() })
         .expect("install schema");
     let project = create(&mut kernel, "project", None);
     let tasks: Vec<NodeId> = (0..5)
@@ -97,7 +99,7 @@ fn drain(
     ker: Option<CursorKernel>,
     page: usize,
 ) -> Result<Vec<(u32, u64, u64, Value)>, KernelError> {
-    let cursor = match kernel.read(
+    let cursor = match kernel.read_slots(
         0,
         &Read::CursorOpen {
             attr: key(attr),
@@ -111,7 +113,7 @@ fn drain(
     };
     let mut out = Vec::new();
     for _ in 0..10_000 {
-        let batch = match kernel.read(
+        let batch = match kernel.read_slots(
             0,
             &Read::CursorFetch {
                 cursor,
@@ -133,7 +135,7 @@ fn drain(
         );
         if !left {
             kernel
-                .read(0, &Read::CursorClose { cursor })
+                .read_slots(0, &Read::CursorClose { cursor })
                 .expect("close");
             return Ok(out);
         }
@@ -396,7 +398,7 @@ fn aggregate_folds_each_node_s_cells() {
     // `note` reaches the task type through a set of its own (DEC-08).
     let (_dir, mut kernel, _project, tasks) = open("kernels-aggregate-strings");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::SchemaTxn {
@@ -434,7 +436,7 @@ fn aggregate_folds_each_node_s_cells() {
         )
         .expect("a notes set on the task type");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -538,7 +540,7 @@ fn a_filter_applies_before_the_kernel() {
 fn a_sum_that_does_not_fit_is_refused_and_nothing_else_happens() {
     let (_dir, mut kernel, _project, tasks) = open("kernels-overflow");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -598,7 +600,7 @@ fn mct_4_3_a_huge_vector_yields_at_most_n_cells() {
             })
             .collect();
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::RowAppend {
@@ -661,7 +663,7 @@ fn the_kernels_read_the_tail_and_the_parts_alike() {
     // A part's cell and a staged one at the SAME key: the staged one is the
     // newer write, and the kernel folds that one.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -673,7 +675,7 @@ fn the_kernels_read_the_tail_and_the_parts_alike() {
         .expect("amount");
     kernel.checkpoint().expect("checkpoint");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {

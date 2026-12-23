@@ -27,15 +27,15 @@ use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_storage::journal::{self, RecordKind};
 use icelatte_tx::read::KeyScope;
-use icelatte_tx::{
-    AlignedCell, Command, Kernel, KernelError, Read, ReadReply, Record, RecordData, Reply, Row,
-    codes,
-};
+use icelatte_tx::{AlignedCell, Kernel, KernelError, ReadReply, Record, RecordData, Row, codes};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 
 type Refusal = Result<Reply, KernelError>;
 
 fn schema(kernel: &mut Kernel, ops: Vec<SchemaOp>) -> Refusal {
-    kernel.execute(0, &subject(), &Command::SchemaTxn { ops })
+    kernel.execute_slots(0, &subject(), &Command::SchemaTxn { ops })
 }
 
 fn create(
@@ -45,10 +45,11 @@ fn create(
     attrs: Vec<(&str, Value)>,
 ) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent,
@@ -63,7 +64,7 @@ fn create(
 }
 
 fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) -> Refusal {
-    kernel.execute(
+    kernel.execute_slots(
         0,
         &subject(),
         &Command::AttrSet {
@@ -75,7 +76,7 @@ fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) -> Refusal {
 }
 
 fn action(kernel: &mut Kernel, node: NodeId, transition: &str) -> Refusal {
-    kernel.execute(
+    kernel.execute_slots(
         0,
         &subject(),
         &Command::Action {
@@ -128,7 +129,10 @@ fn string(text: &str) -> Value {
 
 /// The node's view through NODE_READ.
 fn node_view(kernel: &mut Kernel, node: NodeId) -> icelatte_tx::NodeView {
-    match kernel.read(0, &Read::NodeRead { node }).expect("node read") {
+    match kernel
+        .read_slots(0, &Read::NodeRead { node })
+        .expect("node read")
+    {
         ReadReply::Node(view) => view,
         other => panic!("expected a node view, got {other:?}"),
     }
@@ -146,7 +150,7 @@ fn scalar<'a>(view: &'a icelatte_tx::NodeView, attr: &str) -> &'a Value {
 /// Every `(k, value)` of one vector of one node, ascending.
 fn vector_cells(kernel: &mut Kernel, node: NodeId, attr: &str) -> Vec<(u64, Value)> {
     let opened = kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorOpen {
                 attr: key(attr),
@@ -162,7 +166,7 @@ fn vector_cells(kernel: &mut Kernel, node: NodeId, attr: &str) -> Vec<(u64, Valu
     let mut out = Vec::new();
     loop {
         let reply = kernel
-            .read(
+            .read_slots(
                 0,
                 &Read::CursorFetch {
                     cursor: id,
@@ -182,7 +186,7 @@ fn vector_cells(kernel: &mut Kernel, node: NodeId, attr: &str) -> Vec<(u64, Valu
         }
     }
     kernel
-        .read(0, &Read::CursorClose { cursor: id })
+        .read_slots(0, &Read::CursorClose { cursor: id })
         .expect("close");
     out
 }
@@ -437,7 +441,7 @@ fn sgt_6_1_a_row_append_aligns_the_addressed_vectors_and_leaves_the_rest_absent(
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project), vec![]);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -481,7 +485,7 @@ fn sgt_6_1_a_row_append_aligns_the_addressed_vectors_and_leaves_the_rest_absent(
     );
 
     let opened = kernel
-        .read(
+        .read_slots(
             0,
             &Read::SharedCursorOpen {
                 key_type: key("ordinal"),
@@ -495,7 +499,7 @@ fn sgt_6_1_a_row_append_aligns_the_addressed_vectors_and_leaves_the_rest_absent(
         panic!("expected a cursor id");
     };
     let reply = kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorFetch {
                 cursor: id,
@@ -549,7 +553,7 @@ fn sgt_6_3_a_write_below_the_greatest_k_is_refused_and_changes_nothing() {
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project), vec![]);
     let append = |kernel: &mut Kernel, cells: Vec<(u64, Value)>| {
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::CellsAppend {
@@ -649,7 +653,7 @@ fn sgt_6_4_a_sparse_key_type_takes_irregular_keys_and_reads_back_only_what_exist
     .expect("sparse schema");
     let node = create(&mut kernel, "sample", None, vec![]);
     let append = |kernel: &mut Kernel, cells: Vec<(u64, Value)>| {
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::CellsAppend {
@@ -687,7 +691,7 @@ fn sgt_6_4_a_sparse_key_type_takes_irregular_keys_and_reads_back_only_what_exist
     assert_eq!((v.count, v.first_k, v.last_k), (3, Some(0), Some(9)));
 
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -768,7 +772,7 @@ fn sgt_7_3_locks_follow_state() {
         &["state lock"],
     );
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -994,10 +998,11 @@ fn sgt_16_4_tightening_binds_future_writes_only() {
 
     // Node type: no new node of it; the existing one still takes writes.
     refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("subtask"),
                 parent: Some(task),
@@ -1157,7 +1162,7 @@ fn sgt_16_5_replay_across_epochs_reproduces_the_catalog_and_the_state() {
     )
     .expect("uses the new attribute");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Grant {
@@ -1354,7 +1359,7 @@ fn dec_08_a_node_type_takes_and_gives_up_sets() {
     // A set nothing wrote detaches cleanly; its attributes leave the type.
     detach(&mut kernel, "task_table").expect("no cell of `task_table` on any task");
     refused(
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -1646,7 +1651,7 @@ fn sgt_5_2_a_declared_default_is_returned_for_an_absent_cell_and_never_stored() 
     );
 
     let reply = kernel
-        .read(
+        .read_slots(
             0,
             &Read::Snapshot {
                 graph: None,
@@ -1819,7 +1824,7 @@ fn dec_06_an_action_payload_must_conform_to_the_declared_type() {
     let project = create(&mut kernel, "project", None, vec![]);
     let task = create(&mut kernel, "task", Some(project), vec![]);
     let act = |kernel: &mut Kernel, payload: Option<Value>| {
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -1854,7 +1859,7 @@ fn dec_06_an_action_payload_must_conform_to_the_declared_type() {
     .expect("a conforming payload");
     let other = create(&mut kernel, "task", Some(project), vec![]);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Action {
@@ -2195,7 +2200,7 @@ fn open_timed(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel) {
 }
 
 fn advance(kernel: &mut Kernel, to_us: u64) -> Refusal {
-    kernel.execute(0, &subject(), &Command::AdvanceTime { to_us })
+    kernel.execute_slots(0, &subject(), &Command::AdvanceTime { to_us })
 }
 
 fn state_key(kernel: &Kernel, node: NodeId) -> String {
@@ -2272,7 +2277,7 @@ fn sgt_9_3_kernel_a_deadline_fires_through_the_journal_as_a_timer_authored_actio
     assert_eq!(
         unit[1],
         RecordData::Action {
-            node: order.0,
+            node: kernel.reference_of(order).unwrap(),
             transition: key("expire"),
             actor: ActorClass::Timer,
             subject: String::from("timer"),
@@ -2475,7 +2480,7 @@ fn a_deleted_node_s_timers_die_with_it() {
     };
     assert!(armed(&kernel), "armed on entering `pending`");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -2512,7 +2517,7 @@ fn a_deleted_node_s_timers_die_with_it() {
 // -- SPEC-01 §19 DEC-11: effects on engine-fired transitions (T-324) --------
 
 fn link_guard(kernel: &mut Kernel, src: NodeId, dst: NodeId, sigma: &str, tau: &str) -> Refusal {
-    kernel.execute(
+    kernel.execute_slots(
         0,
         &subject(),
         &Command::Link {
@@ -2564,7 +2569,7 @@ fn dec_11_a_deadline_fires_the_transition_s_spawn_as_engine_authored_vertices() 
     assert_eq!(state_key(&kernel, project), "open", "nothing fired");
     assert!(
         kernel
-            .execute(0, &subject(), &Command::AdvanceTime { to_us: 1 })
+            .execute_slots(0, &subject(), &Command::AdvanceTime { to_us: 1 })
             .is_ok(),
         "the kernel is not poisoned"
     );
@@ -2598,10 +2603,10 @@ fn dec_11_a_deadline_fires_the_transition_s_spawn_as_engine_authored_vertices() 
     else {
         panic!("the third record is the spawn: {unit:?}");
     };
-    assert_eq!(*parent, Some(task.0));
+    assert_eq!(*parent, Some(kernel.reference_of(task).unwrap()));
     assert_eq!(node_type, &key("subtask"));
     assert!(matches!(authored, icelatte_tx::records::Author::Engine));
-    let child = NodeId(*node);
+    let child = kernel.slot_of(node).unwrap();
     let arrays = kernel.state().arrays();
     assert!(arrays.is_alive(child) && arrays.parent_of(child) == Some(task));
 
@@ -2739,7 +2744,7 @@ fn dec_11_a_guard_fired_transition_cancels_siblings_as_derived_state() {
     // The project is the decision node: both tasks are its XOR branches.
     for branch in [first, second] {
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::Link {
@@ -2963,7 +2968,7 @@ fn advance_time_never_joins_an_explicit_txn() {
     // …and time moves quietly on the live state from outside the session:
     // DEC-56 (SQ-82) — a quiet tick that popped zero timers is not a writer.
     match kernel
-        .advance_time(7, &subject(), 1_000)
+        .advance_time_slots(7, &subject(), 1_000)
         .expect("another session moves time")
     {
         Reply::Advanced { to_us, fired } => {
@@ -3138,10 +3143,10 @@ fn dec_56_quiet_tick_commits_while_firing_or_elapsing_timer_conflicts() {
     kernel.begin_txn(1).expect("begin a");
     let h1 = create_in(&mut kernel, 1, "hold");
     kernel
-        .advance_time(7, &subject(), 10_000)
+        .advance_time_slots(7, &subject(), 10_000)
         .expect("quiet host tick");
     kernel
-        .advance_time(8, &op, 20_000)
+        .advance_time_slots(8, &op, 20_000)
         .expect("quiet operator tick (with AUTHZ allow)");
     assert_eq!(kernel.state().write_seq, seq_before);
     kernel
@@ -3156,7 +3161,7 @@ fn dec_56_quiet_tick_commits_while_firing_or_elapsing_timer_conflicts() {
     kernel.begin_txn(1).expect("begin b");
     let _staged_b = create_in(&mut kernel, 1, "hold");
     match kernel
-        .advance_time(7, &subject(), 150_000)
+        .advance_time_slots(7, &subject(), 150_000)
         .expect("deadline fires")
     {
         Reply::Advanced { fired, .. } => assert_eq!(fired, vec![(order, key("expire"))]),
@@ -3178,7 +3183,7 @@ fn dec_56_quiet_tick_commits_while_firing_or_elapsing_timer_conflicts() {
     kernel.begin_txn(1).expect("begin c");
     let _staged_c = create_in(&mut kernel, 1, "hold");
     match kernel
-        .advance_time(7, &subject(), 250_000)
+        .advance_time_slots(7, &subject(), 250_000)
         .expect("deadline due and dropped")
     {
         Reply::Advanced { fired, .. } => assert!(fired.is_empty(), "unmet req dropped it"),
@@ -3205,7 +3210,7 @@ fn dec_56_quiet_tick_commits_while_firing_or_elapsing_timer_conflicts() {
     kernel.begin_txn(1).expect("begin d");
     let _staged_d = create_in(&mut kernel, 1, "hold");
     match kernel
-        .advance_time(7, &subject(), 350_000)
+        .advance_time_slots(7, &subject(), 350_000)
         .expect("lag elapses")
     {
         Reply::Advanced { fired, .. } => assert!(fired.is_empty()),
@@ -3229,7 +3234,7 @@ fn dec_56_quiet_tick_commits_while_firing_or_elapsing_timer_conflicts() {
     let src = create(&mut kernel, "hold", None, vec![]);
     let dst = create(&mut kernel, "hold", None, vec![]);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -3250,7 +3255,7 @@ fn dec_56_quiet_tick_commits_while_firing_or_elapsing_timer_conflicts() {
     kernel.begin_txn(1).expect("begin e");
     let _staged_e = create_in(&mut kernel, 1, "hold");
     kernel
-        .advance_time(7, &subject(), 450_000)
+        .advance_time_slots(7, &subject(), 450_000)
         .expect("guard lag elapses");
     assert_eq!(state_key(&kernel, dst), "dropped", "guard fired after lag");
     assert_eq!(kernel.state().write_seq, seq_e + 1);
@@ -3278,10 +3283,11 @@ fn dec_56_quiet_tick_commits_while_firing_or_elapsing_timer_conflicts() {
 
 fn create_in(kernel: &mut Kernel, session: u64, ty: &str) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             session,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(ty),
                 parent: None,
@@ -3364,10 +3370,10 @@ fn dec_56_empty_txn_follows_quiet_tick_and_staged_txn_never_poisons_on_commit() 
     kernel.begin_txn(1).expect("begin empty txn at t=0");
     // Quiet tick past 100_000 µs while `open.records` is empty -> scratch clock follows!
     kernel
-        .advance_time(7, &subject(), 120_000)
+        .advance_time_slots(7, &subject(), 120_000)
         .expect("quiet tick");
     kernel
-        .execute(
+        .execute_slots(
             1,
             &subject(),
             &Command::Action {
@@ -3389,10 +3395,10 @@ fn dec_56_empty_txn_follows_quiet_tick_and_staged_txn_never_poisons_on_commit() 
     kernel.begin_txn(1).expect("begin lag poison test");
     let fresh_lag = create_in(&mut kernel, 1, "lag_guard");
     kernel
-        .advance_time(7, &subject(), 220_000)
+        .advance_time_slots(7, &subject(), 220_000)
         .expect("quiet tick (fresh_lag is not live yet)");
     let refused_lag = kernel
-        .execute(
+        .execute_slots(
             1,
             &subject(),
             &Command::Action {
@@ -3415,10 +3421,11 @@ fn dec_56_empty_txn_follows_quiet_tick_and_staged_txn_never_poisons_on_commit() 
     //     plan time, NOT pass planning and poison on commit!
     kernel.begin_txn(1).expect("begin age poison test");
     let fresh_hold = match kernel
-        .execute(
+        .execute_slots(
             1,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key("hold"),
                 parent: None,
@@ -3431,10 +3438,10 @@ fn dec_56_empty_txn_follows_quiet_tick_and_staged_txn_never_poisons_on_commit() 
         other => panic!("expected Created, got {other:?}"),
     };
     kernel
-        .advance_time(7, &subject(), 420_000)
+        .advance_time_slots(7, &subject(), 420_000)
         .expect("quiet tick");
     let refused_age = kernel
-        .execute(
+        .execute_slots(
             1,
             &subject(),
             &Command::Action {
@@ -3453,7 +3460,7 @@ fn dec_56_empty_txn_follows_quiet_tick_and_staged_txn_never_poisons_on_commit() 
     kernel.begin_txn(1).expect("healthy txn");
     let survivor = create_in(&mut kernel, 1, "hold");
     kernel
-        .advance_time(7, &subject(), 500_000)
+        .advance_time_slots(7, &subject(), 500_000)
         .expect("quiet tick");
     kernel.commit_txn(1).expect("healthy commit");
     assert!(kernel.state().arrays().is_alive(survivor));

@@ -228,6 +228,7 @@ fn the_generation_the_previous_manifest_names_stays() {
         std::fs::write(dir.join(format!("snapshot.v{id}")), b"snapshot").unwrap();
     }
     let previous = Manifest {
+        format: icelatte_storage::manifest::FORMAT,
         snapshot_id: 2,
         ..Manifest::fresh()
     };
@@ -240,6 +241,7 @@ fn the_generation_the_previous_manifest_names_stays() {
 
     // The next swap moved the fallback on to 3: now 2 is nobody's.
     let previous = Manifest {
+        format: icelatte_storage::manifest::FORMAT,
         snapshot_id: 3,
         ..Manifest::fresh()
     };
@@ -266,6 +268,7 @@ fn the_previous_generations_parts_stay_with_its_snapshot() {
     std::fs::write(dir.join("snapshot.v2"), b"snapshot").unwrap();
     std::fs::write(dir.join("snapshot.v3"), b"snapshot").unwrap();
     let generation = |generation: u64, snapshot_id: u64, parts: &[u64]| Manifest {
+        format: icelatte_storage::manifest::FORMAT,
         generation,
         snapshot_id,
         parts: parts.to_vec(),

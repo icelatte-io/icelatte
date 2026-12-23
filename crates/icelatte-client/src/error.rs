@@ -37,12 +37,13 @@ pub enum ClientError {
     ServerNotVerified,
     /// What the caller asked for cannot be done as asked.
     Config(String),
-    /// The host is of an older minor of the protocol: the frame asked for
-    /// came by a later one, and is not sent (SPEC-02 §12.54, DEC-44).
-    Minor {
-        verb: &'static str,
-        need: u16,
-        host: u16,
+    /// The host's PARAMS speak another version of the protocol — another
+    /// major, or a minor above this client's: the frames would not mean the
+    /// same on both sides (SPEC-02 §3, WPT-3.5).
+    VersionMismatch {
+        offered: u32,
+        host: u32,
+        said: String,
     },
 }
 
@@ -82,9 +83,13 @@ impl fmt::Display for ClientError {
                 write!(f, "scram: the server sent no proof — it is not verified")
             }
             Self::Config(reason) => write!(f, "cannot connect: {reason}"),
-            Self::Minor { verb, need, host } => write!(
+            Self::VersionMismatch { offered, host, .. } => write!(
                 f,
-                "{verb} needs protocol minor {need}; the host's PARAMS say minor {host} — not sent"
+                "VERSION_MISMATCH: the host speaks protocol {}.{}; this client speaks {}.{}",
+                host >> 16,
+                host & 0xFFFF,
+                offered >> 16,
+                offered & 0xFFFF
             ),
         }
     }

@@ -34,8 +34,16 @@ fn run_workload(dir: &Path) -> (Vec<u8>, Vec<u8>, u64) {
 
     // 2. Structure: two tasks, one linked as blocker (dependency edge).
     let mut arrays = GraphArrays::new(NodeIdSpace::new());
-    let t1 = arrays.add_root(GraphId(1), 10).expect("root");
-    let t2 = arrays.add_child(t1, 10).expect("child");
+    let t1 = arrays
+        .add_root(
+            GraphId(1),
+            10,
+            icelatte_core::ids::NodeRef::from_random_bits(1030),
+        )
+        .expect("root");
+    let t2 = arrays
+        .add_child(t1, 10, icelatte_core::ids::NodeRef::from_random_bits(1031))
+        .expect("child");
     arrays.set_state(t1, 1).expect("state");
     arrays.set_attr_count(t1, 2).expect("attr count");
     arrays.assert_invariants();
@@ -131,6 +139,7 @@ fn run_workload(dir: &Path) -> (Vec<u8>, Vec<u8>, u64) {
     swap_manifest(
         dir,
         &Manifest {
+            format: icelatte_storage::manifest::FORMAT,
             generation: 1,
             snapshot_id: 1,
             parts: vec![1, 2],

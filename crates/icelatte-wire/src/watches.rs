@@ -17,6 +17,7 @@
 use crate::commands::codes;
 use crate::frame::FrameType;
 use crate::tlv::TlvMap;
+use icelatte_core::ids::NodeRef;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 
@@ -28,7 +29,8 @@ pub mod watch_tags {
     pub const WATCH_ID: u16 = 0x0070;
     /// `u64` — WATCH_SUB's ACK: the current epoch.
     pub const CURRENT_EPOCH: u16 = 0x0071;
-    /// `u32` — WATCH_SUB: the root of the subtree watched (absent = all).
+    /// a handle — WATCH_SUB: the root of the subtree watched (absent = all;
+    /// SPEC-02 §12.64 (a)).
     pub const SUBTREE: u16 = 0x0072;
     /// `u64` — WATCH_SUB: the kinds bitmask, `1 << kind` (0 = every kind).
     pub const KINDS: u16 = 0x0073;
@@ -39,7 +41,7 @@ pub mod watch_tags {
     pub const EVENT_EPOCH: u16 = 0x0075;
     /// `u8` — EVENT: the kind (the bit position).
     pub const EVENT_KIND: u16 = 0x0076;
-    /// `u32` — EVENT: the node.
+    /// 16 bytes — EVENT: the node, by its reference (SPEC-02 §12.64 (c)).
     pub const EVENT_NODE: u16 = 0x0077;
     /// EVENT: RESERVED (§12.23) — never written: an event carries
     /// references, not values (SPEC-04 §9 (6)), and they live in
@@ -123,6 +125,9 @@ pub trait WatchSource {
     fn events_since(&self, after_epoch: u64, max: usize) -> Vec<MutationEvent>;
     /// Subtree membership (engine ancestor knowledge).
     fn in_subtree(&self, node: u32, root: u32) -> bool;
+    /// The slot a handle names — the source's view from a reference to its
+    /// slot (SPEC-02 §12.66; the kernel's doing in a Host).
+    fn slot_of(&self, handle: &crate::handle::Handle) -> Option<u32>;
 }
 
 /// Watch error (0x03xx registry).
@@ -313,13 +318,23 @@ impl WatchDispatch {
         source: &dyn WatchSource,
         payload: &BTreeMap<u16, Vec<u8>>,
     ) -> Result<Vec<u8>, WatchError> {
-        let subtree = payload.get(&watch_tags::SUBTREE).and_then(|b| {
-            if b.len() == 4 {
-                Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            } else {
-                None
+        // The root is a handle (SPEC-02 §12.64 (a)): the source says what
+        // slot it names.
+        let subtree = match payload.get(&watch_tags::SUBTREE) {
+            None => None,
+            Some(bytes) => {
+                let handle = crate::handle::Handle::decode(bytes).map_err(|e| WatchError {
+                    code: codes::INVALID_KEY,
+                    hint: "subtree is a handle: a form byte, then its payload".into(),
+                    detail: e.to_string(),
+                })?;
+                Some(source.slot_of(&handle).ok_or_else(|| WatchError {
+                    code: codes::NOT_FOUND,
+                    hint: format!("no node has the address `{}`", handle.named()),
+                    detail: "the root of the subtree watched names no node".into(),
+                })?)
             }
-        });
+        };
         let kinds_bytes = payload.get(&watch_tags::KINDS).map(|b| b.as_slice());
         let kinds = match kinds_bytes {
             Some(bytes) => EventKind::kinds_mask(bytes)?,
@@ -422,12 +437,12 @@ pub mod event_tags {
     pub const ATTR: u16 = 0x0185;
     /// `string`: the node's type key.
     pub const TYPE: u16 = 0x0186;
-    /// `u32` — `struct`: the parent node (absent for a root).
+    /// 16 bytes — `struct`: the parent node's reference (absent for a root).
     pub const PARENT: u16 = 0x0187;
     /// `string` — `struct`: what happened (`node_added` | `node_removed` |
     /// `edge_linked` | `edge_unlinked`).
     pub const WHAT: u16 = 0x0188;
-    /// `u32` — `struct`: an edge event's other endpoint.
+    /// 16 bytes — `struct`: an edge event's other endpoint, by its reference.
     pub const OTHER: u16 = 0x0189;
     /// `list<string>` — `enabled` (a disabling): the requirement rules that
     /// did not hold, read at the flip.
@@ -435,7 +450,8 @@ pub mod event_tags {
     /// `string` — `action` by the timer: the transition that fired in the
     /// armed one's place.
     pub const ON_DEADLINE: u16 = 0x018B;
-    /// `list<u32>` — `action`: the siblings a guard's firing cancelled.
+    /// `list` of 16-byte references — `action`: the siblings a guard's firing
+    /// cancelled.
     pub const CANCEL_SIBLINGS: u16 = 0x018C;
     /// `string` — `action` by the timer: the transition that was armed, in
     /// whose place `on_deadline` fired — `transition` to SPEC-04 §6's
@@ -453,20 +469,29 @@ pub struct EventReferences {
     pub cause: Option<String>,
     pub attr: Option<String>,
     pub node_type: Option<String>,
-    pub parent: Option<u32>,
+    pub parent: Option<NodeRef>,
     pub what: Option<String>,
-    pub other: Option<u32>,
+    pub other: Option<NodeRef>,
     pub missing: Vec<String>,
     pub on_deadline: Option<String>,
     /// The transition that was armed, in whose place `on_deadline` fired.
     pub armed: Option<String>,
-    pub cancel_siblings: Vec<u32>,
+    pub cancel_siblings: Vec<NodeRef>,
 }
+
+/// How a node of the kernel's read model — found by its slot — is named on
+/// the wire: by its reference (`arrow::Naming`).
+pub type Naming<'a> = crate::arrow::Naming<'a>;
 
 /// Write an event's references into its frame (§12.34). What the event
 /// carries is written and what it does not carry is not: an absent tag is
-/// the absence, never a default written as a value.
-pub fn put_references(t: &mut TlvMap, refs: &icelatte_tx::References) {
+/// the absence, never a default written as a value. A node is named by its
+/// reference (SPEC-02 §12.64 (c)): 16 bytes, never a slot.
+pub fn put_references(
+    t: &mut TlvMap,
+    refs: &icelatte_tx::References,
+    names: Naming,
+) -> Result<(), crate::arrow::PayloadError> {
     use icelatte_schema::key::Key;
     let word = |t: &mut TlvMap, tag: u16, key: &Option<Key>| {
         if let Some(key) = key {
@@ -487,13 +512,13 @@ pub fn put_references(t: &mut TlvMap, refs: &icelatte_tx::References) {
     word(t, event_tags::ATTR, &refs.attr);
     word(t, event_tags::TYPE, &refs.node_type);
     if let Some(parent) = refs.parent {
-        t.put(event_tags::PARENT, parent.0.to_le_bytes().to_vec());
+        t.put(event_tags::PARENT, names(parent.0)?.0.to_vec());
     }
     if let Some(what) = refs.what {
         t.put_str(event_tags::WHAT, what.name());
     }
     if let Some(other) = refs.other {
-        t.put(event_tags::OTHER, other.0.to_le_bytes().to_vec());
+        t.put(event_tags::OTHER, names(other.0)?.0.to_vec());
     }
     if !refs.missing.is_empty() {
         let rules: Vec<Vec<u8>> = refs
@@ -506,16 +531,16 @@ pub fn put_references(t: &mut TlvMap, refs: &icelatte_tx::References) {
     word(t, event_tags::ON_DEADLINE, &refs.on_deadline);
     word(t, event_tags::ARMED, &refs.armed);
     if !refs.cancelled.is_empty() {
-        let siblings: Vec<Vec<u8>> = refs
-            .cancelled
-            .iter()
-            .map(|node| node.0.to_le_bytes().to_vec())
-            .collect();
+        let mut siblings = Vec::with_capacity(refs.cancelled.len());
+        for node in &refs.cancelled {
+            siblings.push(names(node.0)?.0.to_vec());
+        }
         t.put(
             event_tags::CANCEL_SIBLINGS,
             crate::tlv::encode_list(&siblings),
         );
     }
+    Ok(())
 }
 
 /// Read an EVENT frame's references (§12.34). Strict: a reference of the
@@ -546,13 +571,11 @@ pub fn references_of(t: &TlvMap) -> Result<EventReferences, WatchError> {
             )),
         }
     };
-    let node = |tag: u16| -> Result<Option<u32>, WatchError> {
+    // A node of an event is named by its reference: 16 bytes (SPEC-02 §12.64).
+    let node = |tag: u16| -> Result<Option<NodeRef>, WatchError> {
         t.get(tag)
             .map(|bytes| {
-                bytes
-                    .first_chunk::<4>()
-                    .map(|chunk| u32::from_le_bytes(*chunk))
-                    .ok_or_else(|| bad(tag, "is not a 4-byte node id"))
+                crate::handle::decode_reference(bytes).map_err(|e| bad(tag, &e.to_string()))
             })
             .transpose()
     };
@@ -573,13 +596,12 @@ pub fn references_of(t: &TlvMap) -> Result<EventReferences, WatchError> {
     }
     let mut cancel_siblings = Vec::new();
     for sibling in list(event_tags::CANCEL_SIBLINGS)? {
-        let item: [u8; 4] = sibling.as_slice().try_into().map_err(|_| {
+        cancel_siblings.push(crate::handle::decode_reference(&sibling).map_err(|e| {
             bad(
                 event_tags::CANCEL_SIBLINGS,
-                "holds an item that is not a node id",
+                &format!("holds an item that is not a reference: {e}"),
             )
-        })?;
-        cancel_siblings.push(u32::from_le_bytes(item));
+        })?);
     }
     let actor_class = match text(event_tags::ACTOR_CLASS)? {
         None => None,

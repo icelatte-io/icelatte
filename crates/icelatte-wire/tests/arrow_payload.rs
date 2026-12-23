@@ -7,9 +7,8 @@ use arrow::array::types::{
     Decimal128Type, DurationMicrosecondType, Float64Type, Int64Type, TimestampMicrosecondType,
     UInt8Type, UInt32Type, UInt64Type,
 };
-use arrow::array::{Array, AsArray, DictionaryArray};
+use arrow::array::{Array, AsArray, DictionaryArray, RecordBatch};
 use arrow::datatypes::{DataType, Field, TimeUnit};
-use icelatte_core::ids::NodeId;
 use icelatte_core::value::{Decimal, RecordValue, Value};
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::entities::*;
@@ -27,6 +26,28 @@ use icelatte_wire::tlv::TlvMap;
 use icelatte_wire::value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+/// The test's naming: a slot names the reference whose low 32 bits it is.
+fn names(slot: u32) -> Result<icelatte_core::ids::NodeRef, icelatte_wire::arrow::PayloadError> {
+    Ok(reference(slot))
+}
+
+fn reference(slot: u32) -> icelatte_core::ids::NodeRef {
+    icelatte_core::ids::NodeRef::from_random_bits(u128::from(slot))
+}
+
+/// The node a `node_id` column names: a 16-byte reference — never a slot in
+/// four (SPEC-02 §12.64 (c)) — read back under the test's naming.
+fn named_node(batch: &RecordBatch, column: usize, row: usize) -> u32 {
+    let array = batch.column(column);
+    assert_eq!(
+        array.data_type(),
+        &DataType::FixedSizeBinary(icelatte_wire::arrow::REFERENCE_BYTES),
+        "`node_id` is a reference"
+    );
+    let bytes = <[u8; 16]>::try_from(array.as_fixed_size_binary().value(row)).expect("16 bytes");
+    u32::try_from(u128::from_be_bytes(bytes) & 0xFFFF_FFFF).expect("the slot it names")
+}
 
 fn key(s: &str) -> Key {
     Key::parse(s).expect("a key")
@@ -113,9 +134,9 @@ fn every_scalar_kind_has_its_arrow_type() {
         ),
         (
             CellType::Scalar(ScalarType::NodeRef),
-            DataType::UInt32,
-            Value::NodeRef(NodeId(77)),
-            Box::new(|a, i| a.as_primitive::<UInt32Type>().value(i) == 77),
+            DataType::FixedSizeBinary(icelatte_wire::arrow::REFERENCE_BYTES),
+            Value::NodeRef(reference(77)),
+            Box::new(|a, i| a.as_fixed_size_binary().value(i) == &reference(77).0[..]),
         ),
     ];
     for (cell, ty, value, reads) in cases {
@@ -130,7 +151,7 @@ fn every_scalar_kind_has_its_arrow_type() {
             rows: vec![cell_row(3, 1, 0, value.clone())],
             remaining: false,
         };
-        let batch = column_batch(&page).expect("the batch");
+        let batch = column_batch(&page, &names).expect("the batch");
         assert_eq!(batch.schema().field(2).data_type(), &ty);
         assert!(reads(batch.column(2).as_ref(), 0), "{cell:?}");
     }
@@ -163,7 +184,7 @@ fn enums_are_dictionaries_and_records_are_structs() {
         ],
         remaining: false,
     };
-    let batch = column_batch(&page).expect("the batch");
+    let batch = column_batch(&page, &names).expect("the batch");
     let dictionary: &DictionaryArray<UInt8Type> = batch.column(2).as_dictionary::<UInt8Type>();
     let words: Vec<&str> = (0..dictionary.values().len())
         .map(|i| dictionary.values().as_string::<i32>().value(i))
@@ -197,7 +218,7 @@ fn enums_are_dictionaries_and_records_are_structs() {
         ],
         remaining: false,
     };
-    let batch = column_batch(&page).expect("the batch");
+    let batch = column_batch(&page, &names).expect("the batch");
     let DataType::Struct(fields) = batch.schema().field(2).data_type().clone() else {
         panic!("a struct")
     };
@@ -265,7 +286,7 @@ fn an_aligned_batch_is_one_field_per_selected_attribute() {
         }],
         remaining: true,
     };
-    let batch = aligned_batch(&page).expect("the batch");
+    let batch = aligned_batch(&page, &names).expect("the batch");
     let schema = batch.schema();
     let names: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
     assert_eq!(
@@ -275,7 +296,7 @@ fn an_aligned_batch_is_one_field_per_selected_attribute() {
     );
     assert_eq!(
         (
-            batch.column(0).as_primitive::<UInt32Type>().value(0),
+            named_node(&batch, 0, 0),
             batch.column(1).as_primitive::<UInt64Type>().value(0),
             batch.column(2).as_primitive::<Float64Type>().value(0),
             batch.column(3).as_primitive::<UInt64Type>().value(0),
@@ -381,7 +402,7 @@ fn a_snapshot_is_five_batches_keyed_by_node() {
         vector_attrs: BTreeMap::from([(icelatte_core::ids::AttrId(30), key("log"))]),
     };
     let [nodes, edges, scalars, cell_lsns, vector_spans] =
-        snapshot_batches(&view).expect("the batches");
+        snapshot_batches(&view, &names).expect("the batches");
     let kind = |b: &arrow::record_batch::RecordBatch| {
         let schema = b.schema();
         schema
@@ -406,7 +427,7 @@ fn a_snapshot_is_five_batches_keyed_by_node() {
         &["node_id", "graph", "type", "state", "parent", "epoch"],
     );
     let ids: Vec<u32> = (0..nodes.num_rows())
-        .map(|i| nodes.column(0).as_primitive::<UInt32Type>().value(i))
+        .map(|i| named_node(&nodes, 0, i))
         .collect();
     assert_eq!(ids, vec![0, 1, 2]);
     assert_eq!(
@@ -415,7 +436,7 @@ fn a_snapshot_is_five_batches_keyed_by_node() {
             nodes.column(2).as_string::<i32>().value(0),
             nodes.column(3).as_string::<i32>().value(0),
             nodes.column(4).is_null(0),
-            nodes.column(4).as_primitive::<UInt32Type>().value(1)
+            named_node(&nodes, 4, 1)
         ),
         ("pm", "task", "open", true, 0)
     );
@@ -455,7 +476,7 @@ fn a_snapshot_is_five_batches_keyed_by_node() {
     let long: Vec<(u32, &str, u64)> = (0..cell_lsns.num_rows())
         .map(|i| {
             (
-                cell_lsns.column(0).as_primitive::<UInt32Type>().value(i),
+                named_node(&cell_lsns, 0, i),
                 cell_lsns.column(1).as_string::<i32>().value(i),
                 cell_lsns.column(2).as_primitive::<UInt64Type>().value(i),
             )
@@ -474,7 +495,7 @@ fn a_snapshot_is_five_batches_keyed_by_node() {
     let spans: Vec<(u32, &str, u64, u64, u64)> = (0..vector_spans.num_rows())
         .map(|i| {
             (
-                vector_spans.column(0).as_primitive::<UInt32Type>().value(i),
+                named_node(&vector_spans, 0, i),
                 vector_spans.column(1).as_string::<i32>().value(i),
                 vector_spans.column(2).as_primitive::<UInt64Type>().value(i),
                 vector_spans.column(3).as_primitive::<UInt64Type>().value(i),
@@ -509,7 +530,7 @@ fn a_column_page_carries_the_lsn_that_wrote_each_cell() {
         ],
         remaining: false,
     };
-    let batch = column_batch(&page).expect("the batch");
+    let batch = column_batch(&page, &names).expect("the batch");
     assert_names(&batch, &["node_id", "k", "n", "lsn"]);
     assert!(
         !batch.schema().field(3).is_nullable(),
@@ -536,7 +557,7 @@ fn a_frame_is_a_header_and_streams() {
         ],
         remaining: false,
     };
-    let stream = stream(&column_batch(&page).expect("the batch")).expect("ipc");
+    let stream = stream(&column_batch(&page, &names).expect("the batch")).expect("ipc");
     let mut header = TlvMap::new();
     header.put_u64(0x0001, 42);
     header.put_u64(0x0110, 7);
@@ -573,7 +594,7 @@ fn a_cell_of_another_kind_is_refused_by_name() {
         rows: vec![cell_row(0, 1, 0, Value::str("nine").expect("string"))],
         remaining: false,
     };
-    let err = column_batch(&page).expect_err("a string in an i64 column");
+    let err = column_batch(&page, &names).expect_err("a string in an i64 column");
     assert!(
         matches!(err, PayloadError::Mismatch { ref column, .. } if column == "amount"),
         "{err}"
@@ -746,7 +767,7 @@ fn the_catalog_crosses_table_by_table() {
     c.grants.push(Grant {
         role: key("writer"),
         subject: "alice".into(),
-        target: GrantTarget::Node(NodeId(3)),
+        target: GrantTarget::Node(icelatte_core::ids::NodeRef::from_random_bits(3)),
     });
     let mut deprecations = Deprecations::default();
     deprecations.attributes.insert(key("title"));
@@ -981,13 +1002,15 @@ fn the_catalog_crosses_table_by_table() {
         "write_attribute"
     );
     let grants = named("grants");
+    // A grant on a node names it by its reference (SPEC-02 §12.64 (d)).
+    let node = format!("node:{}", reference(3).text());
     assert_eq!(
         (
             grants.column(0).as_string::<i32>().value(0),
             grants.column(1).as_string::<i32>().value(0),
             grants.column(2).as_string::<i32>().value(0)
         ),
-        ("writer", "alice", "node:3")
+        ("writer", "alice", node.as_str())
     );
 
     // Every table is one Arrow stream, and comes back whole.
@@ -1062,7 +1085,7 @@ fn decode_cell_round_trips_every_value_kind() {
         ),
         (
             CellType::Scalar(ScalarType::NodeRef),
-            Value::NodeRef(NodeId(17)),
+            Value::NodeRef(icelatte_core::ids::NodeRef::from_random_bits(17)),
         ),
         (
             CellType::Enum(vec![key("low"), key("mid"), key("high")]),
@@ -1087,7 +1110,7 @@ fn decode_cell_round_trips_every_value_kind() {
             rows: vec![cell_row(1, 1, 0, val.clone())],
             remaining: false,
         };
-        let batch = column_batch(&page).expect("column batch");
+        let batch = column_batch(&page, &names).expect("column batch");
         let got =
             icelatte_wire::arrow::decode_cell(batch.column(2).as_ref(), 0).expect("decode_cell");
         assert_eq!(got, Some(val));
@@ -1139,7 +1162,7 @@ fn edge_kinds_are_the_registrys_own_bytes() {
         vector_attrs: BTreeMap::new(),
     };
     assert!(
-        snapshot_batches(&odd).is_err(),
+        snapshot_batches(&odd, &names).is_err(),
         "a kind outside the registry is refused"
     );
     odd.edges[0].kind = 4;
@@ -1152,10 +1175,10 @@ fn edge_kinds_are_the_registrys_own_bytes() {
         },
     );
     assert!(
-        snapshot_batches(&odd).is_err(),
+        snapshot_batches(&odd, &names).is_err(),
         "a vector of an attribute the view does not name is refused"
     );
     odd.vectors.clear();
-    let [_, edges, ..] = snapshot_batches(&odd).expect("the batches");
+    let [_, edges, ..] = snapshot_batches(&odd, &names).expect("the batches");
     assert_eq!(edges.column(3).as_string::<i32>().value(0), "GUARD");
 }

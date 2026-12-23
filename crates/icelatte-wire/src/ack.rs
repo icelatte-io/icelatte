@@ -5,6 +5,7 @@
 use crate::commands::CommandError;
 use crate::control::tags as c;
 use crate::tlv::{TlvMap, decode_list, encode_list};
+use icelatte_core::ids::NodeRef;
 
 fn malformed(what: impl std::fmt::Display) -> CommandError {
     CommandError {
@@ -51,26 +52,23 @@ pub fn decode_appended(t: &TlvMap) -> Result<Option<Appended>, CommandError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Acted {
     pub from: String,
-    pub spawned: Vec<u32>,
-    /// `(node, reason)`.
-    pub cancelled: Vec<(u32, String)>,
+    /// The nodes an effect spawned, by their references (SPEC-02 §12.64 (c)).
+    pub spawned: Vec<NodeRef>,
+    /// `(node, reason)` — the node by its reference.
+    pub cancelled: Vec<(NodeRef, String)>,
 }
 
 /// ACTION's fields, into its ACK.
 pub fn put_acted(t: &mut TlvMap, acted: &Acted) {
     t.put_str(c::FROM, &acted.from);
-    let spawned: Vec<Vec<u8>> = acted
-        .spawned
-        .iter()
-        .map(|node| node.to_le_bytes().to_vec())
-        .collect();
+    let spawned: Vec<Vec<u8>> = acted.spawned.iter().map(|node| node.0.to_vec()).collect();
     t.put(c::SPAWNED, encode_list(&spawned));
     let cancelled: Vec<Vec<u8>> = acted
         .cancelled
         .iter()
         .map(|(node, reason)| {
             let mut one = TlvMap::new();
-            one.put(c::NODE, node.to_le_bytes().to_vec());
+            one.put(c::NODE, node.0.to_vec());
             one.put_str(c::REASON, reason);
             one.encode()
         })
@@ -91,9 +89,9 @@ pub fn decode_acted(t: &TlvMap) -> Result<Option<Acted>, CommandError> {
     for item in decode_list(t.get(c::SPAWNED).unwrap_or(&[]))
         .map_err(|e| malformed(format!("`spawned` is not a list: {e}")))?
     {
-        let bytes = <[u8; 4]>::try_from(item)
-            .map_err(|_| malformed("an entry of `spawned` is not a u32: not four bytes"))?;
-        spawned.push(u32::from_le_bytes(bytes));
+        let reference = crate::handle::decode_reference(item)
+            .map_err(|e| malformed(format!("an entry of `spawned` is not a reference: {e}")))?;
+        spawned.push(reference);
     }
     let mut cancelled = Vec::new();
     for item in decode_list(t.get(c::CANCELLED).unwrap_or(&[]))
@@ -104,9 +102,11 @@ pub fn decode_acted(t: &TlvMap) -> Result<Option<Acted>, CommandError> {
         let node = one
             .get(c::NODE)
             .ok_or_else(|| malformed("an entry of `cancelled` names no node"))?;
-        let node = <[u8; 4]>::try_from(node)
-            .map(u32::from_le_bytes)
-            .map_err(|_| malformed("an entry of `cancelled` names a node that is not a u32"))?;
+        let node = crate::handle::decode_reference(node).map_err(|e| {
+            malformed(format!(
+                "an entry of `cancelled` names a node that is not a reference: {e}"
+            ))
+        })?;
         let reason = std::str::from_utf8(
             one.get(c::REASON)
                 .ok_or_else(|| malformed("an entry of `cancelled` names no reason"))?,
@@ -159,26 +159,34 @@ mod tests {
 
         let acted = Acted {
             from: "open".into(),
-            spawned: vec![4, 9],
-            cancelled: vec![(2, "close".into())],
+            spawned: vec![NodeRef::from_random_bits(4), NodeRef::from_random_bits(9)],
+            cancelled: vec![(NodeRef::from_random_bits(2), "close".into())],
         };
         let mut t = TlvMap::new();
         put_acted(&mut t, &acted);
         assert_eq!(decode_acted(&t), Ok(Some(acted.clone())));
         let spawned = decode_list(t.get(c::SPAWNED).expect("the list")).expect("a list");
+        // A reference is 16 bytes on the wire (SPEC-02 §12.64 (c)): the
+        // list's entries are the references alone — a slot is never there.
         assert_eq!(
             spawned,
-            vec![4u32.to_le_bytes().as_slice(), 9u32.to_le_bytes().as_slice()]
+            vec![
+                NodeRef::from_random_bits(4).0.as_slice(),
+                NodeRef::from_random_bits(9).0.as_slice()
+            ]
         );
         let cancelled = decode_list(t.get(c::CANCELLED).expect("the list")).expect("a list");
         let one = TlvMap::decode(cancelled[0]).expect("an entry");
-        assert_eq!(one.get(c::NODE), Some(2u32.to_le_bytes().as_slice()));
-        let mut wide = TlvMap::new();
-        put_acted(&mut wide, &acted);
-        wide.put(c::SPAWNED, encode_list(&[4u64.to_le_bytes().to_vec()]));
+        assert_eq!(
+            one.get(c::NODE),
+            Some(NodeRef::from_random_bits(2).0.as_slice())
+        );
+        let mut narrow = TlvMap::new();
+        put_acted(&mut narrow, &acted);
+        narrow.put(c::SPAWNED, encode_list(&[4u32.to_le_bytes().to_vec()]));
         assert!(
-            decode_acted(&wide).is_err(),
-            "an entry of `spawned` in eight bytes is not a node"
+            decode_acted(&narrow).is_err(),
+            "an entry of `spawned` in four bytes is not a node: a slot is no reference"
         );
         assert_eq!(decode_acted(&TlvMap::new()), Ok(None));
         let mut bare = TlvMap::new();

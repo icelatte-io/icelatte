@@ -15,9 +15,10 @@ use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_storage::journal::{self, RecordKind};
 use icelatte_tx::{
-    Cause, Command, EngineState, Event, EventKind, Kernel, Record, RecordData, References, Reply,
-    StructKind,
+    Cause, EngineState, Event, EventKind, Kernel, Record, RecordData, References, StructKind,
 };
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 
 type Refusal = Result<Reply, icelatte_tx::KernelError>;
 
@@ -31,7 +32,7 @@ fn open(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel) {
 }
 
 fn schema(kernel: &mut Kernel, ops: Vec<SchemaOp>) -> Refusal {
-    kernel.execute(0, &subject(), &Command::SchemaTxn { ops })
+    kernel.execute_slots(0, &subject(), &Command::SchemaTxn { ops })
 }
 
 fn create(
@@ -41,10 +42,11 @@ fn create(
     attrs: Vec<(&str, Value)>,
 ) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent,
@@ -59,7 +61,7 @@ fn create(
 }
 
 fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) -> Refusal {
-    kernel.execute(
+    kernel.execute_slots(
         0,
         &subject(),
         &Command::AttrSet {
@@ -71,7 +73,7 @@ fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) -> Refusal {
 }
 
 fn action(kernel: &mut Kernel, node: NodeId, transition: &str) -> Refusal {
-    kernel.execute(
+    kernel.execute_slots(
         0,
         &subject(),
         &Command::Action {
@@ -89,7 +91,7 @@ fn string(text: &str) -> Value {
 
 fn link(kernel: &mut Kernel, src: NodeId, dst: NodeId, kind: u8) -> u64 {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -108,7 +110,7 @@ fn link(kernel: &mut Kernel, src: NodeId, dst: NodeId, kind: u8) -> u64 {
 }
 
 fn link_guard(kernel: &mut Kernel, src: NodeId, dst: NodeId, sigma: &str, tau: &str) -> Refusal {
-    kernel.execute(
+    kernel.execute_slots(
         0,
         &subject(),
         &Command::Link {
@@ -420,7 +422,7 @@ fn an_attribute_event_names_the_attribute_and_structure_events_say_what_happened
 
     let before = kernel.last_lsn();
     kernel
-        .execute(0, &subject(), &Command::Unlink { edge })
+        .execute_slots(0, &subject(), &Command::Unlink { edge })
         .expect("unlink");
     let unlinked_events = since(&kernel, before);
     let unlinked = one(&unlinked_events, EventKind::Struct, project);
@@ -429,7 +431,7 @@ fn an_attribute_event_names_the_attribute_and_structure_events_say_what_happened
 
     let before = kernel.last_lsn();
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -657,7 +659,7 @@ fn a_deadline_fires_as_the_timer() {
     action(&mut kernel, wait, "begin").expect("pending: `finish` is armed");
     let before = kernel.last_lsn();
     match kernel
-        .execute(0, &subject(), &Command::AdvanceTime { to_us: 2_000_000 })
+        .execute_slots(0, &subject(), &Command::AdvanceTime { to_us: 2_000_000 })
         .expect("advance")
     {
         Reply::Advanced { fired, .. } => assert_eq!(fired, vec![(wait, key("give_up"))]),
@@ -836,7 +838,7 @@ fn replay_emits_the_same_references_event_for_event() {
     let wait = create(&mut kernel, "wait", None, vec![]);
     action(&mut kernel, wait, "begin").expect("pending");
     kernel
-        .execute(0, &subject(), &Command::AdvanceTime { to_us: 2_000_000 })
+        .execute_slots(0, &subject(), &Command::AdvanceTime { to_us: 2_000_000 })
         .expect("the deadline fires");
     set(&mut kernel, project, "amount", Value::I64(3)).expect("an attribute");
     let left = create(&mut kernel, "project", None, vec![("title", string("L"))]);

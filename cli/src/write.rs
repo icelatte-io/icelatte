@@ -106,7 +106,7 @@ pub fn dispatch(
     Ok(())
 }
 
-fn node_arg(args: &Args) -> Result<icelatte_core::ids::NodeId, CliError> {
+fn node_arg(args: &Args) -> Result<icelatte_core::ids::NodeRef, CliError> {
     parse_node(one(args, "node id")?)
 }
 
@@ -130,7 +130,7 @@ fn positionals<'a, const N: usize>(
 }
 
 fn create_node(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
-    let args = Args::parse(words, &["graph", "type", "parent"], &[]).map_err(arg)?;
+    let args = Args::parse(words, &["graph", "type", "parent", "reference"], &[]).map_err(arg)?;
     let required = |name: &str| -> Result<String, CliError> {
         args.flag(name)
             .map(str::to_string)
@@ -138,6 +138,11 @@ fn create_node(session: &mut Session, words: &[String]) -> Result<Reply, CliErro
     };
     let parent = match args.flag("parent") {
         Some(parent) => Some(parse_node(parent)?),
+        None => None,
+    };
+    // The caller's reference (SPEC-02 §12.65): absent, the kernel draws one.
+    let reference = match args.flag("reference") {
+        Some(reference) => Some(parse_node(reference)?),
         None => None,
     };
     let mut attrs = Vec::new();
@@ -148,6 +153,7 @@ fn create_node(session: &mut Session, words: &[String]) -> Result<Reply, CliErro
         graph: parse_key(&required("graph")?)?,
         node_type: parse_key(&required("type")?)?,
         parent,
+        reference,
         attrs,
     })
 }
@@ -432,15 +438,17 @@ pub fn grant(args: &Args) -> Result<Grant, CliError> {
 /// A reply as a record — the same fields in text and JSON.
 fn reply_record(reply: &Reply, out: &mut Out) {
     let fields: Vec<(&str, Json)> = match reply {
-        Reply::Created(node) => vec![("node", Json::from(node.0))],
+        // A node is printed by its reference: the text form of RFC 9562
+        // (SPEC-01 §19 DEC-70 (1), (11)).
+        Reply::Created(node) => vec![("node", text(node.text()))],
         Reply::Edge(edge) => vec![("edge", Json::from(*edge))],
-        Reply::Attr { node } => vec![("node", Json::from(node.0)), ("set", Json::Bool(true))],
+        Reply::Attr { node } => vec![("node", text(node.text())), ("set", Json::Bool(true))],
         Reply::Rows {
             node,
             first_k,
             count,
         } => vec![
-            ("node", Json::from(node.0)),
+            ("node", text(node.text())),
             ("first_k", Json::from(*first_k)),
             ("count", Json::from(*count)),
         ],
@@ -451,12 +459,12 @@ fn reply_record(reply: &Reply, out: &mut Out) {
             spawned,
             cancelled,
         } => vec![
-            ("node", Json::from(node.0)),
+            ("node", text(node.text())),
             ("from", text(from.as_str())),
             ("to", text(to.as_str())),
             (
                 "spawned",
-                Json::Array(spawned.iter().map(|n| Json::from(n.0)).collect()),
+                Json::Array(spawned.iter().map(|n| text(n.text())).collect()),
             ),
             ("cancelled", Json::from(cancelled.len())),
         ],
@@ -470,7 +478,7 @@ fn reply_record(reply: &Reply, out: &mut Out) {
                     fired
                         .iter()
                         .map(|(node, transition)| {
-                            Json::String(format!("{}:{}", node.0, transition.as_str()))
+                            Json::String(format!("{node}:{}", transition.as_str()))
                         })
                         .collect(),
                 ),

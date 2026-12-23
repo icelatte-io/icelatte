@@ -66,13 +66,29 @@ fn fixture() -> (SchemaState, GraphArrays) {
     .expect("role");
 
     let mut a = GraphArrays::new(icelatte_core::ids::NodeIdSpace::new());
-    let r1 = a.add_root(GraphId(1), 10).unwrap();
-    let c1 = a.add_child(r1, 10).unwrap();
-    let r2 = a.add_root(GraphId(2), 11).unwrap();
+    let r1 = a
+        .add_root(
+            GraphId(1),
+            10,
+            icelatte_core::ids::NodeRef::from_random_bits(1001),
+        )
+        .unwrap();
+    let c1 = a
+        .add_child(r1, 10, icelatte_core::ids::NodeRef::from_random_bits(1002))
+        .unwrap();
+    let r2 = a
+        .add_root(
+            GraphId(2),
+            11,
+            icelatte_core::ids::NodeRef::from_random_bits(1003),
+        )
+        .unwrap();
     a.add_edge(c1, r2, 4, 7).unwrap(); // cross-graph dep edge
     a.set_state(r1, 1).unwrap();
     a.set_attr_count(r1, 3).unwrap();
-    let dead = a.add_child(r1, 10).unwrap();
+    let dead = a
+        .add_child(r1, 10, icelatte_core::ids::NodeRef::from_random_bits(1004))
+        .unwrap();
     a.delete_node(dead).unwrap();
     a.assert_invariants();
     (st, a)

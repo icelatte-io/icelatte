@@ -235,22 +235,28 @@ fn sft_1_1_seeded_replay_identity() {
             match rng.below(3) {
                 0 => {
                     // add_root(task)
-                    let n = arrays.add_root(GraphId(1), 10).expect("root");
+                    // A reference is never given twice (SPEC-01 §19 DEC-70
+                    // (1)); a creation's payload names the node by it.
+                    let reference =
+                        icelatte_core::ids::NodeRef::from_random_bits(u128::from(1005 + 2 * i));
+                    let n = arrays.add_root(GraphId(1), 10, reference).expect("root");
                     nodes.push(n);
                     journal.begin_txn(txn).expect("begin");
                     journal
-                        .append(txn, RecordKind::AddVertex, &n.0.to_le_bytes())
+                        .append(txn, RecordKind::AddVertex, &reference.0)
                         .expect("add");
                     journal.commit_txn(txn).expect("commit");
                 }
                 1 if !nodes.is_empty() => {
                     // add_child under a random existing node
                     let parent = nodes[rng.below(nodes.len() as u64) as usize];
-                    if let Ok(child) = arrays.add_child(parent, 10) {
+                    let reference =
+                        icelatte_core::ids::NodeRef::from_random_bits(u128::from(1006 + 2 * i));
+                    if let Ok(child) = arrays.add_child(parent, 10, reference) {
                         nodes.push(child);
                         journal.begin_txn(txn).expect("begin");
                         journal
-                            .append(txn, RecordKind::AddVertex, &child.0.to_le_bytes())
+                            .append(txn, RecordKind::AddVertex, &reference.0)
                             .expect("add");
                         journal.commit_txn(txn).expect("commit");
                     }
@@ -475,6 +481,7 @@ fn icelatte_smokeless_install(schema: &mut SchemaState) {
 
 fn swap_manifest_checkpoint(dir: &Path, last_lsn: u64, epoch: u64) {
     let m = Manifest {
+        format: icelatte_storage::manifest::FORMAT,
         generation: 1,
         snapshot_id: 1,
         parts: vec![1],

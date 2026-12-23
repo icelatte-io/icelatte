@@ -187,7 +187,14 @@ fn fixture_with(with_deadline: bool) -> (SchemaState, Machine) {
 
 fn task_running(m: &mut Machine) -> NodeId {
     let tc = m.node_type_code(&key("task")).expect("task code");
-    let t = m.arrays.add_root(tc.into(), tc).expect("task");
+    let t = m
+        .arrays
+        .add_root(
+            tc.into(),
+            tc,
+            icelatte_core::ids::NodeRef::from_random_bits(1065),
+        )
+        .expect("task");
     m.set_cell(t, &key("title"), 0.into(), Value::Str("t".into()), 1.into())
         .expect("cell");
     m.apply_action(t, &key("start"), ActorClass::Human, "u", None)

@@ -57,14 +57,14 @@ pub enum Blocker {
     },
 }
 
-impl fmt::Display for Blocker {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Blocker {
+    /// The blocker in words (WPT-8.4: precise and named); a guard's source
+    /// is named as `name` names a node — by its reference on every surface
+    /// (SPEC-01 §19 DEC-70 (1)), never by its slot.
+    pub fn describe(&self, name: &dyn Fn(NodeId) -> String) -> String {
         match self {
             Blocker::UnmetRule { transition, rule } => {
-                write!(
-                    f,
-                    "requirement `{rule}` unmet for transition `{transition}`"
-                )
+                format!("requirement `{rule}` unmet for transition `{transition}`")
             }
             Blocker::DependencyDeficit {
                 transition,
@@ -72,8 +72,7 @@ impl fmt::Display for Blocker {
                 satisfied,
                 required,
             } => {
-                write!(
-                    f,
+                format!(
                     "{kind} dependency deficit for `{transition}`: {satisfied}/{required} sources satisfied"
                 )
             }
@@ -81,19 +80,16 @@ impl fmt::Display for Blocker {
                 transition,
                 remaining_ms,
             } => {
-                write!(
-                    f,
-                    "lag pending for `{transition}`: {remaining_ms}ms remaining"
-                )
+                format!("lag pending for `{transition}`: {remaining_ms}ms remaining")
             }
             Blocker::PendingGuard {
                 transition,
                 source,
                 sigma,
             } => {
-                write!(
-                    f,
-                    "guard pending for `{transition}`: source {source} must reach `{sigma}`"
+                format!(
+                    "guard pending for `{transition}`: source {} must reach `{sigma}`",
+                    name(*source)
                 )
             }
             Blocker::PendingGuardRule {
@@ -101,9 +97,9 @@ impl fmt::Display for Blocker {
                 source,
                 rule,
             } => {
-                write!(
-                    f,
-                    "guard pending for `{transition}`: rule `{rule}` does not hold on source {source}"
+                format!(
+                    "guard pending for `{transition}`: rule `{rule}` does not hold on source {}",
+                    name(*source)
                 )
             }
             Blocker::GuardLagPending {
@@ -112,9 +108,9 @@ impl fmt::Display for Blocker {
                 sigma,
                 remaining_ms,
             } => {
-                write!(
-                    f,
-                    "guard lag for `{transition}`: source {source} is in `{sigma}`, {remaining_ms}ms remaining"
+                format!(
+                    "guard lag for `{transition}`: source {} is in `{sigma}`, {remaining_ms}ms remaining",
+                    name(*source)
                 )
             }
             Blocker::Inhibited {
@@ -122,12 +118,21 @@ impl fmt::Display for Blocker {
                 source,
                 activation,
             } => {
-                write!(
-                    f,
-                    "inhibited ({activation}) by source {source}: `{transition}`"
+                format!(
+                    "inhibited ({activation}) by source {}: `{transition}`",
+                    name(*source)
                 )
             }
         }
+    }
+}
+
+impl fmt::Display for Blocker {
+    /// The engine's own reading: a source by the slot the engine finds it
+    /// by. No reply carries this text — the kernel's reads name the source
+    /// by its reference ([`Blocker::describe`]).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.describe(&|source| format!("{source:?}")))
     }
 }
 

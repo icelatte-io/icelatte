@@ -17,7 +17,9 @@ use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_tests::alone::alone;
 use icelatte_tests::evidence;
-use icelatte_tx::{Command, Reply, Subject};
+use icelatte_tx::Command;
+use icelatte_tx::Reply;
+use icelatte_tx::Subject;
 use std::path::Path;
 use std::process::{Output, Stdio};
 

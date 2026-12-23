@@ -22,7 +22,7 @@ use icelatte::host_serve::{
 use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte_client::request::ack_of;
 use icelatte_client::{ClientError, Credentials, Options, Request};
-use icelatte_core::ids::NodeId;
+use icelatte_core::ids::NodeRef;
 use icelatte_core::value::Value;
 use icelatte_schema::entities::*;
 use icelatte_schema::txn::SchemaOp;
@@ -30,7 +30,8 @@ use icelatte_storage::journal::{self, RecordKind};
 use icelatte_storage::manifest;
 use icelatte_tests::alone::alone;
 use icelatte_tx::codes;
-use icelatte_tx::{Command, Kernel, KernelOptions, Record, RecordData};
+use icelatte_tx::{Kernel, KernelOptions, Record, RecordData};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
 use icelatte_wire::control::operator_tags as op;
 use icelatte_wire::control::tags::{ERROR_CODE, ERROR_DETAIL, ERROR_HINT};
 use icelatte_wire::frame::{Frame, FrameType};
@@ -219,10 +220,10 @@ fn two_databases(dir: &Path, options: &KernelOptions) {
     for (name, ops) in [("alpha", deadline_schema()), ("beta", ops)] {
         let (mut kernel, _) = host.open_database(name, options.clone()).expect("open");
         kernel
-            .execute(0, &subject(), &Command::SchemaTxn { ops })
+            .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
             .expect("schema");
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::Grant {
@@ -350,7 +351,8 @@ impl Client {
         client
     }
 
-    fn create(&mut self, graph: &str, node_type: &str) -> u32 {
+    /// The node CREATE_NODE's ACK names: its reference (SPEC-02 §12.64 (b)).
+    fn create(&mut self, graph: &str, node_type: &str) -> NodeRef {
         let ack = self.request(
             FrameType::CreateNode,
             tlv(&[
@@ -360,8 +362,8 @@ impl Client {
         );
         assert_eq!(ack.frame_type, FrameType::Ack, "{ack:?}");
         let t = TlvMap::decode(&ack.payload).expect("tlv");
-        let id = t.get(NODE).expect("the node id");
-        u32::from_le_bytes([id[0], id[1], id[2], id[3]])
+        icelatte_wire::handle::decode_reference(t.get(NODE).expect("the node's reference"))
+            .expect("a reference")
     }
 }
 
@@ -389,7 +391,10 @@ fn a_deadline_fires_under_the_served_host_clock() {
     assert_eq!(host.socket(), run_dir(&dir).join("icelatte.sock"));
 
     let mut on_beta = Client::connect(host.socket(), "beta");
-    assert_eq!(on_beta.create("pm", "project"), 0, "beta's first node");
+    assert!(
+        on_beta.create("pm", "project").is_version4(),
+        "beta's first node"
+    );
     let mut on_alpha = Client::connect(host.socket(), "alpha");
     let sub = on_alpha.request(FrameType::WatchSub, TlvMap::new().encode());
     assert_eq!(sub.frame_type, FrameType::Ack, "{sub:?}");
@@ -398,7 +403,7 @@ fn a_deadline_fires_under_the_served_host_clock() {
         .and_then(|t| t.get_u64(WATCH_ID))
         .expect("the watch id");
     let order = on_alpha.create("g", "order");
-    assert_eq!(order, 0, "alpha's first node: another kernel");
+    assert!(order.is_version4(), "alpha's first node: another kernel");
 
     // The deadline is 20 ms of journal time away; the dev tick is 10 ms.
     // Nothing is sent on this connection until the event arrives.
@@ -429,7 +434,7 @@ fn a_deadline_fires_under_the_served_host_clock() {
         alpha
             .state()
             .machine()
-            .state_key_of(NodeId(order))
+            .state_key_of(alpha.slot_of(&order).expect("the order"))
             .expect("state"),
         key("expired"),
         "the deadline fired and was journaled"
@@ -543,20 +548,23 @@ fn an_operators_advance_time_moves_journal_time_and_the_host_clock_follows() {
     }
     host.stop().expect("the Host stops cleanly");
     let (alpha, _) = Kernel::open(&dir.join("alpha"), options).expect("alpha closed");
-    let state = |node: u32| {
+    let state = |reference: &NodeRef| {
+        let node = alpha
+            .slot_of(reference)
+            .expect("the node the reference names");
         alpha
             .state()
             .machine()
-            .state_key_of(NodeId(node))
+            .state_key_of(node)
             .expect("the node has a state")
     };
     assert_eq!(
-        state(early),
+        state(&early),
         key("expired"),
         "the deadline on the way fired"
     );
     assert_eq!(
-        state(late),
+        state(&late),
         key("expired"),
         "a deadline armed after the word fired under the Host's clock"
     );
@@ -580,7 +588,7 @@ fn an_operators_advance_time_moves_journal_time_and_the_host_clock_follows() {
             )
         })
         .expect("the operator's unit is journaled");
-    let timer_fired = |unit: &[RecordData]| -> Vec<(u32, String)> {
+    let timer_fired = |unit: &[RecordData]| -> Vec<(NodeRef, String)> {
         unit.iter()
             .filter_map(|record| match record {
                 RecordData::Action {
@@ -795,9 +803,8 @@ fn the_identity_map_and_the_secrets_file_reach_the_engine() {
     write_auth_files(&dir);
     let host = start(&command_for(&config, &dir, &[])).expect("the Host starts");
     let mut alice = Client::connect(host.socket(), "beta");
-    assert_eq!(
-        alice.create("pm", "project"),
-        0,
+    assert!(
+        alice.create("pm", "project").is_version4(),
         "alice's grant admits the write"
     );
     host.stop().expect("stop");
@@ -876,7 +883,10 @@ fn the_binary_serves_and_stops_on_sigterm() {
         assert!(Instant::now() < by, "the binary never listened");
         std::thread::sleep(Duration::from_millis(20));
     };
-    assert_eq!(client.create("pm", "project"), 0);
+    assert!(
+        client.create("pm", "project").is_version4(),
+        "a reference in version 4's layout"
+    );
 
     // SIGTERM: a clean stop.
     let rc = unsafe { libc::kill(i32::try_from(child.id()).expect("a pid"), libc::SIGTERM) };
@@ -1148,6 +1158,7 @@ fn the_registry_is_read_over_the_wire_as_the_embedded_tool_reads_it() {
     // is what DATABASE_STATUS reads, field for field, as the tool reads it.
     let mut on_beta = session(host.socket(), "beta", &alice());
     let node = Request::CreateNode {
+        reference: None,
         graph: "pm".into(),
         node_type: "project".into(),
         parent: None,
@@ -1277,7 +1288,10 @@ fn a_database_created_over_the_wire_is_owned_and_served_at_once() {
     );
     let project =
         Request::create_node(&mut on_gamma, "pm", "project", None).expect("the owner writes");
-    assert_eq!(project, 0, "a database of its own: its first node");
+    assert!(
+        project.is_version4(),
+        "a database of its own: its first node"
+    );
     // bob holds no grant on it: the database is alice's.
     let mut bob = session(host.socket(), "gamma", &bob());
     let denied = Request::create_node(&mut bob, "pm", "project", None)
@@ -2453,10 +2467,10 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
         }),
     ];
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect("schema");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Grant {
@@ -2473,13 +2487,14 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
 
     let host = start(&command_for(&config, &dir, &["timed"])).expect("Host starts");
     let mut client = session(host.socket(), "timed", &alice());
-    let state_of = |c: &mut icelatte_client::Session<icelatte_client::Stream>, node: u32| match c
-        .read(WireRead::Node { node })
-        .expect("node_read")
-    {
-        ReadAnswer::Node(view) => view.state.unwrap_or_default(),
-        other => panic!("expected node view: {other:?}"),
-    };
+    let state_of =
+        |c: &mut icelatte_client::Session<icelatte_client::Stream>, node: NodeRef| match c
+            .read(WireRead::Node { node })
+            .expect("node_read")
+        {
+            ReadAnswer::Node(view) => view.state.unwrap_or_default(),
+            other => panic!("expected node view: {other:?}"),
+        };
 
     // 1. Deadline auto-fires under Case 1 (`clock_loop` due timer), then idle
     //    window commits 0 LSNs.
@@ -2596,7 +2611,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
         reopened
             .state()
             .machine()
-            .state_key_of(NodeId(deadline_node))
+            .state_key_of(reopened.slot_of(&deadline_node).expect("deadline_node"))
             .expect("deadline_node state"),
         key("expired")
     );
@@ -2604,7 +2619,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
         reopened
             .state()
             .machine()
-            .state_key_of(NodeId(lag_node))
+            .state_key_of(reopened.slot_of(&lag_node).expect("lag_node"))
             .expect("lag_node state"),
         key("done")
     );
@@ -2612,7 +2627,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
         reopened
             .state()
             .machine()
-            .state_key_of(NodeId(stale_node))
+            .state_key_of(reopened.slot_of(&stale_node).expect("stale_node"))
             .expect("stale_node state"),
         key("done")
     );
@@ -2727,10 +2742,10 @@ fn t424_operator_advance_time_re_anchors_clock_for_already_armed_deadline() {
         }),
     ];
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect("schema");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Grant {

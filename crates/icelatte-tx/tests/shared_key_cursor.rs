@@ -24,9 +24,14 @@ use icelatte_core::ids::{AttrId, NodeId};
 use icelatte_core::value::Value;
 use icelatte_schema::txn::SchemaOp;
 use icelatte_tx::{
-    AlignedBatch, AlignedFilter, AlignedRow, AlignedSchema, Budget, CellRow, Command, CursorFilter,
-    Kernel, KeyScope, Read, ReadReply, Reply, Row, Selector, codes,
+    AlignedBatch, AlignedFilter, AlignedRow, AlignedSchema, Budget, CellRow, CursorFilter, Kernel,
+    ReadReply, Row, codes,
 };
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type KeyScope = icelatte_tx::KeyScope<NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
+type Selector = icelatte_tx::Selector<NodeId>;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -42,10 +47,11 @@ fn create(
     attrs: Vec<(&str, Value)>,
 ) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key(graph),
                 node_type: key(node_type),
                 parent: parent.map(NodeId),
@@ -72,7 +78,7 @@ fn row(cells: Vec<(&str, Value)>) -> Row {
 
 fn append(kernel: &mut Kernel, node: NodeId, set: &str, rows: Vec<Row>) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::RowAppend {
@@ -96,7 +102,7 @@ fn install(kernel: &mut Kernel, two_graphs: bool) {
         ));
     }
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect("install schema");
 }
 
@@ -122,7 +128,7 @@ fn shared_open(
 ) -> u64 {
     let attrs = attrs.map(|list| list.into_iter().map(key).collect());
     match kernel
-        .read(
+        .read_slots(
             0,
             &Read::SharedCursorOpen {
                 key_type: key("ordinal"),
@@ -156,7 +162,7 @@ fn shared_drain(
             rows: batch,
             remaining,
         } = match kernel
-            .read(0, &Read::CursorFetch { cursor, budget })
+            .read_slots(0, &Read::CursorFetch { cursor, budget })
             .expect("fetch")
         {
             ReadReply::AlignedBatch(batch) => batch,
@@ -189,7 +195,7 @@ fn shared_drain(
         }
     };
     kernel
-        .read(0, &Read::CursorClose { cursor })
+        .read_slots(0, &Read::CursorClose { cursor })
         .expect("close");
     assert_eq!(fingerprints.len(), 1, "one schema across all batches");
     (schema, rows, sizes)
@@ -326,7 +332,7 @@ fn column_rows(
     page_rows: usize,
 ) -> Vec<CellRow> {
     let cursor = match kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorOpen {
                 attr: key(attr),
@@ -343,7 +349,7 @@ fn column_rows(
     let mut rows = Vec::new();
     loop {
         match kernel
-            .read(
+            .read_slots(
                 0,
                 &Read::CursorFetch {
                     cursor,
@@ -365,7 +371,7 @@ fn column_rows(
         }
     }
     kernel
-        .read(0, &Read::CursorClose { cursor })
+        .read_slots(0, &Read::CursorClose { cursor })
         .expect("close");
     rows
 }
@@ -420,7 +426,7 @@ fn sgt_6_1_shared_key_cursor_aligns_cells_at_identical_k_and_reports_absent() {
         vec![row(vec![("score", Value::I64(7))])],
     );
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CellsAppend {
@@ -952,7 +958,7 @@ fn shared_key_cursor_refuses_what_it_cannot_mean() {
     );
     // A second key type, declared by a type that has no vector attribute.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::SchemaTxn {
@@ -983,7 +989,7 @@ fn shared_key_cursor_refuses_what_it_cannot_mean() {
                 scope: KeyScope,
                 filter: AlignedFilter| {
         kernel
-            .read(
+            .read_slots(
                 0,
                 &Read::SharedCursorOpen {
                     key_type: key(key_type),
@@ -1255,7 +1261,7 @@ fn shared_key_cursor_pages_under_both_budgets_and_belongs_to_its_session() {
     let cursor = shared_open(&mut kernel, None, KeyScope::KeyType, default.clone());
     for remaining in [true, true, false] {
         match kernel
-            .read(
+            .read_slots(
                 0,
                 &Read::CursorFetch {
                     cursor,
@@ -1273,7 +1279,7 @@ fn shared_key_cursor_pages_under_both_budgets_and_belongs_to_its_session() {
     }
     // Exhausted: empty, stable, still naming its schema.
     match kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorFetch {
                 cursor,
@@ -1290,7 +1296,7 @@ fn shared_key_cursor_pages_under_both_budgets_and_belongs_to_its_session() {
     }
     // A budget without rows is malformed — for this cursor kind too.
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorFetch {
                 cursor,
@@ -1305,7 +1311,7 @@ fn shared_key_cursor_pages_under_both_budgets_and_belongs_to_its_session() {
 
     // Session-scoped: another session cannot fetch it.
     let err = kernel
-        .read(
+        .read_slots(
             1,
             &Read::CursorFetch {
                 cursor,
@@ -1319,11 +1325,11 @@ fn shared_key_cursor_pages_under_both_budgets_and_belongs_to_its_session() {
         "a refused fetch keeps the cursor"
     );
     kernel
-        .read(0, &Read::CursorClose { cursor })
+        .read_slots(0, &Read::CursorClose { cursor })
         .expect("close");
     assert!(kernel.open_cursors().is_empty());
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorFetch {
                 cursor,
@@ -1337,7 +1343,7 @@ fn shared_key_cursor_pages_under_both_budgets_and_belongs_to_its_session() {
     let cursor = shared_open(&mut kernel, None, KeyScope::KeyType, default);
     clock.fetch_add(60_000_001, std::sync::atomic::Ordering::Relaxed);
     let err = kernel
-        .read(
+        .read_slots(
             0,
             &Read::CursorFetch {
                 cursor,

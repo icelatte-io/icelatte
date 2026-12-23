@@ -280,7 +280,14 @@ fn node_type_code(m: &Machine, name: &str) -> u16 {
 fn sgt_9_1_requirement_gate_and_enabled_index() {
     let (_st, mut m) = fixture();
     let t_code = node_type_code(&m, "task");
-    let t1 = m.arrays.add_root(t_code.into(), t_code).expect("task node");
+    let t1 = m
+        .arrays
+        .add_root(
+            t_code.into(),
+            t_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1036),
+        )
+        .expect("task node");
 
     // start requires has_title: unmet (no title cell yet).
     let enabled = m.enabled_actions(t1).expect("index");
@@ -347,7 +354,14 @@ fn sgt_9_1_requirement_gate_and_enabled_index() {
 fn sgt_9_2_motion_and_multi_rule_gate() {
     let (_st, mut m) = fixture();
     let t_code = node_type_code(&m, "task");
-    let t1 = m.arrays.add_root(t_code.into(), t_code).expect("task");
+    let t1 = m
+        .arrays
+        .add_root(
+            t_code.into(),
+            t_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1037),
+        )
+        .expect("task");
 
     m.set_cell(
         t1,
@@ -410,7 +424,14 @@ fn sgt_9_2_motion_and_multi_rule_gate() {
 fn actor_law_enforced_at_dispatch() {
     let (_st, mut m) = fixture();
     let t_code = node_type_code(&m, "task");
-    let t1 = m.arrays.add_root(t_code.into(), t_code).expect("task");
+    let t1 = m
+        .arrays
+        .add_root(
+            t_code.into(),
+            t_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1038),
+        )
+        .expect("task");
     m.set_cell(
         t1,
         &key("title"),
@@ -448,19 +469,38 @@ fn sgt_9_5_spawn_effect() {
     let (_st, mut m) = fixture();
     let t_code = node_type_code(&m, "task");
     let sub_code = node_type_code(&m, "subtask");
-    let t1 = m.arrays.add_root(t_code.into(), t_code).expect("task");
+    let t1 = m
+        .arrays
+        .add_root(
+            t_code.into(),
+            t_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1039),
+        )
+        .expect("task");
 
     let outcome = m
         .apply_action(t1, &key("spawn_sub"), ActorClass::Human, "u", None)
         .expect("spawn applies");
     let child = outcome.spawned.expect("spawned child id");
-    assert_eq!(
-        outcome.engine_facts,
-        vec![icelatte_engine::dispatch::EngineFact::AddVertex {
-            node: child,
-            parent: t1,
-            node_type: key("subtask"),
-        }]
+    let [
+        icelatte_engine::dispatch::EngineFact::AddVertex {
+            node,
+            reference,
+            parent,
+            node_type,
+        },
+    ] = outcome.engine_facts.as_slice()
+    else {
+        panic!(
+            "the spawn is one engine-authored creation: {:?}",
+            outcome.engine_facts
+        );
+    };
+    assert_eq!((*node, *parent), (child, t1));
+    assert_eq!(node_type, &key("subtask"));
+    assert!(
+        reference.is_version4(),
+        "a spawn's reference is derived, in version 4's layout"
     );
     // Typed correctly: child node_type code = subtask; containment: child of
     // a task (subtask.parent_type = task ✓).
@@ -479,19 +519,35 @@ fn sgt_9_6_select_branch_cancels_siblings() {
     let branch_code = node_type_code(&m, "branch");
     let d = m
         .arrays
-        .add_root(task_code.into(), task_code)
+        .add_root(
+            task_code.into(),
+            task_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1040),
+        )
         .expect("decision");
     let ba = m
         .arrays
-        .add_root(branch_code.into(), branch_code)
+        .add_root(
+            branch_code.into(),
+            branch_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1041),
+        )
         .expect("branch a");
     let bb = m
         .arrays
-        .add_root(branch_code.into(), branch_code)
+        .add_root(
+            branch_code.into(),
+            branch_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1042),
+        )
         .expect("branch b");
     let bc = m
         .arrays
-        .add_root(branch_code.into(), branch_code)
+        .add_root(
+            branch_code.into(),
+            branch_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1043),
+        )
         .expect("branch c");
     // XOR edges: decision → each branch.
     for br in [ba, bb, bc] {
@@ -499,13 +555,14 @@ fn sgt_9_6_select_branch_cancels_siblings() {
     }
 
     // select B (not A): payload carries the NodeRef.
+    let bb_reference = m.arrays.reference_of(bb).unwrap();
     let outcome = m
         .apply_action(
             d,
             &key("decide"),
             ActorClass::Human,
             "judge",
-            Some(Value::NodeRef(bb)),
+            Some(Value::NodeRef(bb_reference)),
         )
         .expect("decide applies");
     assert_eq!(outcome.cancelled.len(), 2, "two siblings cancelled");
@@ -549,25 +606,38 @@ fn select_branch_validation() {
     let branch_code = node_type_code(&m, "branch");
     let d = m
         .arrays
-        .add_root(task_code.into(), task_code)
+        .add_root(
+            task_code.into(),
+            task_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1044),
+        )
         .expect("decision");
     let ba = m
         .arrays
-        .add_root(branch_code.into(), branch_code)
+        .add_root(
+            branch_code.into(),
+            branch_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1045),
+        )
         .expect("branch a");
     let stranger = m
         .arrays
-        .add_root(branch_code.into(), branch_code)
+        .add_root(
+            branch_code.into(),
+            branch_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1046),
+        )
         .expect("stranger");
     m.arrays.add_edge(d, ba, kinds::XOR, 0).expect("xor");
 
+    let stranger_reference = m.arrays.reference_of(stranger).unwrap();
     let err = m
         .apply_action(
             d,
             &key("decide"),
             ActorClass::Human,
             "j",
-            Some(Value::NodeRef(stranger)),
+            Some(Value::NodeRef(stranger_reference)),
         )
         .expect_err("stranger is not an XOR branch");
     assert!(matches!(err, DispatchError::NotABranch { .. }));
@@ -584,7 +654,14 @@ fn select_branch_validation() {
 fn sgt_9_7_terminal_absorbing() {
     let (_st, mut m) = fixture();
     let t_code = node_type_code(&m, "task");
-    let t1 = m.arrays.add_root(t_code.into(), t_code).expect("task");
+    let t1 = m
+        .arrays
+        .add_root(
+            t_code.into(),
+            t_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1047),
+        )
+        .expect("task");
     m.set_cell(
         t1,
         &key("title"),
@@ -598,7 +675,14 @@ fn sgt_9_7_terminal_absorbing() {
 
     // open → running → done (done = success terminal; children_done rule
     // needs children — give the node a done child).
-    let child = m.arrays.add_child(t1, t_code).expect("child");
+    let child = m
+        .arrays
+        .add_child(
+            t1,
+            t_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1048),
+        )
+        .expect("child");
     m.arrays.set_state(child, 2).expect("child done"); // code 2 = done
     m.apply_action(t1, &key("start"), ActorClass::Human, "u", None)
         .expect("start");
@@ -624,7 +708,14 @@ fn sgt_9_7_terminal_absorbing() {
 fn children_state_rule_live_evaluation() {
     let (_st, mut m) = fixture();
     let t_code = node_type_code(&m, "task");
-    let t1 = m.arrays.add_root(t_code.into(), t_code).expect("task");
+    let t1 = m
+        .arrays
+        .add_root(
+            t_code.into(),
+            t_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1049),
+        )
+        .expect("task");
     m.set_cell(
         t1,
         &key("title"),
@@ -639,8 +730,22 @@ fn children_state_rule_live_evaluation() {
         .expect("start");
 
     // Two children: done + failed → children_done (all success) = false.
-    let c1 = m.arrays.add_child(t1, t_code).expect("c1");
-    let c2 = m.arrays.add_child(t1, t_code).expect("c2");
+    let c1 = m
+        .arrays
+        .add_child(
+            t1,
+            t_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1050),
+        )
+        .expect("c1");
+    let c2 = m
+        .arrays
+        .add_child(
+            t1,
+            t_code,
+            icelatte_core::ids::NodeRef::from_random_bits(1051),
+        )
+        .expect("c2");
     m.arrays.set_state(c1, 2).expect("c1 done");
     m.arrays.set_state(c2, 3).expect("c2 failed");
     let err = m

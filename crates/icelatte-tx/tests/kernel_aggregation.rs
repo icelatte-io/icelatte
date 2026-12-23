@@ -16,7 +16,10 @@ use icelatte_engine::dispatch::kinds;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{Command, EventKind, Kernel, Read, ReadReply, Reply, codes};
+use icelatte_tx::{EventKind, Kernel, ReadReply, codes};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 
 type Refusal = Result<Reply, icelatte_tx::KernelError>;
 
@@ -26,10 +29,11 @@ fn key_of(k: &str) -> Key {
 
 fn create(kernel: &mut Kernel, graph: &str, node_type: &str, parent: Option<NodeId>) -> NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key_of(graph),
                 node_type: key_of(node_type),
                 parent,
@@ -44,7 +48,7 @@ fn create(kernel: &mut Kernel, graph: &str, node_type: &str, parent: Option<Node
 }
 
 fn action(kernel: &mut Kernel, node: NodeId, transition: &str) -> Refusal {
-    kernel.execute(
+    kernel.execute_slots(
         0,
         &subject(),
         &Command::Action {
@@ -58,7 +62,7 @@ fn action(kernel: &mut Kernel, node: NodeId, transition: &str) -> Refusal {
 
 fn set(kernel: &mut Kernel, node: NodeId, attr: &str, value: Value) {
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AttrSet {
@@ -136,7 +140,7 @@ fn open(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel) {
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: archive_ops() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: archive_ops() })
         .expect("schema");
     (dir, kernel)
 }
@@ -152,7 +156,10 @@ fn running_task(kernel: &mut Kernel, parent: NodeId, title: &str) -> NodeId {
 
 /// The rules BLOCKERS names as unmet on a node.
 fn unmet(kernel: &mut Kernel, node: NodeId) -> Vec<String> {
-    match kernel.read(0, &Read::Blockers { node }).expect("blockers") {
+    match kernel
+        .read_slots(0, &Read::Blockers { node })
+        .expect("blockers")
+    {
         ReadReply::Blockers(list) => list
             .into_iter()
             .filter(|b| b.kind == "unmet_rule")
@@ -234,7 +241,7 @@ fn sgt_13_4_children_state_flips_exactly_when_the_third_child_succeeds() {
     assert_eq!(err.code, codes::REQUIREMENTS_UNMET, "{err}");
     // Deleting the open one leaves two done children: `all` again.
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -269,7 +276,7 @@ fn a_guard_blocked_by_an_aggregation_fires_when_the_last_child_succeeds() {
     action(&mut kernel, source, "start").expect("running");
     action(&mut kernel, source, "fail").expect("failed — σ");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -334,7 +341,7 @@ fn a_guard_blocked_by_an_aggregation_fires_when_the_last_child_succeeds() {
     action(&mut kernel, source, "start").expect("running");
     action(&mut kernel, source, "fail").expect("failed — σ");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -348,7 +355,7 @@ fn a_guard_blocked_by_an_aggregation_fires_when_the_last_child_succeeds() {
         .expect("the link: armed, blocked");
     assert_eq!(state_of(&kernel, project), "open");
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -409,7 +416,7 @@ fn the_parent_s_enabled_flips_are_announced_exactly_then() {
     action(&mut kernel, b, "complete").expect("done");
     let lsn = kernel.last_lsn();
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::DeleteNode {
@@ -435,7 +442,13 @@ fn the_parent_s_enabled_flips_are_announced_exactly_then() {
     kernel.close().expect("close");
     let mut reopened = Kernel::open(&dir, options()).expect("reopen").0;
     let lsn = reopened.last_lsn();
-    set(&mut reopened, project, "owner", Value::NodeRef(project));
+    let project_reference = reopened.reference_of(project).unwrap();
+    set(
+        &mut reopened,
+        project,
+        "owner",
+        Value::NodeRef(project_reference),
+    );
     assert!(
         enabled_flips(&mut reopened, project, lsn).is_empty(),
         "no phantom flip after a reopen"
@@ -467,7 +480,7 @@ fn a_child_s_derived_motion_flips_the_parent_s_enabled_set() {
     let mut guard = GuardParams::new(key_of("failed"), key_of("auto_done"));
     guard.lag_ms = Some(86_400_000);
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -483,7 +496,7 @@ fn a_child_s_derived_motion_flips_the_parent_s_enabled_set() {
     // The unit that moves `c` holds one record — the time record.
     let lsn = kernel.last_lsn();
     kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::AdvanceTime {
@@ -513,12 +526,12 @@ fn sgt_15_1_a_dependency_edge_crosses_graphs_and_acyclicity_is_global() {
         created_at_us: 0,
     }));
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect("schema");
     let pm_project = create(&mut kernel, "pm", "project", None);
     let hr_project = create(&mut kernel, "hr", "project", None);
     let link = |kernel: &mut Kernel, src: NodeId, dst: NodeId| {
-        kernel.execute(
+        kernel.execute_slots(
             0,
             &subject(),
             &Command::Link {
@@ -557,15 +570,16 @@ fn sgt_15_2_composition_never_crosses_graphs() {
         created_at_us: 0,
     }));
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops })
         .expect("schema");
     let pm_project = create(&mut kernel, "pm", "project", None);
     let lsn = kernel.last_lsn();
     let err = kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key_of("hr"),
                 node_type: key_of("task"),
                 parent: Some(pm_project),

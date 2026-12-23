@@ -12,7 +12,9 @@ use common::*;
 use icelatte_core::ids::NodeId;
 use icelatte_schema::entities::*;
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{Command, Kernel, Reply};
+use icelatte_tx::Kernel;
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 
 fn st(k: &str, name: &str, success: bool, failure: bool) -> State {
     State {
@@ -110,13 +112,14 @@ fn open(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel, NodeId) {
     let dir = test_dir(name);
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema() })
         .expect("schema");
     let order = match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("g"),
                 node_type: key("order"),
                 parent: None,
@@ -133,7 +136,7 @@ fn open(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel, NodeId) {
 
 fn advance(kernel: &mut Kernel, to_us: u64) {
     kernel
-        .execute(0, &subject(), &Command::AdvanceTime { to_us })
+        .execute_slots(0, &subject(), &Command::AdvanceTime { to_us })
         .expect("advance");
 }
 

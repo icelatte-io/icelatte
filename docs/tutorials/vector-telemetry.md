@@ -56,19 +56,21 @@ Below, `icelatte-cli` stands for the connection to `telemetry`.
 
 <!-- include: examples/telemetry/samples.txt -->
 ```text
-create-node --graph ops --type host hostname="web-1"
-append-rows 0 --set samples --rows "cpu=0.12,mem_mib=40;cpu=0.30,mem_mib=44;cpu=0.05,mem_mib=41,errors=1"
-read-node 0
+# The hosts are named by the references they were given: `00000000-0000-4000-8000-000000000001` is `web-1`,
+# `00000000-0000-4000-8000-000000000002` is `edge-1`.
+create-node --reference 00000000-0000-4000-8000-000000000001 --graph ops --type host hostname="web-1"
+append-rows 00000000-0000-4000-8000-000000000001 --set samples --rows "cpu=0.12,mem_mib=40;cpu=0.30,mem_mib=44;cpu=0.05,mem_mib=41,errors=1"
+read-node 00000000-0000-4000-8000-000000000001
 cursor --attr cpu
 cursor --key-type ordinal --attrs cpu,mem_mib,errors
 cursor --attr cpu --kernel latest
 cursor --attr cpu --kernel top:2:greatest
 cursor --attr cpu --kernel agg:avg
 cursor --attr errors --kernel agg:sum
-append-cells 0 cpu 0.9 0.7
+append-cells 00000000-0000-4000-8000-000000000001 cpu 0.9 0.7
 cursor --key-type ordinal --attrs cpu,mem_mib --where cpu=0.1..0.5
-create-node --graph ops --type probe hostname="edge-1"
-append-cells 1 latency_ms 1000000=42 1500000=55 2000000=38
+create-node --reference 00000000-0000-4000-8000-000000000002 --graph ops --type probe hostname="edge-1"
+append-cells 00000000-0000-4000-8000-000000000002 latency_ms 1000000=42 1500000=55 2000000=38
 cursor --attr latency_ms
 ```
 
@@ -82,11 +84,11 @@ The second line appends three rows to the host's `samples`. Rows are separated b
 `read-node` shows each vector's length, its key range and a preview of its first and last cells:
 
 ```sh
-icelatte-cli read-node 0
+icelatte-cli read-node 00000000-0000-4000-8000-000000000001
 ```
 
 ```text
-node    0
+node    00000000-0000-4000-8000-000000000001
 graph   ops
 type    host
 state   up
@@ -113,10 +115,10 @@ icelatte-cli cursor --attr cpu
 ```
 
 ```text
-node  k  lsn  value
-0     0  92   0.12
-0     1  92   0.3
-0     2  92   0.05
+node                                  k  lsn  value
+00000000-0000-4000-8000-000000000001  0  92   0.12
+00000000-0000-4000-8000-000000000001  1  92   0.3
+00000000-0000-4000-8000-000000000001  2  92   0.05
 ```
 
 (Log sequence numbers differ from run to run.)
@@ -130,10 +132,10 @@ icelatte-cli cursor --key-type ordinal --attrs cpu,mem_mib,errors
 ```
 
 ```text
-node  k  cpu       mem_mib  errors
-0     0  0.12@92   40@92
-0     1  0.3@92    44@92
-0     2  0.05@92   41@92    1@92
+node                                  k  cpu       mem_mib  errors
+00000000-0000-4000-8000-000000000001  0  0.12@92   40@92
+00000000-0000-4000-8000-000000000001  1  0.3@92    44@92
+00000000-0000-4000-8000-000000000001  2  0.05@92   41@92    1@92
 ```
 
 Every cursor is one ascending sequence of `(node, key)` over every graph, so vectors of different nodes come out node by node.
@@ -147,8 +149,8 @@ icelatte-cli cursor --attr cpu --kernel latest        # the cell with the greate
 ```
 
 ```text
-node  k  lsn  value
-0     2  92   0.05
+node                                  k  lsn  value
+00000000-0000-4000-8000-000000000001  2  92   0.05
 ```
 
 ```sh
@@ -156,9 +158,9 @@ icelatte-cli cursor --attr cpu --kernel top:2:greatest     # the two greatest ce
 ```
 
 ```text
-node  k  lsn  value
-0     1  92   0.3
-0     2  92   0.05
+node                                  k  lsn  value
+00000000-0000-4000-8000-000000000001  1  92   0.3
+00000000-0000-4000-8000-000000000001  2  92   0.05
 ```
 
 ```sh
@@ -166,8 +168,8 @@ icelatte-cli cursor --attr cpu --kernel agg:avg       # one value per node
 ```
 
 ```text
-node  k  lsn  value
-0     2  92   0.15666666666666665
+node                                  k  lsn  value
+00000000-0000-4000-8000-000000000001  2  92   0.15666666666666665
 ```
 
 ```sh
@@ -175,8 +177,8 @@ icelatte-cli cursor --attr errors --kernel agg:sum
 ```
 
 ```text
-node  k  lsn  value
-0     2  92   1
+node                                  k  lsn  value
+00000000-0000-4000-8000-000000000001  2  92   1
 ```
 
 The kernels are `latest`, `top:<k>:<greatest|least>` and `agg:<sum|avg|min|max|count|first|latest>`. `sum` and `avg` need a numeric attribute; a sum that does not fit its type is refused `LIMIT_EXCEEDED`.
@@ -186,7 +188,7 @@ The kernels are `latest`, `top:<k>:<greatest|least>` and `agg:<sum|avg|min|max|c
 `append-cells` appends to one attribute, each value taking the next key:
 
 ```sh
-icelatte-cli append-cells 0 cpu 0.9 0.7
+icelatte-cli append-cells 00000000-0000-4000-8000-000000000001 cpu 0.9 0.7
 ```
 
 ```sh
@@ -194,12 +196,12 @@ icelatte-cli cursor --attr cpu
 ```
 
 ```text
-node  k  lsn  value
-0     0  92   0.12
-0     1  92   0.3
-0     2  92   0.05
-0     3  306  0.9
-0     4  306  0.7
+node                                  k  lsn  value
+00000000-0000-4000-8000-000000000001  0  92   0.12
+00000000-0000-4000-8000-000000000001  1  92   0.3
+00000000-0000-4000-8000-000000000001  2  92   0.05
+00000000-0000-4000-8000-000000000001  3  306  0.9
+00000000-0000-4000-8000-000000000001  4  306  0.7
 ```
 
 A key-aligned cursor filters per column with `--where <attr>=<min>..<max>`, read before the other columns:
@@ -209,9 +211,9 @@ icelatte-cli cursor --key-type ordinal --attrs cpu,mem_mib --where cpu=0.1..0.5
 ```
 
 ```text
-node  k  cpu       mem_mib
-0     0  0.12@92   40@92
-0     1  0.3@92    44@92
+node                                  k  cpu       mem_mib
+00000000-0000-4000-8000-000000000001  0  0.12@92   40@92
+00000000-0000-4000-8000-000000000001  1  0.3@92    44@92
 ```
 
 ## A temporal axis
@@ -219,11 +221,11 @@ node  k  cpu       mem_mib
 A `Probe` has a sparse temporal key type: each cell's key is a timestamp in microseconds, given explicitly, and it must be above the vector's last key — an append below it is refused `NOT_APPENDABLE`:
 
 ```sh
-icelatte-cli append-cells 1 latency_ms 1000000=42 1500000=55 2000000=38
+icelatte-cli append-cells 00000000-0000-4000-8000-000000000002 latency_ms 1000000=42 1500000=55 2000000=38
 ```
 
 ```text
-node  1
+node  00000000-0000-4000-8000-000000000002
 set   true
 ```
 
@@ -232,10 +234,10 @@ icelatte-cli cursor --attr latency_ms
 ```
 
 ```text
-node  k        lsn  value
-1     1000000  108  42
-1     1500000  108  55
-1     2000000  108  38
+node                                  k        lsn  value
+00000000-0000-4000-8000-000000000002  1000000  108  42
+00000000-0000-4000-8000-000000000002  1500000  108  55
+00000000-0000-4000-8000-000000000002  2000000  108  38
 ```
 
 ## Going further

@@ -11,7 +11,10 @@ use icelatte_core::value::Value;
 use icelatte_schema::entities::*;
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::SchemaOp;
-use icelatte_tx::{Clock, Command, Kernel, Read, ReadReply, Reply, Row, Subject};
+use icelatte_tx::{Clock, Kernel, ReadReply, Row, Subject};
+type Command = icelatte_tx::Command<icelatte_core::ids::NodeId>;
+type Read = icelatte_tx::Read<icelatte_core::ids::NodeId>;
+type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -140,10 +143,11 @@ fn schema() -> Vec<SchemaOp> {
 
 fn create_node(kernel: &mut Kernel, name: &str) -> icelatte_core::ids::NodeId {
     match kernel
-        .execute(
+        .execute_slots(
             0,
             &subject(),
             &Command::CreateNode {
+                reference: None,
                 graph: key("g"),
                 node_type: key("thing"),
                 parent: None,
@@ -174,13 +178,13 @@ fn workload(dir: &Path, at: Extreme) -> Outcome {
     let mut kernel =
         Kernel::create(dir, 1, kernel_options(&config(at), fixed_clock())).expect("create");
     kernel
-        .execute(0, &subject(), &Command::SchemaTxn { ops: schema() })
+        .execute_slots(0, &subject(), &Command::SchemaTxn { ops: schema() })
         .expect("schema");
     let note = "n".repeat(8192);
     let first = create_node(&mut kernel, "node 0");
     for i in 0..40u64 {
         kernel
-            .execute(
+            .execute_slots(
                 0,
                 &subject(),
                 &Command::RowAppend {
@@ -220,7 +224,7 @@ fn workload(dir: &Path, at: Extreme) -> Outcome {
     let last_lsn = kernel.last_lsn();
     let events_dropped = kernel.watch_events_dropped();
     let preview_head_len = match kernel
-        .read(0, &Read::NodeRead { node: first })
+        .read_slots(0, &Read::NodeRead { node: first })
         .expect("node read")
     {
         ReadReply::Node(view) => view

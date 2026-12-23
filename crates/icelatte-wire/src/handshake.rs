@@ -22,10 +22,14 @@
 
 use std::fmt;
 
-pub const WIRE_PROTOCOL_MAJOR: u16 = 1;
-/// 1 with the operator block and the replies' additive fields (SPEC-02
-/// §12.54–§12.55, DEC-44, DEC-45): additive types come by a minor version.
-pub const WIRE_PROTOCOL_MINOR: u16 = 1;
+/// 2: a node is named by its reference in every frame (SPEC-02 §12.64,
+/// DEC-70 (1)) — a change in the shape of a frame that no minor version
+/// may carry; a peer of major 1 is refused at HELLO.
+pub const WIRE_PROTOCOL_MAJOR: u16 = 2;
+/// 0: nothing additive was made to 2.0 yet. Additive types come by a minor
+/// version, as the operator block and the replies' fields did by 1.1
+/// (SPEC-02 §12.54–§12.55, DEC-44, DEC-45).
+pub const WIRE_PROTOCOL_MINOR: u16 = 0;
 
 /// Packed `major<<16|minor`.
 pub const WIRE_PROTOCOL_VERSION: u32 =
@@ -257,6 +261,23 @@ fn le_bytes<const N: usize>(src: &[u8]) -> [u8; N] {
     out
 }
 
+/// The version gate — one rule for every peer (SPEC-02 §3; WPT-3.2,
+/// WPT-3.5): `offered` is the HELLO's `major<<16|minor` and `host` the
+/// version of the one who reads it. Another major is a mismatch — the shapes
+/// of the frames differ, as 2.0's do from 1.x's (§12.64, DEC-70 (1)) — and so
+/// is a minor above the host's own; a lower minor is taken (additive types
+/// only). The refusal names both versions.
+pub fn check_version(offered: u32, host: u32) -> Result<(), HandshakeError> {
+    let refused = offered >> 16 != host >> 16 || (offered & 0xFFFF) > (host & 0xFFFF);
+    if refused {
+        return Err(HandshakeError::VersionMismatch {
+            offered,
+            supported: host,
+        });
+    }
+    Ok(())
+}
+
 /// Server-side HELLO processing: version gate + capability negotiation.
 /// Returns the PARAMS payload (negotiated session parameters).
 pub fn process_hello(
@@ -266,21 +287,9 @@ pub fn process_hello(
     resume_token_ttl_s: u64,
     max_frame: u64,
 ) -> Result<Negotiated, HandshakeError> {
-    // WPT-3.2: major mismatch fails BEFORE any session state exists.
-    if protocol_version >> 16 != WIRE_PROTOCOL_MAJOR as u32 {
-        return Err(HandshakeError::VersionMismatch {
-            offered: protocol_version,
-            supported: WIRE_PROTOCOL_VERSION,
-        });
-    }
-    // Minor: server accepts lower or equal minor (additive types only).
-    let client_minor = protocol_version & 0xFFFF;
-    if client_minor > WIRE_PROTOCOL_MINOR as u32 {
-        return Err(HandshakeError::VersionMismatch {
-            offered: protocol_version,
-            supported: WIRE_PROTOCOL_VERSION,
-        });
-    }
+    // The gate comes before anything else: a mismatch fails BEFORE any
+    // session state exists (WPT-3.2, WPT-3.5).
+    check_version(protocol_version, WIRE_PROTOCOL_VERSION)?;
     let capabilities = Capabilities::negotiate(server_capabilities, Capabilities(client_flags));
     Ok(Negotiated {
         protocol_version: WIRE_PROTOCOL_VERSION,

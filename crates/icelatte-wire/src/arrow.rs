@@ -9,11 +9,13 @@
 //! shapes them. A cursor page carries one. A schema read carries one per
 //! catalog table, each named in its schema's metadata (`icelatte.table`).
 //!
-//! The fields follow §12.13 (c): `node_id` UInt32 and `k` UInt64, never
-//! null; Bool → Boolean · I64 → Int64 · F64 → Float64 · Decimal(p, s) →
-//! Decimal128(p, s) · String → Utf8 · Bytes → Binary · Timestamp →
-//! Timestamp(Microsecond, no timezone) · Duration → Duration(Microsecond) ·
-//! NodeRef → UInt32 · an enum → Dictionary<UInt8, Utf8> whose dictionary is
+//! The fields follow §12.13 (c) as DEC-70 amended them (SPEC-02 §12.64 (c)):
+//! `node_id` FixedSizeBinary(16) — the node's reference, never its slot —
+//! and `k` UInt64, never null; Bool → Boolean · I64 → Int64 · F64 → Float64
+//! · Decimal(p, s) → Decimal128(p, s) · String → Utf8 · Bytes → Binary ·
+//! Timestamp → Timestamp(Microsecond, no timezone) · Duration →
+//! Duration(Microsecond) · NodeRef → FixedSizeBinary(16) · an enum →
+//! Dictionary<UInt8, Utf8> whose dictionary is
 //! the enum type's values in declaration order (a cell stores the index) ·
 //! a record → Struct of its fields in declaration order, each with its own
 //! validity. A column batch is `node_id`, `k`, the attribute's field, `lsn`.
@@ -27,18 +29,18 @@
 
 use arrow::array::{
     Array, ArrayRef, AsArray, BinaryArray, BooleanArray, Decimal128Array, DictionaryArray,
-    DurationMicrosecondArray, Float64Array, Int64Array, ListArray, StringArray, StructArray,
-    TimestampMicrosecondArray, UInt8Array, UInt32Array, UInt64Array,
+    DurationMicrosecondArray, FixedSizeBinaryArray, Float64Array, Int64Array, ListArray,
+    StringArray, StructArray, TimestampMicrosecondArray, UInt8Array, UInt32Array, UInt64Array,
 };
 use arrow::buffer::{BooleanBuffer, NullBuffer, OffsetBuffer};
 use arrow::datatypes::{
     DataType, Decimal128Type, DurationMicrosecondType, Field, Fields, Float64Type, Int64Type,
-    Schema, TimeUnit, TimestampMicrosecondType, UInt8Type, UInt32Type,
+    Schema, TimeUnit, TimestampMicrosecondType, UInt8Type,
 };
 use arrow::ipc::reader::StreamReader;
 use arrow::ipc::writer::StreamWriter;
 use arrow::record_batch::RecordBatch;
-use icelatte_core::ids::NodeId;
+use icelatte_core::ids::NodeRef;
 use icelatte_core::value::{Decimal, RecordValue, Value};
 use icelatte_schema::catalog::{Catalog, EDGE_KINDS};
 use icelatte_schema::entities::{NamedRule, PredicateForm, ScalarType};
@@ -138,7 +140,7 @@ pub fn data_type(cell: &CellType) -> Result<DataType, PayloadError> {
         CellType::Scalar(ScalarType::Bytes) => DataType::Binary,
         CellType::Scalar(ScalarType::Timestamp) => DataType::Timestamp(TimeUnit::Microsecond, None),
         CellType::Scalar(ScalarType::Duration) => DataType::Duration(TimeUnit::Microsecond),
-        CellType::Scalar(ScalarType::NodeRef) => DataType::UInt32,
+        CellType::Scalar(ScalarType::NodeRef) => DataType::FixedSizeBinary(16),
         CellType::Scalar(ScalarType::Decimal { precision, scale }) => DataType::Decimal128(
             *precision,
             i8::try_from(*scale).map_err(|_| arrow("a decimal scale over 127"))?,
@@ -257,15 +259,19 @@ fn value_array(
                 _ => None,
             },
         )?)),
-        CellType::Scalar(NodeRef) => Arc::new(UInt32Array::from(gather(
-            column,
-            cell,
-            values,
-            |v| match v {
-                Value::NodeRef(n) => Some(n.0),
+        CellType::Scalar(NodeRef) => {
+            let references: Vec<Option<&[u8; 16]>> = gather(column, cell, values, |v| match v {
+                Value::NodeRef(r) => Some(&r.0),
                 _ => None,
-            },
-        )?)),
+            })?;
+            Arc::new(
+                FixedSizeBinaryArray::try_from_sparse_iter_with_size(
+                    references.iter().map(|held| held.map(|bytes| &bytes[..])),
+                    REFERENCE_BYTES,
+                )
+                .map_err(|e| arrow(format!("a node_ref column: {e}")))?,
+            )
+        }
         CellType::Scalar(Decimal { precision, scale }) => {
             let unscaled = gather(column, cell, values, |v| match v {
                 Value::Decimal(d) => Some(d.unscaled),
@@ -320,11 +326,57 @@ fn metadata(pairs: &[(&'static str, &str)]) -> HashMap<String, String> {
         .collect()
 }
 
+/// The width of a reference on the wire: 16 bytes (SPEC-02 §12.64 (c)).
+pub const REFERENCE_BYTES: i32 = 16;
+
+/// How a node of the kernel's read model — found by its slot — is named on
+/// the wire: by its reference (SPEC-02 §12.64 (c)). The listener and the
+/// tool pass the kernel's; no encoder here can print a slot.
+pub type Naming<'a> = &'a dyn Fn(u32) -> Result<NodeRef, PayloadError>;
+
 fn key_field() -> Vec<Arc<Field>> {
     vec![
-        Arc::new(Field::new("node_id", DataType::UInt32, false)),
+        Arc::new(Field::new(
+            "node_id",
+            DataType::FixedSizeBinary(REFERENCE_BYTES),
+            false,
+        )),
         Arc::new(Field::new("k", DataType::UInt64, false)),
     ]
+}
+
+/// A column of references: one a slot, none null.
+fn references(
+    slots: impl Iterator<Item = u32>,
+    names: Naming,
+) -> Result<FixedSizeBinaryArray, PayloadError> {
+    let held: Vec<[u8; 16]> = slots
+        .map(|slot| names(slot).map(|reference| reference.0))
+        .collect::<Result<_, _>>()?;
+    FixedSizeBinaryArray::try_from_sparse_iter_with_size(
+        held.iter().map(|r| Some(&r[..])),
+        REFERENCE_BYTES,
+    )
+    .map_err(|e| arrow(format!("a reference column: {e}")))
+}
+
+/// A column of references where a node may be absent: null there.
+fn optional_references(
+    slots: impl Iterator<Item = Option<u32>>,
+    names: Naming,
+) -> Result<FixedSizeBinaryArray, PayloadError> {
+    let mut held: Vec<Option<[u8; 16]>> = Vec::new();
+    for slot in slots {
+        held.push(match slot {
+            None => None,
+            Some(slot) => Some(names(slot)?.0),
+        });
+    }
+    FixedSizeBinaryArray::try_from_sparse_iter_with_size(
+        held.iter().map(|r| r.as_ref().map(|r| &r[..])),
+        REFERENCE_BYTES,
+    )
+    .map_err(|e| arrow(format!("a reference column: {e}")))
 }
 
 fn record_batch(
@@ -350,7 +402,7 @@ pub fn lsn_column(attr: &str) -> String {
 
 /// One page of a column cursor: `node_id`, `k`, the attribute's field, and
 /// the LSN that wrote each cell.
-pub fn column_batch(page: &Batch) -> Result<RecordBatch, PayloadError> {
+pub fn column_batch(page: &Batch, names: Naming) -> Result<RecordBatch, PayloadError> {
     let attribute = page.schema.attr.as_str();
     let mut fields = key_field();
     fields.push(Arc::new(Field::new(
@@ -359,7 +411,7 @@ pub fn column_batch(page: &Batch) -> Result<RecordBatch, PayloadError> {
         true,
     )));
     fields.push(lsn_field());
-    let nodes = UInt32Array::from(page.rows.iter().map(|r| r.node).collect::<Vec<_>>());
+    let nodes = references(page.rows.iter().map(|r| r.node), names)?;
     let ks = UInt64Array::from(page.rows.iter().map(|r| r.k).collect::<Vec<_>>());
     let values: Vec<Option<&Value>> = page.rows.iter().map(|r| Some(&r.value)).collect();
     let column = value_array(attribute, &page.schema.cell, &values)?;
@@ -374,12 +426,10 @@ pub fn column_batch(page: &Batch) -> Result<RecordBatch, PayloadError> {
 /// One page of a key-aligned cursor: `node_id`, `k`, then for each selected
 /// attribute in the cursor's column order its field and its `lsn` — absent
 /// = null in both.
-pub fn aligned_batch(page: &AlignedBatch) -> Result<RecordBatch, PayloadError> {
+pub fn aligned_batch(page: &AlignedBatch, names: Naming) -> Result<RecordBatch, PayloadError> {
     let mut fields = key_field();
     let mut columns: Vec<ArrayRef> = vec![
-        Arc::new(UInt32Array::from(
-            page.rows.iter().map(|r| r.node).collect::<Vec<_>>(),
-        )),
+        Arc::new(references(page.rows.iter().map(|r| r.node), names)?),
         Arc::new(UInt64Array::from(
             page.rows.iter().map(|r| r.k).collect::<Vec<_>>(),
         )),
@@ -417,7 +467,7 @@ pub fn aligned_batch(page: &AlignedBatch) -> Result<RecordBatch, PayloadError> {
 
 /// A snapshot's five batches, in order — nodes, edges, scalars (§12.32 (e)),
 /// then the long `cell_lsns` and `vector_spans` (DEC-45) — keyed by `node_id`.
-pub fn snapshot_batches(view: &GraphView) -> Result<[RecordBatch; 5], PayloadError> {
+pub fn snapshot_batches(view: &GraphView, names: Naming) -> Result<[RecordBatch; 5], PayloadError> {
     let graph_of = |id: u16| -> Result<&Key, PayloadError> {
         view.graphs.get(&id).ok_or(PayloadError::Frame(
             "a node of a graph the view does not name",
@@ -425,17 +475,23 @@ pub fn snapshot_batches(view: &GraphView) -> Result<[RecordBatch; 5], PayloadErr
     };
     let nodes = record_batch(
         vec![
-            Arc::new(Field::new("node_id", DataType::UInt32, false)),
+            Arc::new(Field::new(
+                "node_id",
+                DataType::FixedSizeBinary(REFERENCE_BYTES),
+                false,
+            )),
             Arc::new(Field::new("graph", DataType::Utf8, false)),
             Arc::new(Field::new("type", DataType::Utf8, true)),
             Arc::new(Field::new("state", DataType::Utf8, true)),
-            Arc::new(Field::new("parent", DataType::UInt32, true)),
+            Arc::new(Field::new(
+                "parent",
+                DataType::FixedSizeBinary(REFERENCE_BYTES),
+                true,
+            )),
             Arc::new(Field::new("epoch", DataType::UInt64, false)),
         ],
         vec![
-            Arc::new(UInt32Array::from(
-                view.nodes.iter().map(|n| n.node).collect::<Vec<_>>(),
-            )),
+            Arc::new(references(view.nodes.iter().map(|n| n.node), names)?),
             Arc::new(StringArray::from(
                 view.nodes
                     .iter()
@@ -454,9 +510,10 @@ pub fn snapshot_batches(view: &GraphView) -> Result<[RecordBatch; 5], PayloadErr
                     .map(|n| n.state_key.as_ref().map(|k| k.as_str()))
                     .collect::<Vec<_>>(),
             )),
-            Arc::new(UInt32Array::from(
-                view.nodes.iter().map(|n| n.parent).collect::<Vec<_>>(),
-            )),
+            Arc::new(optional_references(
+                view.nodes.iter().map(|n| n.parent),
+                names,
+            )?),
             Arc::new(UInt64Array::from(
                 view.nodes.iter().map(|n| n.epoch).collect::<Vec<_>>(),
             )),
@@ -472,8 +529,16 @@ pub fn snapshot_batches(view: &GraphView) -> Result<[RecordBatch; 5], PayloadErr
     let edges = record_batch(
         vec![
             Arc::new(Field::new("edge_id", DataType::UInt64, false)),
-            Arc::new(Field::new("src", DataType::UInt32, false)),
-            Arc::new(Field::new("dst", DataType::UInt32, false)),
+            Arc::new(Field::new(
+                "src",
+                DataType::FixedSizeBinary(REFERENCE_BYTES),
+                false,
+            )),
+            Arc::new(Field::new(
+                "dst",
+                DataType::FixedSizeBinary(REFERENCE_BYTES),
+                false,
+            )),
             Arc::new(Field::new("kind", DataType::Utf8, false)),
             Arc::new(Field::new("aux", DataType::UInt32, false)),
             Arc::new(Field::new("kind_id", DataType::UInt8, false)),
@@ -482,12 +547,8 @@ pub fn snapshot_batches(view: &GraphView) -> Result<[RecordBatch; 5], PayloadErr
             Arc::new(UInt64Array::from(
                 view.edges.iter().map(|e| e.edge_id).collect::<Vec<_>>(),
             )),
-            Arc::new(UInt32Array::from(
-                view.edges.iter().map(|e| e.src).collect::<Vec<_>>(),
-            )),
-            Arc::new(UInt32Array::from(
-                view.edges.iter().map(|e| e.dst).collect::<Vec<_>>(),
-            )),
+            Arc::new(references(view.edges.iter().map(|e| e.src), names)?),
+            Arc::new(references(view.edges.iter().map(|e| e.dst), names)?),
             Arc::new(StringArray::from(edge_kinds)),
             Arc::new(UInt32Array::from(
                 view.edges.iter().map(|e| e.aux).collect::<Vec<_>>(),
@@ -540,10 +601,15 @@ pub fn snapshot_batches(view: &GraphView) -> Result<[RecordBatch; 5], PayloadErr
         };
         cells[*column][*row] = Some((&cell.value, cell.lsn));
     }
-    let mut fields = vec![Arc::new(Field::new("node_id", DataType::UInt32, false))];
-    let mut columns: Vec<ArrayRef> = vec![Arc::new(UInt32Array::from(
-        view.nodes.iter().map(|n| n.node).collect::<Vec<_>>(),
+    let mut fields = vec![Arc::new(Field::new(
+        "node_id",
+        DataType::FixedSizeBinary(REFERENCE_BYTES),
+        false,
     ))];
+    let mut columns: Vec<ArrayRef> = vec![Arc::new(references(
+        view.nodes.iter().map(|n| n.node),
+        names,
+    )?)];
     for ((key, cell), values) in attributes.iter().zip(&cells) {
         fields.push(Arc::new(Field::new(key.as_str(), data_type(cell)?, true)));
         let values: Vec<Option<&Value>> = values
@@ -570,12 +636,16 @@ pub fn snapshot_batches(view: &GraphView) -> Result<[RecordBatch; 5], PayloadErr
     }
     let cell_lsns = record_batch(
         vec![
-            Arc::new(Field::new("node_id", DataType::UInt32, false)),
+            Arc::new(Field::new(
+                "node_id",
+                DataType::FixedSizeBinary(REFERENCE_BYTES),
+                false,
+            )),
             Arc::new(Field::new("attr", DataType::Utf8, false)),
             lsn_field(),
         ],
         vec![
-            Arc::new(UInt32Array::from(ids)),
+            Arc::new(references(ids.into_iter(), names)?),
             Arc::new(StringArray::from(attrs)),
             Arc::new(UInt64Array::from(lsns)),
         ],
@@ -603,14 +673,18 @@ pub fn snapshot_batches(view: &GraphView) -> Result<[RecordBatch; 5], PayloadErr
     }
     let vector_spans = record_batch(
         vec![
-            Arc::new(Field::new("node_id", DataType::UInt32, false)),
+            Arc::new(Field::new(
+                "node_id",
+                DataType::FixedSizeBinary(REFERENCE_BYTES),
+                false,
+            )),
             Arc::new(Field::new("attr", DataType::Utf8, false)),
             Arc::new(Field::new("count", DataType::UInt64, false)),
             Arc::new(Field::new("first_k", DataType::UInt64, false)),
             Arc::new(Field::new("last_k", DataType::UInt64, false)),
         ],
         vec![
-            Arc::new(UInt32Array::from(ids)),
+            Arc::new(references(ids.into_iter(), names)?),
             Arc::new(StringArray::from(attrs)),
             Arc::new(UInt64Array::from(counts)),
             Arc::new(UInt64Array::from(firsts)),
@@ -1365,7 +1439,7 @@ pub fn catalog_batches(view: &SchemaView) -> Result<Vec<RecordBatch>, PayloadErr
                     let target = match &g.target {
                         GrantTarget::Database => "database".to_string(),
                         GrantTarget::Graph(k) => format!("graph:{k}"),
-                        GrantTarget::Node(n) => format!("node:{}", n.0),
+                        GrantTarget::Node(n) => format!("node:{n}"),
                     };
                     vec![
                         str(&g.role),
@@ -1495,7 +1569,14 @@ pub fn decode_cell(array: &dyn Array, row: usize) -> Result<Option<Value>, Paylo
         DataType::Duration(TimeUnit::Microsecond) => {
             Value::Duration(array.as_primitive::<DurationMicrosecondType>().value(row))
         }
-        DataType::UInt32 => Value::NodeRef(NodeId(array.as_primitive::<UInt32Type>().value(row))),
+        DataType::FixedSizeBinary(16) => {
+            let bytes: [u8; 16] = array
+                .as_fixed_size_binary()
+                .value(row)
+                .try_into()
+                .map_err(|_| PayloadError::Frame("a reference is 16 bytes"))?;
+            Value::NodeRef(NodeRef(bytes))
+        }
         DataType::Decimal128(precision, scale) => {
             let scale_u8 = u8::try_from(*scale)
                 .map_err(|_| PayloadError::Frame("arrow decimal has negative scale"))?;
@@ -2040,11 +2121,11 @@ pub fn decode_catalog(
                         "database" => GrantTarget::Database,
                         other => match other.split_once(':') {
                             Some(("graph", k)) => GrantTarget::Graph(parse_key(k)?),
-                            Some(("node", id)) => {
-                                GrantTarget::Node(NodeId(id.parse::<u32>().map_err(|_| {
-                                    PayloadError::Frame("catalog grants: invalid node id")
-                                })?))
-                            }
+                            Some(("node", reference)) => GrantTarget::Node(
+                                NodeRef::parse_text(reference).ok_or(PayloadError::Frame(
+                                    "catalog grants: `node:` names a node by its reference",
+                                ))?,
+                            ),
                             _ => {
                                 return Err(PayloadError::Frame("catalog grants: unknown target"));
                             }
