@@ -300,13 +300,15 @@ fn wpt_7_7_the_address_book_frames_name_a_node_rename_it_and_alias_it() {
 
 /// WPT-5.8 (SPEC-02 §12.66): the context is the session's own — read whole,
 /// one key, set —; `root` is an address, resolved as it is set; an unset
-/// key is `NOT_FOUND`; the context is gone when the session ends.
+/// key is `NOT_FOUND`; the context is gone when the session ends — which a
+/// test waits for before the host is shut down around it (`T-430.25.3`: the
+/// CI once shut the host down first, and found the context still there).
 #[test]
 fn wpt_5_8_the_context_is_the_session_s_own() {
     let fx = database("wpt-5-8");
     let tune = Tune::default();
     let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
-    let mut a = Session::connect_uds(&fx, &tune, 1);
+    let (mut a, a_end) = Session::connect_uds_watched(&fx, &tune, 1);
     let project = node_of(&a.create("project", None));
     // The epoch a watch is admitted at is the last committed LSN.
     let epoch = |s: &mut Session| decode(&s.request(FrameType::WatchSub, TlvMap::new()));
@@ -359,7 +361,7 @@ fn wpt_5_8_the_context_is_the_session_s_own() {
         vec![("root".to_string(), project.text())]
     );
     // Another session's context is its own.
-    let mut b = Session::connect_uds(&fx, &tune, 2);
+    let (mut b, b_end) = Session::connect_uds_watched(&fx, &tune, 2);
     assert!(
         icelatte_wire::handle::decode_context(&decode(
             &b.request(FrameType::Context, TlvMap::new())
@@ -374,6 +376,9 @@ fn wpt_5_8_the_context_is_the_session_s_own() {
     );
     a.bye();
     b.bye();
+    // Both lines have told the kernel thread their sessions ended.
+    closed(&a_end);
+    closed(&b_end);
     let kernel = handle.shutdown().expect("kernel back");
     assert!(
         kernel.context_of(1).entries().is_empty(),

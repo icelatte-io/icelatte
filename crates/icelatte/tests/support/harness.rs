@@ -1064,6 +1064,27 @@ impl Session {
         Self::connect_cap(fx, tune, expected_id, PIPELINE | WATCH)
     }
 
+    /// The same as `connect_uds`, and a second handle on the connection's
+    /// socket. The host closes its end only after the connection's line has
+    /// told the kernel thread how the session ended (SPEC-02 §5): BYE is
+    /// sent, the client returns at once, and a test that shuts the host down
+    /// next may do so before the session is dropped ([`closed`] waits).
+    fn connect_uds_watched(
+        fx: &Fixture,
+        tune: &Tune,
+        expected_id: u64,
+    ) -> (Self, UnixStream) {
+        let stream = UnixStream::connect(&fx.sock).expect("connect uds");
+        let watched = stream
+            .try_clone()
+            .expect("a second handle on the socket");
+        let mut conn = Conn::plain(Wire::Uds(stream));
+        hello(&mut conn, PIPELINE | WATCH, tune.max_frame * 2);
+        let ready = auth_peer(&mut conn).unwrap_or_else(|e| panic!("READY: {e}"));
+        let session = Self::from_ready(conn, &ready, expected_id);
+        (session, watched)
+    }
+
     /// The same without a say on the session's number — for sessions opened
     /// from several threads at once, where the order of READYs is not fixed.
     fn connect_unnumbered(fx: &Fixture, tune: &Tune) -> Self {
@@ -1229,6 +1250,22 @@ impl Session {
 
     fn bye(self) {
         self.inner.bye().expect("BYE");
+    }
+}
+
+/// Waits for the host to close its end of the connection a
+/// [`Session::connect_uds_watched`] handle is on — the end of file on a
+/// socket that stays open on this side. Once it is read, the kernel thread
+/// has been told the session ended.
+fn closed(mut watched: &UnixStream) {
+    watched
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .expect("a read timeout");
+    let mut byte = [0u8; 1];
+    match watched.read(&mut byte) {
+        Ok(0) => {}
+        Ok(_) => panic!("the host wrote on a session that ended"),
+        Err(e) => panic!("the host did not close its end: {e}"),
     }
 }
 

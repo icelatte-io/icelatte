@@ -2288,6 +2288,12 @@ fn t424_idle_server_commits_zero_lsns_under_dev_and_server_profiles() {
 /// armed deadlines fire on time, transition lags gate until elapsed,
 /// `EpochGte` and `written_us` advance lazily on time-sensitive commands,
 /// idle windows commit 0 LSNs, and post-reopen replay matches live state.
+///
+/// Every budget the test must outrun — the deadline a node is started
+/// inside, the lag that holds a finish back, the age a freshly written title
+/// has not reached — is more than a second wide: a loaded runner spent 40 ms
+/// on two round trips (`T-430.25.3`), and the test failed on a node already
+/// `expired`.
 #[test]
 fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() {
     use icelatte_client::read::{Answer as ReadAnswer, Read as WireRead};
@@ -2366,7 +2372,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
             key: key("title_stale"),
             form: PredicateForm::EpochGte {
                 attr: key("title"),
-                age_us: 40_000,
+                age_us: 1_500_000,
             },
         }),
         SchemaOp::AddTransition(
@@ -2394,7 +2400,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
                 None,
                 TransitionTiming {
                     lag_ms: None,
-                    deadline_ms: Some(40),
+                    deadline_ms: Some(1_000),
                     on_deadline: Some(key("expire")),
                 },
                 vec![],
@@ -2425,7 +2431,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
                 vec![ActorClass::Human],
                 None,
                 TransitionTiming {
-                    lag_ms: Some(40),
+                    lag_ms: Some(1_500),
                     deadline_ms: None,
                     on_deadline: None,
                 },
@@ -2498,7 +2504,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
         };
 
     // 1. Deadline auto-fires under Case 1 (`clock_loop` due timer), then idle
-    //    window commits 0 LSNs.
+    //    window commits 0 LSNs. The deadline is 1 s from the creation.
     let deadline_node =
         Request::create_node(&mut client, "g", "task", None).expect("deadline_node");
     let until = Instant::now() + Duration::from_secs(5);
@@ -2517,7 +2523,8 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
         "0 LSNs committed while idle after deadline cleared"
     );
 
-    // 2. Lag cooling-off gate: refused immediately, allowed after 40 ms elapses.
+    // 2. Lag cooling-off gate: refused while the 1.5 s lag holds, allowed
+    //    once it has elapsed.
     let lag_node = Request::create_node(&mut client, "g", "task", None).expect("lag_node");
     let start_ack = Request::Action {
         node: lag_node.into(),
@@ -2537,7 +2544,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
     .send_with(&mut client)
     .expect_err("lag blocks immediate finish");
     assert!(early.is_refused(codes::ORDER_CONFLICT), "{early}");
-    std::thread::sleep(Duration::from_millis(80));
+    std::thread::sleep(Duration::from_millis(1_600));
     let done_ack = Request::Action {
         node: lag_node.into(),
         transition: "lag_finish".into(),
@@ -2549,10 +2556,13 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
     assert_eq!(done_ack.frame_type, FrameType::Ack);
     assert_eq!(state_of(&mut client, lag_node), "done");
 
-    // 3. `EpochGte` + `written_us` with a COMPLETELY EMPTY timer wheel:
-    //    first let `lag_finish`'s 40 ms lag timer clear, then write `title`,
-    //    verify 0 LSNs commit over an 80 ms idle wait, and prove lazy Case 2
-    //    clock sync right before `Action` satisfies `EpochGte(40 ms)`.
+    // 3. `EpochGte` + `written_us` with a COMPLETELY EMPTY timer wheel. Two
+    //    timers `stale_node` armed are left to elapse — its deadline, which
+    //    fires on a node that has left `open` (SPEC-01 §9: the transition is
+    //    refused, the node stays), and `lag_finish`'s lag, 1.5 s from
+    //    entering `running`; then `title` is written, 0 LSNs commit while it
+    //    ages past the rule's 1.5 s, and lazy Case 2 clock sync right before
+    //    `Action` satisfies `EpochGte(1.5 s)`.
     let stale_node = Request::create_node(&mut client, "g", "task", None).expect("stale_node");
     Request::Action {
         node: stale_node.into(),
@@ -2562,7 +2572,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
     }
     .send_with(&mut client)
     .expect("start stale_node");
-    std::thread::sleep(Duration::from_millis(60));
+    std::thread::sleep(Duration::from_millis(1_600));
     Request::AttrSet {
         node: stale_node.into(),
         attr: "title".into(),
@@ -2577,14 +2587,14 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
         payload: None,
     }
     .send_with(&mut client)
-    .expect_err("title is not 40 ms old yet");
+    .expect_err("title is not 1.5 s old yet");
     assert!(
         too_fresh.is_refused(codes::REQUIREMENTS_UNMET),
         "{too_fresh}"
     );
 
     let lsn_before_stale_wait = client.status().expect("status before wait").last_lsn;
-    std::thread::sleep(Duration::from_millis(80));
+    std::thread::sleep(Duration::from_millis(1_600));
     assert_eq!(
         client.status().expect("status after wait").last_lsn,
         lsn_before_stale_wait,
