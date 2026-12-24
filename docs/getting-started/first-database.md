@@ -14,7 +14,7 @@ This page continues the [Quickstart](quickstart.md): a Host is running, `ICELATT
 A schema file is one operation per line, with `#` for comments and no control flow:
 
 <!-- include: examples/quickstart/schema.txt -->
-```text
+```icelatte-schema
 # The schema of the guide, section "2. A schema".
 graph create pm "Project management"
 key-type create ordinal dense ordinal

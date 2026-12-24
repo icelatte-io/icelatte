@@ -48,7 +48,9 @@ repository's CI (`examples/run.sh`).
 **Links.** A link between pages is relative to its page. A link that starts
 with `/` addresses the root of the bundle — the included files
 (`/CHANGELOG.md`). A link to anything under `engineering/` is refused by the
-gate and does not exist in a bundle.
+gate — in the pages, in `README.md` and in every file the manifest's
+`include` names, for an included file travels in the bundle — and does not
+exist in a bundle.
 
 **Never published:** `engineering/` — the contract, the design documents, the
 ledgers, the research — and `AGENTS.md`, `DEVELOPMENT.md`, `CONTRIBUTING.md`,
@@ -354,6 +356,12 @@ The site serves the documentation at these addresses, and no others; the
 | `/docs/<channel>/examples/<path>`, `/docs/<channel>/assets/<file>` | A file of the bundle that is not a page, from the day the bundle carries one — `next` carries one from the bundle of `main` (section 4); a snapshot of a branch taken from the archive is the degradation of section 6.3 and serves pages and the changelog alone | as its channel |
 | `/docs/versions.json` (the site's own list) | — | `public, s-maxage=60` |
 | `/docs/search.json`, and the same under `/docs/next` and `/docs/v<version>` (the site's own file of words, for its search) | — | as its channel |
+| `/docs/notices.json?channel=<tag>` (the site's own file of the change notices of a version, by page — section 5.2) | — | as its channel |
+| `/llms.txt` | The site's own catalogue: the documentation channel by channel, and the pages of the site; English, at the root alone | `public, s-maxage=60` |
+| `/llms-full.txt` | The whole of `latest`, as the builder wrote it | as the rolling address |
+| `/docs/<channel>/llms.txt`, `/docs/<channel>/llms-full.txt` | The bundle's own files, served as files of the bundle, `text/plain` | as the channel |
+| `/docs/<channel>/<page>.md` | A page's source, as the bundle holds it — a file of the bundle | as the channel |
+| `/docs/<channel>/<page>`, asked with `Accept: text/markdown` | The page's source in place of the page | as the channel; `Vary: Accept` |
 
 Five rules the addresses keep:
 
@@ -367,12 +375,24 @@ Five rules the addresses keep:
    under its banner. A tag whose release is a draft, or that has no release,
    is refused with `404` and never served, so that no address of a version
    ever changes what it holds.
-5. **The site's own files are no names of a bundle.** `/docs/versions.json`
-   and `/docs/search.json` are the site's: it answers them before any file of
-   a bundle, so a member of either name would be carried and never served. A
-   bundle holds no file named `versions.json` or `search.json` — under
-   `docs/`, among the included files or among the embedded ones — and
-   `search` is no page's slug. The gate refuses both.
+5. **The site's own files are no names of a bundle.** `/docs/versions.json`,
+   `/docs/search.json` and `/docs/notices.json` are the site's: it answers
+   them before any file of a bundle, so a member of any of the three names
+   would be carried and never served. A bundle holds no file named
+   `versions.json`, `search.json` or `notices.json` — under `docs/`, among
+   the included files or among the embedded ones — and `search` is no page's
+   slug. The gate refuses each.
+6. **Markdown is asked for.** `text/markdown`, named and more acceptable
+   than `text/html`, is answered with the page's source; a browser, which
+   asks for HTML, and a client that accepts anything, with the page. A link
+   in the source is relative, as the page wrote it, and leads to the `.md`
+   twin of its target, which answers. The page's own answer promises no
+   `Vary`: the Markdown answer says it varies with `Accept`, the page's does
+   not — the site sets the header on a page it renders and keeps the one it
+   sets. On a page of an older version that carries a notice, the Markdown
+   names the notices in a last section, *Changes in newer versions*, with
+   where to read each: that answer changes when the newest bundle does, and
+   is kept for a minute, and not as the version is.
 
 A page of the documentation varies by path alone, never by a cookie, and is
 the first HTML the proxies may cache. **Failure isolation:** when GitHub is

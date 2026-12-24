@@ -1,6 +1,6 @@
 # MANIFEST — IcelatteDB
 
-> Codename: `uvdb` · Product: **IcelatteDB** · Company: **Emergenta** · Version **0.3** · 2026-11-26
+> Codename: `uvdb` · Product: **IcelatteDB** · Organization: **Emergenta** · Version **0.3** · 2026-11-26
 > Status: **FROZEN** — all architectural discussions closed (Q10 closed 2026-11-27).
 > Supporting research in `engineering/research/`.
 
@@ -31,11 +31,12 @@ database itself is the index.**
 Target domains: project/task management (OLTP) · ETL & analytics (OLAP-lite + series) ·
 BI / technological state engines · financial decision support (series + audit + gates).
 
-**Brand assets (2026-11-26; amended 2026-12-19 by `DEC-67`).** Company umbrella:
+**Brand assets (2026-11-26; amended 2026-12-19 by `DEC-67`; 2026-12-24, the site's `DEC-29`).** Umbrella organization — an
+independent research group, not a company:
 **Emergenta** — bare, no suffixes; products endorsed "*… by Emergenta*". Domains:
 `emergenta.dev` (canonical) + `emergenta.io` (alias redirect) + `icelatte.io` (product;
 the former product domain is withdrawn and is not redirected). GitHub: org `icelatte-io`
-(product repos); company-level org handle pattern `emergenta-io`. Internal repo codename:
+(product repos); organization-level handle pattern `emergenta-io`. Internal repo codename:
 `uvdb`.
 
 ## 2. Lineage
@@ -273,7 +274,8 @@ compliance time-travel (epoch reads + audit).
   (PG cluster-role precedent); policy table = host config, hot-reloadable, evaluated
   once per connection. Federation (OIDC/LDAP + pooler-issued short tokens) stays v1.x;
   SPIFFE/SPIRE + cloud IAM stays v2.
-- **Q12 — CLOSED.** Product: **IcelatteDB** (codename `uvdb`). Company: **Emergenta**
+- **Q12 — CLOSED.** Product: **IcelatteDB** (codename `uvdb`). Organization: **Emergenta** — an independent
+  research group (amended 2026-12-24: the site's `DEC-29`)
   (bare; "by Emergenta" endorsements). Assets registered 2026-11-26: emergenta.io/.dev
   (canonical .dev, .io alias), icelatte.io, GitHub `icelatte-io`. emergenta.com parked
   by reseller — later negotiation target.
@@ -357,7 +359,8 @@ compliance time-travel (epoch reads + audit).
   (`<db_dir>/LOCK`) per database (ARCHITECTURE §4).
 - **Frozen invariants:** timer-only time · timer wheel owns deadlines/lags · domain terms
   are labels, not entities · business layer owns ergonomics.
-- **Naming & assets (2026-11-26):** company **Emergenta**, product **IcelatteDB**; domains
+- **Naming & assets (2026-11-26; amended 2026-12-24):** organization **Emergenta** — an
+  independent research group, not a company (the site's `DEC-29`) —, product **IcelatteDB**; domains
   `emergenta.dev` (canonical) / `emergenta.io` (alias) / `icelatte.io`; GitHub
   `icelatte-io`; containment hierarchy Host → Database → Graph schema → forest → node
   (Q4); phased identity model v1/v1.x/v2 (Q10).
@@ -474,7 +477,7 @@ compliance time-travel (epoch reads + audit).
    `icelatte` under it, so the image's last name is `icelatte` on both registries).
    The IANA application of `DEC-59` names
    `icelatte` over `24042/tcp`. The codename
-   `uvdb` and the company are unchanged. The history was rewritten under
+   `uvdb` and the organization are unchanged. The history was rewritten under
    the same rules, on the owner's word (2026-12-19): no commit message, no tag,
    no path and no file names the former name. The rename is `T-430.10` — before
    `M4.3` and before the third audit. Open, the owner's

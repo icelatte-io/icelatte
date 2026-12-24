@@ -17,7 +17,7 @@ It continues the [Quickstart](../getting-started/quickstart.md): a Host is runni
 `examples/telemetry/schema.txt`:
 
 <!-- include: examples/telemetry/schema.txt -->
-```text
+```icelatte-schema
 graph create ops "Operations"
 key-type create ordinal dense ordinal
 key-type create clock sparse temporal
@@ -55,7 +55,7 @@ Below, `icelatte-cli` stands for the connection to `telemetry`.
 `examples/telemetry/samples.txt` is the tutorial as one script:
 
 <!-- include: examples/telemetry/samples.txt -->
-```text
+```icelatte-script
 # The hosts are named by the references they were given: `00000000-0000-4000-8000-000000000001` is `web-1`,
 # `00000000-0000-4000-8000-000000000002` is `edge-1`.
 create-node --reference 00000000-0000-4000-8000-000000000001 --graph ops --type host hostname="web-1"

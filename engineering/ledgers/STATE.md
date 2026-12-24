@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-24 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-24, the evening · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -333,12 +333,21 @@
    **2026-12-24:** `T-430.24` closed on `main` — the image, Compose and
    Docker-kit checks name the tour's node by its reference (`3e0b932`, CI
    green). `T-430.25` — the names, the alias, the path and the context — in
-   review: the kernel, the records, the wire, the tool — the workspace 1137 green,
-   18 of 18 mutants killed; `SQ-105` opened
-   (a client's read of a path or an alias by reference). **Next: `T-430.26`
-   — the sentence: one parser for the verb set and the grammar, the pages,
-   the guides, the tutorials and `examples/` rewritten once**, then
-   `T-430.27`–`T-430.29`, then `T-430.30`.
+   review (`fb9acd0`, CI green): the workspace 1137 green, 18 of 18 mutants
+   killed. **Next: `T-430.26` — the sentence: one parser for the verb set and
+   the grammar, the pages, the guides, the tutorials and `examples/`
+   rewritten once**, then `T-430.27`–`T-430.29`, then `T-430.30` (the kit,
+   the gate of the SDK).
+   **2026-12-24, the evening — the owner's directions:** (1) `SQ-105` decided:
+   `NODE_READ` carries the path (the name is its last segment) and a command
+   of its own reads a node's alias — `T-430.25.2`, the contract as `DEC-74`;
+   (2) go ahead with `T-430.26` and all that follows; (3) go ahead with the
+   deferred decisions — the unit of work, the first SDK's index set, the
+   ranked FTS/ANN slot, ANN confirmation, the cut of `v0.1.0-alpha.3` —
+   applying the minor ones and deferring the major ones to the end; (4) read
+   and answer the Site Architect's two letters (`12`, `13`) — answered by
+   `14` in `T-430.25.1`. **The cut of `v0.1.0-alpha.3` sits between
+   `T-430.29` and `T-430.30`**, as the kit's row reads it.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
@@ -501,6 +510,18 @@
   while `cargo fmt` or `cargo clippy` ran in the same target directory
   fails its doc tests with `can't find crate` — an artifact of the race, not
   of the tree: run the gates one after another.
+- **2026-12-24, the evening — the Site Architect's letters `12` and `13`
+  answered (`14`).** The gate reads the included files now, and found nine
+  names of `engineering/` in the changelog beyond the one link the site
+  walked to. `notices.json` is the site's own file in the contract and in
+  the gate; section 8 has the addresses of Markdown and of the `llms` texts.
+  Emergenta is an independent research group in the manifest (the site's
+  `DEC-29`). Ten embedded blocks on four pages are under the two tags. The
+  ruling on a keyword as a name is the site's first way — a sentence: the
+  lists are words and not places; a node's name and an alias never equal a
+  keyword, a catalog key may. The site was warned that `T-430.26` changes
+  the script's lists (verbs in their sentence form, and a class of
+  introducers); the core owes it a letter the day they move.
 
 - **2026-12-23, `T-430.23` and `T-430.24`.** The contract of node addressing is in the
   four specifications (`5345c61`). The reference is implemented end to end; three

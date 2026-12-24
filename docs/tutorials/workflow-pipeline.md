@@ -16,7 +16,7 @@ It continues the [Quickstart](../getting-started/quickstart.md): a Host is runni
 `examples/workflow/schema.txt`:
 
 <!-- include: examples/workflow/schema.txt -->
-```text
+```icelatte-schema
 graph create pm "Project management"
 key-type create ordinal dense ordinal
 attr create title string
@@ -58,7 +58,7 @@ Below, `icelatte-cli` stands for the connection to `workflow`.
 `examples/workflow/tasks.txt` is the whole first part as one script — create a project and two tasks under it, activate the project, link a guard from every task, and read what holds the project back. A node is named by its *reference* — a UUID in the layout of version 4, drawn at the creation or given with `--reference`; the script gives each of its nodes one, so that its lines can name it:
 
 <!-- include: examples/workflow/tasks.txt -->
-```text
+```icelatte-script
 # A node is named by its reference — a UUID in version 4's layout — and the
 # lines below name the nodes they made: the release `00000000-0000-4000-8000-000000000001`, its tasks
 # `00000000-0000-4000-8000-000000000002` and `00000000-0000-4000-8000-000000000003`. A creation that is given no reference draws one.
@@ -156,7 +156,7 @@ icelatte-cli: FORBIDDEN: engine-only transition: fired by a guard edge or a dead
 Deadlines are the other way the engine moves a state. `examples/workflow/deadline-schema.txt` declares a task that must be started within 1.5 seconds of its creation, or goes `overdue`:
 
 <!-- include: examples/workflow/deadline-schema.txt -->
-```text
+```icelatte-schema
 graph create pm "Project management"
 key-type create ordinal dense ordinal
 attr create title string
@@ -174,7 +174,7 @@ node-type create task "Task" --model task_flow --key-type ordinal --set item_met
 On a second database, create a task nobody starts:
 
 <!-- include: examples/workflow/deadline-create.txt -->
-```text
+```icelatte-script
 create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task title="A task nobody starts"
 read-node 00000000-0000-4000-8000-000000000001
 ```
@@ -201,7 +201,7 @@ state   open
 Wait two seconds, then read again:
 
 <!-- include: examples/workflow/deadline-read.txt -->
-```text
+```icelatte-script
 read-node 00000000-0000-4000-8000-000000000001
 history 00000000-0000-4000-8000-000000000001
 ```

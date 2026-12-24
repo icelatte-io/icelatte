@@ -51,7 +51,7 @@ NOTICES = "notices"
 # The site's own files, and the slug of its search (`docs-delivery.md` §8): the site
 # answers them before any file of a bundle, so a bundle holds neither name and no page
 # has the slug.
-SITE_FILES = {"versions.json", "search.json"}
+SITE_FILES = {"versions.json", "search.json", "notices.json"}
 SITE_SLUG = "search"
 # A tracked feature's id, and a version a notice may name (`next` too).
 FEATURE_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -228,6 +228,13 @@ def check_pages(report, manifest):
         for match in NON_LATIN.finditer(text):
             report.fail(rel(path), f"non-Latin character U+{ord(match.group(0)):04X}")
         if path != README and "engineering/" in path.read_text():
+            report.fail(rel(path), "names `engineering/`: the published documentation does not point into it")
+    # A file the manifest includes travels in the bundle (`CHANGELOG.md`): the
+    # rule of the pages is its rule. The site found the one link that got
+    # through (its letter of 2026-12-22): the rule read the pages alone.
+    for extra in (manifest.get("include", []) if manifest else []):
+        path = ROOT / extra
+        if path.is_file() and "engineering/" in path.read_text():
             report.fail(rel(path), "names `engineering/`: the published documentation does not point into it")
 
 
@@ -498,8 +505,9 @@ def bundle_members():
 
 
 def check_addresses(report):
-    """The site's own addresses (`docs-delivery.md` §8): the site answers `versions.json` and
-    `search.json` before any file of a bundle, so a bundle holds no file of either name; and
+    """The site's own addresses (`docs-delivery.md` §8): the site answers `versions.json`,
+    `search.json` and `notices.json` before any file of a bundle, so a bundle holds no file of
+    either name; and
     `search` is no page's slug."""
     for path in bundle_members():
         if path.name in SITE_FILES:
@@ -822,6 +830,10 @@ def selftest():
         case("site-file-versions", lambda w: (w / "docs/versions.json").write_text("[]\n"), "is named as the site's own file `versions.json`")
         case("site-file-included", lambda w: included(w, "search.json"), "search.json: is named as the site's own file")
         case("site-file-embedded", lambda w: embedded(w, "examples/search.json"), "examples/search.json: is named as the site's own file")
+        case("site-file-notices", lambda w: (w / "docs/notices.json").write_text("{}\n"), "is named as the site's own file `notices.json`")
+        # A file the manifest includes is held to the rule of the pages: it
+        # names `engineering/` never (the site's letter of 2026-12-22).
+        case("engineering-included", lambda w: (w / "CHANGELOG.md").write_text((w / "CHANGELOG.md").read_text() + "\nThe stages are in [the policy](engineering/VERSIONING.md).\n"), "names `engineering/`")
         case("site-slug", lambda w: listed(w, "search", "concepts"), "has the slug `search`")
         lets("site-slug-nested", lambda w: listed(w, "reference/search", "reference"), "a page slugged `reference/search`")
 

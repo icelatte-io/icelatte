@@ -97,7 +97,7 @@ generation                      1
 A schema file is one operation per line. The one below declares a graph, a key type, two attributes and the set that groups them, a state model with three states and three transitions, and a node type that puts all of it together:
 
 <!-- include: examples/quickstart/schema.txt -->
-```text
+```icelatte-schema
 # The schema of the guide, section "2. A schema".
 graph create pm "Project management"
 key-type create ordinal dense ordinal
@@ -132,7 +132,7 @@ A node is named by its *reference*: a UUID in the layout of version 4, drawn by 
 A *script* runs many commands in one session, one per line. This one creates two projects with references of their own, stores an attribute, fires the action `start` on the second project, and reads it back:
 
 <!-- include: examples/quickstart/tour.txt -->
-```text
+```icelatte-script
 # A first database in one session. After `schema apply schema.txt`:
 #   icelatte-cli --connect "<url>" script tour.txt
 # The projects are named by the references they were given — a UUID in

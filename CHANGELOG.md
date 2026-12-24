@@ -2,9 +2,9 @@
 
 All notable changes to IcelatteDB are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
-[Semantic Versioning 2.0.0](https://semver.org/) with the stages defined in
-[`engineering/VERSIONING.md`](engineering/VERSIONING.md). Each line cites its task (`TASKS.md`)
-and, where a contract decision is involved, its DEC.
+[Semantic Versioning 2.0.0](https://semver.org/) with the pre-release stages the project's
+versioning policy defines. Each line cites its task (`TASKS.md`) and, where a contract decision
+is involved, its DEC.
 
 ## [Unreleased]
 
@@ -248,8 +248,8 @@ and, where a contract decision is involved, its DEC.
   metrics. `docs/manifest.json` names every page; a documentation gate
   (`python3 tools/docs/docs.py check`) and the examples run in CI on every push. Every
   release attaches a reproducible documentation bundle (`icelatte-docs-<tag>.tar.gz`,
-  with its digest) for the documentation site; the contract is
-  `engineering/docs-delivery.md`, and `tools/docs/sync.py` its reference implementation.
+  with its digest) for the documentation site; the contract with the site, and
+  `tools/docs/sync.py` as its reference implementation, are in the repository.
 - **`docker/up.sh`.** Builds the server and client image from local release binaries and
   runs the Compose stack of `docker/`.
 - **Community health files.** `CONTRIBUTING.md`, `DEVELOPMENT.md`, `SECURITY.md` and
@@ -296,7 +296,7 @@ and, where a contract decision is involved, its DEC.
   `004-2026-12-11-release-full-3eaf1a2` (929/929 tests, 879 pairs, 0 unpaired).
 
 - **Server Docker image and client/server Compose stack (T-518; ARCHITECTURE
-  §2; DEC-49; `engineering/INSTALLATION.md` §5.5).** Replaced the embedded-only
+  §2; DEC-49; the installation guide, §5.5).** Replaced the embedded-only
   `icelatte-cli` image in `docker/` with a full
   `icelatte` server + CLI image (`debian:trixie-slim`, non-root service user
   `icelatte`, FHS layout `/etc/icelatte`, `/var/lib/icelatte`,
@@ -480,7 +480,7 @@ and, where a contract decision is involved, its DEC.
   cell holds, a state a live node occupies cannot be removed (`R13_IN_USE`).
 - **Deprecation stops new use** and touches nothing existing — for enum values,
   node types, states and attributes (SPEC-01 §16; reading recorded in
-  `engineering/MODEL.md` §6).
+  the model, §6).
 - **DEC-07 / DEC-08 ops**: `attr deprecate`, `attr remove`, `node-type alter
   --add-set/--remove-set` (SPEC-01 §19); a set can be attached to a live type
   and its existing nodes take writes to the new attributes at once. Op-log tags
@@ -539,7 +539,7 @@ and, where a contract decision is involved, its DEC.
   `aggregate {sum | avg | min | max | count | first | latest}` — and folds each node's
   cells instead of listing them, one node at a time whatever the vector's size.
   `icelatte-cli cursor --attr a --kernel latest | top:<k>:<greatest|least> | agg:<fn>`.
-- **`icelatte release`** — the release check of `engineering/VERSIONING.md` §9. The next
+- **`icelatte release`** — the release check of the versioning policy, §9. The next
   version is derived from the changelog and the previous tag and anything else is
   refused: a `Cargo.toml` not at the derived version, a golden test changed with no
   `BREAKING` line, a stage going backwards, a stable cut without the 1.0.0 gates
@@ -547,9 +547,9 @@ and, where a contract decision is involved, its DEC.
   CI form (job `release-tag`, on every `v…` tag).
 - **T-323 scheduled**: the access-control research (grants on a graph, a subtree,
   a node), between T-317 and T-318.
-- **Versioning**: `engineering/VERSIONING.md`, this changelog, README badges;
+- **Versioning**: the versioning policy, this changelog, README badges;
   `icelatte-cli --version`; `status` reports the binary version;
-  `engineering/VERSIONING.md` §2a says what X, Y and Z mean and when each moves.
+  The policy's §2a says what X, Y and Z mean and when each moves.
 
 - **T-319, the listener's first slice (SPEC-02 §1–§6, §9; §12.19–12.21).**
   `icelatte::serve` listens on a UDS socket and, when asked, TCP, and hands
@@ -724,7 +724,7 @@ and, where a contract decision is involved, its DEC.
   present, and importable; the restore is opened under SPEC-03 §8 and
   verified. The retention half stays with T-503 (BACKLOG ED-16).
 - **T-509: test evidence reports** (2026-12-08; AGENTS rules
-  2, 3, 15; `engineering/TEST-EVIDENCE.md`). `icelatte_tests::evidence` records
+  2, 3, 15; the contract of the test evidence). `icelatte_tests::evidence` records
   every launch of a product binary as a pair — the test's record and the
   application's own log — when `ICELATTE_EVIDENCE_DIR` is set, and is a
   plain passthrough otherwise; every test that launches `icelatte-cli`,
@@ -870,7 +870,7 @@ and, where a contract decision is involved, its DEC.
 - **The repository is the product's presentation (T-420).** `README.md` is a customer's
   landing page — what it is, why, a quick start with its output, the documentation, the
   status — with no milestone plan and no internal identifiers. The contract, the design
-  documents, the research reports and the ledgers moved under `engineering/` and are
+  documents, the research reports and the ledgers moved into the engineering tree and are
   never published; the Docker files and the quickstart examples are at the root
   (`docker/`, `examples/quickstart/`); the CLI reference and the pooler guide are pages
   of `docs/`. The audit kit reads the Docker files and the examples at their new places.
@@ -1343,7 +1343,7 @@ and, where a contract decision is involved, its DEC.
   no sweep. A session's cursors go with it, and idle ones are swept.
 - **An edge's kind was named one off in a snapshot**: the engine's kind bytes
   are 1-based and the name was read as the byte's index. Found by the live
-  test before anything shipped (`engineering/MODEL.md` §11).
+  test before anything shipped (the model, §11).
 
 ## [0.1.0-alpha.1] — 2026-11-30
 
