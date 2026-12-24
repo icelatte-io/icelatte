@@ -19,10 +19,33 @@ use icelatte_schema::entities::{ActorClass, AttrType, GrantTarget};
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::{SchemaOp, SchemaState};
 use icelatte_tx::error::HINT_LIMIT;
+use icelatte_tx::kernel::Address;
 use icelatte_tx::read::{AlignedFilter, KeyScope};
-use icelatte_tx::{
-    Budget, Command, CursorFilter, EventKind, Kernel, Read, ReadReply, Reply, Selector, Subject,
-};
+use icelatte_tx::{Budget, CursorFilter, EventKind, Kernel, ReadReply, Reply, Selector, Subject};
+
+/// An address as the wire carries it (SPEC-02 §12.64 (a), §12.66): a
+/// reference by its shape is a reference's 16 bytes; anything else travels
+/// as it was written, for the host to resolve.
+fn client_node(address: &Address) -> icelatte_client::Node {
+    match NodeRef::parse_text(&address.0) {
+        Some(reference) => icelatte_client::Node::Reference(reference),
+        None => icelatte_client::Node::Address(address.0.clone()),
+    }
+}
+
+/// The subject the embedded mode reads as: the library-mode host, trusted
+/// (SPEC-02 §12.18) — the session's context is still its own.
+fn host() -> Subject {
+    Subject::trusted("host")
+}
+
+/// A command as the tool builds it: every node an address as it was written
+/// (SPEC-02 §12.66), resolved by the kernel — or carried to the host, which
+/// has the kernel resolve it — in the session's context.
+pub type Command = icelatte_tx::Command<Address>;
+
+/// A read as the tool builds it: every node an address as it was written.
+pub type Read = icelatte_tx::Read<Address>;
 use icelatte_wire::operator::Txn as WireTxn;
 use icelatte_wire::reads::notice_tags;
 use icelatte_wire::watches::EventKind as WireEventKind;
@@ -97,7 +120,7 @@ pub struct LiveWatch {
     pub watch_id: u64,
     pub kinds: Vec<EventKind>,
     pub include_timer: bool,
-    pub subtree: Option<NodeRef>,
+    pub subtree: Option<Address>,
     cursor_lsn: u64,
 }
 
@@ -159,6 +182,14 @@ enum Backend {
 
 pub struct Session {
     backend: Backend,
+    /// The session's context as the last `context` answer carried it
+    /// (SPEC-02 §12.66) — what the prompt reads the base from.
+    context: Vec<(String, String)>,
+    /// The path the last answer carried with its node — a creation's, a
+    /// rename's, a move's (SPEC-02 §12.65): what a terminal shows beside
+    /// that node's reference in the client mode, where nothing else reads
+    /// a node's path by reference.
+    last_path: Option<(NodeRef, String)>,
     watches: Vec<LiveWatch>,
     next_local_watch_id: u64,
     pending_events: Vec<LiveEvent>,
@@ -192,6 +223,8 @@ impl Session {
                 database: key.to_string(),
                 window,
             },
+            context: Vec::new(),
+            last_path: None,
             watches: Vec::new(),
             next_local_watch_id: 0,
             pending_events: Vec::new(),
@@ -223,6 +256,8 @@ impl Session {
                 server_version,
                 txn_prompt: TxnPrompt::None,
             },
+            context: Vec::new(),
+            last_path: None,
             watches: Vec::new(),
             next_local_watch_id: 0,
             pending_events: Vec::new(),
@@ -348,6 +383,82 @@ impl Session {
         Ok(())
     }
 
+    /// The session's context (SPEC-02 §12.66): with neither a key nor a
+    /// value the whole of it, with a key alone that entry, with both the
+    /// value set — the answer is what the frame carried.
+    pub fn context(
+        &mut self,
+        key: Option<&Key>,
+        value: Option<&str>,
+    ) -> Result<Vec<(String, String)>, CliError> {
+        let rows = match &mut self.backend {
+            Backend::Embedded { kernel, .. } => kernel.context(0, key, value)?,
+            Backend::Client { client, .. } => {
+                let c = client
+                    .as_mut()
+                    .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
+                let req = Request::Context {
+                    key: key.map(|k| k.as_str().to_string()),
+                    value: value.map(str::to_string),
+                };
+                let ack = ack_of(&req.send_with(c).map_err(client_error)?).map_err(client_error)?;
+                ack.context
+            }
+        };
+        // A setting or a whole reading is the context as it stands now.
+        if value.is_some() || key.is_none() {
+            self.context = rows.clone();
+        }
+        Ok(rows)
+    }
+
+    /// How a terminal names a node beside its reference (SPEC-02 §12.66;
+    /// TERMINAL-PRESENTATION §9): its alias and its path where they exist,
+    /// `@alias /path`; empty when neither is known here.
+    pub fn describe(&self, node: &NodeRef) -> String {
+        let known = match &self.backend {
+            Backend::Embedded { kernel, .. } => Some(
+                [
+                    kernel.alias_of(node).map(|a| format!("@{a}")),
+                    kernel.path_of(node).ok(),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<String>>()
+                .join(" "),
+            ),
+            // The wire carries a path with the answers that make it — a
+            // creation, a rename, a move; nothing else of a node's is read
+            // by reference yet.
+            Backend::Client { .. } => self
+                .last_path
+                .as_ref()
+                .filter(|(answered, _)| answered == node)
+                .map(|(_, path)| path.clone()),
+        };
+        known.unwrap_or_default()
+    }
+
+    /// What the prompt shows of the context: the base a relative path is
+    /// read against, when one is named — its path (SPEC-02 §12.66).
+    pub fn base_label(&self) -> String {
+        let path = match &self.backend {
+            Backend::Embedded { kernel, .. } => kernel
+                .context_of(0)
+                .base()
+                .and_then(|base| kernel.path_of(&base).ok()),
+            Backend::Client { .. } => None,
+        };
+        let written = self
+            .context
+            .iter()
+            .find(|(key, _)| key == icelatte_tx::state::CONTEXT_ROOT)
+            .map(|(_, value)| value.clone());
+        path.or(written)
+            .map(|base| format!(" {base}"))
+            .unwrap_or_default()
+    }
+
     /// Execute one write/meta/time command.
     pub fn execute(&mut self, command: Command) -> Result<Reply, CliError> {
         let outcome = self.execute_inner(command);
@@ -364,25 +475,27 @@ impl Session {
         match &mut self.backend {
             Backend::Embedded {
                 kernel, subject, ..
-            } => Ok(kernel.execute(0, &Subject::trusted(subject.as_str()), &command)?),
+            } => Ok(kernel.execute_addressed(0, &Subject::trusted(subject.as_str()), &command)?),
             Backend::Client { client, .. } => {
                 let c = client
                     .as_mut()
                     .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
                 let mut refresh = false;
-                let reply = match command {
+                let reply: Reply = match command {
                     Command::CreateNode {
                         graph,
                         node_type,
                         parent,
                         reference,
+                        name,
                         attrs,
                     } => {
                         let req = Request::CreateNode {
                             graph: graph.as_str().to_string(),
                             node_type: node_type.as_str().to_string(),
-                            parent,
+                            parent: parent.map(|a| client_node(&a)),
                             reference,
+                            name: name.map(|k| k.as_str().to_string()),
                             attrs: attrs
                                 .into_iter()
                                 .map(|(k, v)| (k.as_str().to_string(), v))
@@ -393,10 +506,54 @@ impl Session {
                         let node = ack.node.ok_or_else(|| {
                             CliError::Internal("CREATE_NODE ACK carried no node reference".into())
                         })?;
+                        self.last_path = ack.path.map(|path| (node, path));
                         Reply::Created(node)
                     }
                     Command::DeleteNode { node, cascade } => {
-                        let req = Request::DeleteNode { node, cascade };
+                        let req = Request::DeleteNode {
+                            node: client_node(&node),
+                            cascade,
+                        };
+                        let _ = req.send_with(c).map_err(client_error)?;
+                        Reply::Ok
+                    }
+                    Command::RenameNode { node, name } => {
+                        let req = Request::RenameNode {
+                            node: client_node(&node),
+                            name: name.as_str().to_string(),
+                        };
+                        let ack = ack_of(&req.send_with(c).map_err(client_error)?)
+                            .map_err(client_error)?;
+                        let node = ack.node.ok_or_else(|| {
+                            CliError::Internal("RENAME_NODE ACK carried no node".into())
+                        })?;
+                        let path = ack.path.ok_or_else(|| {
+                            CliError::Internal("RENAME_NODE ACK carried no path".into())
+                        })?;
+                        self.last_path = Some((node, path.clone()));
+                        Reply::Addressed { node, path }
+                    }
+                    Command::MoveNode { node, parent } => {
+                        let req = Request::MoveNode {
+                            node: client_node(&node),
+                            parent: client_node(&parent),
+                        };
+                        let ack = ack_of(&req.send_with(c).map_err(client_error)?)
+                            .map_err(client_error)?;
+                        let node = ack.node.ok_or_else(|| {
+                            CliError::Internal("MOVE_NODE ACK carried no node".into())
+                        })?;
+                        let path = ack.path.ok_or_else(|| {
+                            CliError::Internal("MOVE_NODE ACK carried no path".into())
+                        })?;
+                        self.last_path = Some((node, path.clone()));
+                        Reply::Addressed { node, path }
+                    }
+                    Command::SetAlias { alias, node } => {
+                        let req = Request::SetAlias {
+                            alias: alias.as_str().to_string(),
+                            node: node.map(|a| client_node(&a)),
+                        };
                         let _ = req.send_with(c).map_err(client_error)?;
                         Reply::Ok
                     }
@@ -408,8 +565,8 @@ impl Session {
                         guard,
                     } => {
                         let req = Request::Link {
-                            src,
-                            dst,
+                            src: client_node(&src),
+                            dst: client_node(&dst),
                             kind,
                             aux,
                             guard: guard.map(|g| Guard {
@@ -434,16 +591,21 @@ impl Session {
                     }
                     Command::AttrSet { node, attr, value } => {
                         let req = Request::AttrSet {
-                            node,
+                            node: client_node(&node),
                             attr: attr.as_str().to_string(),
                             value,
                         };
-                        let _ = req.send_with(c).map_err(client_error)?;
-                        Reply::Attr { node }
+                        let ack = ack_of(&req.send_with(c).map_err(client_error)?)
+                            .map_err(client_error)?;
+                        Reply::Attr {
+                            node: ack.node.ok_or_else(|| {
+                                CliError::Internal("ATTR_SET ACK carried no node".into())
+                            })?,
+                        }
                     }
                     Command::RowAppend { node, set, rows } => {
                         let req = Request::RowAppend {
-                            node,
+                            node: client_node(&node),
                             table_set: set.as_str().to_string(),
                             rows: rows
                                 .into_iter()
@@ -465,19 +627,26 @@ impl Session {
                             )
                         })?;
                         Reply::Rows {
-                            node,
+                            node: ack.node.ok_or_else(|| {
+                                CliError::Internal("ROW_APPEND ACK carried no node".into())
+                            })?,
                             first_k: appended.first_k,
                             count: appended.count,
                         }
                     }
                     Command::CellsAppend { node, attr, cells } => {
                         let req = Request::CellsAppend {
-                            node,
+                            node: client_node(&node),
                             attr: attr.as_str().to_string(),
                             cells,
                         };
-                        let _ = req.send_with(c).map_err(client_error)?;
-                        Reply::Attr { node }
+                        let ack = ack_of(&req.send_with(c).map_err(client_error)?)
+                            .map_err(client_error)?;
+                        Reply::Attr {
+                            node: ack.node.ok_or_else(|| {
+                                CliError::Internal("CELLS_APPEND ACK carried no node".into())
+                            })?,
+                        }
                     }
                     Command::Action {
                         node,
@@ -495,7 +664,7 @@ impl Session {
                             }
                         };
                         let req = Request::Action {
-                            node,
+                            node: client_node(&node),
                             transition: transition.as_str().to_string(),
                             actor: wire_actor,
                             payload,
@@ -516,7 +685,9 @@ impl Session {
                         let to = Key::parse(&to_text)
                             .map_err(|e| CliError::Internal(format!("ACTION ACK bad `to`: {e}")))?;
                         Reply::Action {
-                            node,
+                            node: ack.node.ok_or_else(|| {
+                                CliError::Internal("ACTION ACK carried no node".into())
+                            })?,
                             from,
                             to,
                             spawned: acted.spawned,
@@ -794,13 +965,14 @@ impl Session {
     pub fn snapshot(
         &mut self,
         graph: Option<Key>,
-        subtree: Option<NodeRef>,
+        subtree: Option<Address>,
         at_epoch: Option<u64>,
     ) -> Result<DecodedSnapshot, CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
-                let ReadReply::Snapshot(view) = kernel.read(
+                let ReadReply::Snapshot(view) = kernel.read_addressed(
                     0,
+                    &host(),
                     &Read::Snapshot {
                         graph,
                         subtree,
@@ -901,7 +1073,7 @@ impl Session {
                         )));
                     }
                     (Some(g), None) => ClientScope::Graph(g.as_str().to_string()),
-                    (None, Some(root)) => ClientScope::Subtree(root),
+                    (None, Some(root)) => ClientScope::Subtree(client_node(&root)),
                     (None, None) => ClientScope::All,
                 };
                 ClientRead::snapshot(c, scope, at_epoch)
@@ -911,10 +1083,12 @@ impl Session {
         }
     }
 
-    pub fn node_read(&mut self, node: NodeRef) -> Result<NodeRead, CliError> {
+    pub fn node_read(&mut self, node: Address) -> Result<NodeRead, CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
-                let ReadReply::Node(view) = kernel.read(0, &Read::NodeRead { node })? else {
+                let ReadReply::Node(view) =
+                    kernel.read_addressed(0, &host(), &Read::NodeRead { node })?
+                else {
                     return Err(CliError::Internal("NODE_READ answered another kind".into()));
                 };
                 // The kernel's slots, named by their references.
@@ -951,15 +1125,17 @@ impl Session {
                 let c = client
                     .as_mut()
                     .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
-                ClientRead::node(c, node).map_err(client_error)
+                ClientRead::node(c, client_node(&node)).map_err(client_error)
             }
         }
     }
 
-    pub fn blockers(&mut self, node: NodeRef) -> Result<Vec<Blocker>, CliError> {
+    pub fn blockers(&mut self, node: Address) -> Result<Vec<Blocker>, CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
-                let ReadReply::Blockers(entries) = kernel.read(0, &Read::Blockers { node })? else {
+                let ReadReply::Blockers(entries) =
+                    kernel.read_addressed(0, &host(), &Read::Blockers { node })?
+                else {
                     return Err(CliError::Internal("BLOCKERS answered another kind".into()));
                 };
                 Ok(entries
@@ -975,19 +1151,20 @@ impl Session {
                 let c = client
                     .as_mut()
                     .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
-                c.blockers(node).map_err(client_error)
+                c.blockers(client_node(&node)).map_err(client_error)
             }
         }
     }
 
     pub fn history(
         &mut self,
-        node: NodeRef,
+        node: Address,
         range: Option<(u64, u64)>,
     ) -> Result<Vec<HistoryEntry>, CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
-                let ReadReply::History(events) = kernel.read(0, &Read::History { node, range })?
+                let ReadReply::History(events) =
+                    kernel.read_addressed(0, &host(), &Read::History { node, range })?
                 else {
                     return Err(CliError::Internal("HISTORY answered another kind".into()));
                 };
@@ -1005,7 +1182,7 @@ impl Session {
                 let c = client
                     .as_mut()
                     .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
-                c.history(node, range).map_err(client_error)
+                c.history(client_node(&node), range).map_err(client_error)
             }
         }
     }
@@ -1013,14 +1190,15 @@ impl Session {
     pub fn cursor_open(
         &mut self,
         attr: Key,
-        selector: Selector,
+        selector: Selector<Address>,
         filter: CursorFilter,
         kernel_fold: Option<icelatte_tx::read::Kernel>,
     ) -> Result<u64, CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
-                let ReadReply::Cursor(id) = kernel.read(
+                let ReadReply::Cursor(id) = kernel.read_addressed(
                     0,
+                    &host(),
                     &Read::CursorOpen {
                         attr,
                         selector,
@@ -1042,7 +1220,7 @@ impl Session {
                 let wire_selector = match selector {
                     Selector::All => CursorSelector::All,
                     Selector::Graph(g) => CursorSelector::Graph(g.as_str().to_string()),
-                    Selector::Subtree(root) => CursorSelector::Subtree(root),
+                    Selector::Subtree(root) => CursorSelector::Subtree(client_node(&root)),
                     Selector::ByState { node_type, state } => CursorSelector::ByState {
                         node_type: node_type.as_str().to_string(),
                         state: state.as_str().to_string(),
@@ -1095,13 +1273,14 @@ impl Session {
         &mut self,
         key_type: Key,
         attrs: Option<Vec<Key>>,
-        scope: KeyScope,
+        scope: KeyScope<Address>,
         filter: AlignedFilter,
     ) -> Result<u64, CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
-                let ReadReply::Cursor(id) = kernel.read(
+                let ReadReply::Cursor(id) = kernel.read_addressed(
                     0,
+                    &host(),
                     &Read::SharedCursorOpen {
                         key_type,
                         attrs,
@@ -1122,8 +1301,8 @@ impl Session {
                     .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
                 let wire_scope = match scope {
                     KeyScope::KeyType => SharedCursorScope::KeyType,
-                    KeyScope::Subtree(root) => SharedCursorScope::Subtree(root),
-                    KeyScope::Node(node) => SharedCursorScope::Node(node),
+                    KeyScope::Subtree(root) => SharedCursorScope::Subtree(client_node(&root)),
+                    KeyScope::Node(node) => SharedCursorScope::Node(client_node(&node)),
                 };
                 let opened = c
                     .shared_cursor_open(&SharedCursorOpen {
@@ -1165,7 +1344,8 @@ impl Session {
                         None => window.bytes,
                     },
                 };
-                let reply = kernel.read(0, &Read::CursorFetch { cursor, budget })?;
+                let reply =
+                    kernel.read_addressed(0, &host(), &Read::CursorFetch { cursor, budget })?;
                 // The session's own view names the node: a node its open
                 // transaction made is in it (SPEC-02 §12.64).
                 let name = |slot: u32| kernel.read_state(0).reference_of(NodeId(slot));
@@ -1247,7 +1427,9 @@ impl Session {
     pub fn cursor_close(&mut self, cursor: u64) -> Result<(), CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
-                let ReadReply::Closed = kernel.read(0, &Read::CursorClose { cursor })? else {
+                let ReadReply::Closed =
+                    kernel.read_addressed(0, &host(), &Read::CursorClose { cursor })?
+                else {
                     return Err(CliError::Internal(
                         "CURSOR_CLOSE answered another kind".into(),
                     ));
@@ -1267,7 +1449,7 @@ impl Session {
         &mut self,
         since: Option<u64>,
         kinds: &[EventKind],
-        subtree: Option<NodeRef>,
+        subtree: Option<Address>,
         max: Option<usize>,
     ) -> Result<WatchDrain, CliError> {
         match &mut self.backend {
@@ -1277,7 +1459,9 @@ impl Session {
                 let dropped = kernel.watch_events_dropped();
                 // The subtree's root, resolved to its slot; every node named
                 // back by its reference.
-                let root = subtree.map(|r| kernel.slot_of(&r)).transpose()?;
+                let root = subtree
+                    .map(|r| kernel.resolve_address(0, &host(), &r.0))
+                    .transpose()?;
                 let rows = events
                     .iter()
                     .filter(|e| kinds.is_empty() || kinds.contains(&e.event.kind))
@@ -1318,7 +1502,7 @@ impl Session {
                 let pre_events = c.events();
                 let pre_notices = c.notices();
                 let sub = c
-                    .watch_sub(mask, min_epoch, subtree)
+                    .watch_sub(mask, min_epoch, subtree.map(|a| client_node(&a)))
                     .map_err(client_error)?;
                 // A PING round-trip forces the server to flush queued backlog
                 // events before PONG returns; if WATCH_PAUSED arrived, renew
@@ -1402,7 +1586,7 @@ impl Session {
         since: Option<u64>,
         kinds: &[EventKind],
         include_timer: bool,
-        subtree: Option<NodeRef>,
+        subtree: Option<Address>,
     ) -> Result<(u64, u64), CliError> {
         match &mut self.backend {
             Backend::Embedded { kernel, .. } => {
@@ -1410,6 +1594,10 @@ impl Session {
                 let watch_id = self.next_local_watch_id;
                 let current_epoch = kernel.last_lsn();
                 let mut cursor_lsn = since.unwrap_or(current_epoch);
+                let root_slot = subtree
+                    .as_ref()
+                    .map(|root| kernel.resolve_address(0, &host(), &root.0))
+                    .transpose()?;
                 if let Some(start) = since {
                     let backlog = kernel.watch_events_since(start, usize::MAX);
                     for e in &backlog {
@@ -1419,11 +1607,7 @@ impl Session {
                         if !kinds.is_empty() && !kinds.contains(&e.event.kind) {
                             continue;
                         }
-                        if subtree.is_some_and(|root| {
-                            kernel
-                                .slot_of(&root)
-                                .is_ok_and(|root| !kernel.in_subtree(e.event.node, root))
-                        }) {
+                        if root_slot.is_some_and(|root| !kernel.in_subtree(e.event.node, root)) {
                             continue;
                         }
                         self.pending_events.push(LiveEvent {
@@ -1457,7 +1641,9 @@ impl Session {
                 if include_timer {
                     mask |= 1u64 << (WireEventKind::Timer as u64);
                 }
-                let sub = c.watch_sub(mask, since, subtree).map_err(client_error)?;
+                let sub = c
+                    .watch_sub(mask, since, subtree.clone().map(|a| client_node(&a)))
+                    .map_err(client_error)?;
                 self.watches.push(LiveWatch {
                     watch_id: sub.watch_id,
                     kinds: kinds.to_vec(),
@@ -1532,11 +1718,13 @@ impl Session {
                         if !sub.kinds.is_empty() && !sub.kinds.contains(&e.event.kind) {
                             continue;
                         }
-                        if sub.subtree.is_some_and(|root| {
-                            kernel
-                                .slot_of(&root)
-                                .is_ok_and(|root| !kernel.in_subtree(e.event.node, root))
-                        }) {
+                        if sub
+                            .subtree
+                            .as_ref()
+                            .map(|root| kernel.resolve_address(0, &host(), &root.0))
+                            .transpose()?
+                            .is_some_and(|root| !kernel.in_subtree(e.event.node, root))
+                        {
                             continue;
                         }
                         self.pending_events.push(LiveEvent {
@@ -1604,7 +1792,7 @@ impl Session {
 
     /// The next `k` of a node's vector: one past its greatest, `0` when it
     /// holds none (SPEC-01 DEC-03: the first cell is `k = 0`).
-    pub fn next_k(&mut self, node: NodeRef, attr: &Key) -> Result<u64, CliError> {
+    pub fn next_k(&mut self, node: Address, attr: &Key) -> Result<u64, CliError> {
         let view = self.node_read(node)?;
         Ok(view
             .vectors
@@ -1687,16 +1875,47 @@ pub fn parse_subject(text: &str) -> Result<Key, CliError> {
     })
 }
 
-/// A node, as a line names it: by its reference — a UUID in version 4's
-/// layout, read by its shape, with no sign before it (SPEC-02 §12.66). An
-/// address — `@alias`, a path — is the sentence's (`T-430.25`).
-pub fn parse_node(text: &str) -> Result<NodeRef, CliError> {
+/// A node's reference, as a line writes it: a UUID in version 4's layout,
+/// read by its shape, with no sign before it (SPEC-02 §12.64) — what
+/// `--reference` and a grant's `node:` target take.
+pub fn parse_reference(text: &str) -> Result<NodeRef, CliError> {
     NodeRef::parse_text(text).ok_or_else(|| {
         CliError::Usage(format!(
             "`{text}` is not a reference: a node is named by its reference, a UUID in \
              version 4's layout (8-4-4-4-12 hexadecimal digits)"
         ))
     })
+}
+
+/// Whether a text is an address by the grammar of SPEC-02 §12.66: a
+/// reference by its shape, `@<alias>`, an absolute path `/…`, or a relative
+/// one `.…`.
+pub fn is_address(text: &str) -> bool {
+    NodeRef::parse_text(text).is_some()
+        || text
+            .strip_prefix('@')
+            .is_some_and(|alias| Key::parse(alias).is_ok())
+        || (text.starts_with('/') && text.len() > 1)
+        || (text.starts_with('.') && !text.contains("//"))
+}
+
+/// A node, as a line names it: an address (SPEC-02 §12.66) — its reference
+/// by the shape, `@<alias>`, `/graph/root/…/name`, or `.…`/`name` against
+/// the session's base. The kernel resolves it; what is not the grammar's is
+/// refused here, naming what was wrong.
+pub fn parse_node(text: &str) -> Result<Address, CliError> {
+    if is_address(text) {
+        return Ok(Address(text.to_string()));
+    }
+    // Anything else is a relative path of one segment: a name — the key
+    // grammar — or `..`'s like; a word outside it is refused.
+    if !text.is_empty() && text.split('/').all(|s| Key::parse(s).is_ok()) {
+        return Ok(Address(text.to_string()));
+    }
+    Err(CliError::Usage(format!(
+        "`{text}` is not an address: a node is named by its reference (a UUID in version \
+         4's layout, 8-4-4-4-12 hexadecimal digits), `@<alias>`, `/…` or `.…`"
+    )))
 }
 
 /// An unsigned number.

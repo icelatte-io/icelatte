@@ -6,7 +6,6 @@ use crate::error::ClientError;
 use crate::frame::{read_frame, read_frame_if_ready, send_frame};
 use crate::handshake::refused;
 use crate::transport::Transport;
-use icelatte_core::ids::NodeRef;
 use icelatte_wire::control::tags as c;
 use icelatte_wire::frame::{Frame, FrameType};
 use icelatte_wire::tlv::TlvMap;
@@ -212,14 +211,17 @@ impl<T: Transport> Session<T> {
     }
 
     /// Read a node's blockers (`BLOCKERS`, SPEC-02 §12.32 c).
-    pub fn blockers(&mut self, node: NodeRef) -> Result<Vec<crate::read::Blocker>, ClientError> {
+    pub fn blockers(
+        &mut self,
+        node: crate::request::Node,
+    ) -> Result<Vec<crate::read::Blocker>, ClientError> {
         crate::read::blockers(self, node)
     }
 
     /// Read a node's journal-derived history (`HISTORY`, SPEC-02 §12.32 c).
     pub fn history(
         &mut self,
-        node: NodeRef,
+        node: crate::request::Node,
         range: Option<(u64, u64)>,
     ) -> Result<Vec<crate::read::HistoryEntry>, ClientError> {
         crate::read::history(self, node, range)
@@ -260,7 +262,7 @@ impl<T: Transport> Session<T> {
         &mut self,
         kinds_mask: u64,
         min_epoch: Option<u64>,
-        subtree: Option<NodeRef>,
+        subtree: Option<crate::request::Node>,
     ) -> Result<crate::read::WatchSub, ClientError> {
         crate::read::watch_sub(self, kinds_mask, min_epoch, subtree)
     }

@@ -25,6 +25,7 @@ fn project(kernel: &mut Kernel) -> u32 {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -51,6 +52,7 @@ fn set_title(node: u32, text: &str) -> Command {
 fn unknown_type() -> Command {
     Command::CreateNode {
         reference: None,
+        name: None,
         graph: key("pm"),
         node_type: key("no_such_type"),
         parent: None,

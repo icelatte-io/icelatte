@@ -3,6 +3,7 @@
 //! batches, a node's detail into its scalars and its vectors.
 
 use crate::error::ClientError;
+use crate::request::Node;
 use crate::session::Session;
 use crate::transport::Transport;
 use arrow::array::{Array, AsArray};
@@ -14,7 +15,6 @@ use icelatte_schema::catalog::Catalog;
 use icelatte_schema::txn::Deprecations;
 use icelatte_wire::arrow::{ArrowFrame, PayloadError, decode_catalog, decode_cell, read_stream};
 use icelatte_wire::frame::{Frame, FrameType};
-use icelatte_wire::handle::Handle;
 use icelatte_wire::reads::arrow_tags as at;
 use icelatte_wire::reads::cursor_tags as ct;
 use icelatte_wire::reads::node_tags as nt;
@@ -35,7 +35,7 @@ pub enum Read {
     Snapshot { scope: Scope, at_epoch: Option<u64> },
     /// `NODE_READ`: one node — its row, its scalars, a preview of every
     /// vector.
-    Node { node: NodeRef },
+    Node { node: Node },
 }
 
 /// A snapshot's node set: every node, a graph's, or a subtree's — one of
@@ -44,7 +44,7 @@ pub enum Read {
 pub enum Scope {
     All,
     Graph(String),
-    Subtree(NodeRef),
+    Subtree(Node),
 }
 
 /// What a typed read answered.
@@ -192,13 +192,13 @@ impl Read {
                 match scope {
                     Scope::All => {}
                     Scope::Graph(graph) => map.put_str(rt::GRAPH, &graph),
-                    Scope::Subtree(root) => map.put(rt::SUBTREE, Handle::Reference(root).encode()),
+                    Scope::Subtree(root) => map.put(rt::SUBTREE, root.encode()),
                 }
                 if let Some(epoch) = at_epoch {
                     map.put_u64(rt::AT_EPOCH, epoch);
                 }
             }
-            Read::Node { node } => map.put(rt::NODE, Handle::Reference(node).encode()),
+            Read::Node { node } => map.put(rt::NODE, node.encode()),
         }
         map
     }
@@ -234,7 +234,7 @@ impl Read {
     /// `NODE_READ`: one node.
     pub fn node<T: Transport>(
         session: &mut Session<T>,
-        node: NodeRef,
+        node: Node,
     ) -> Result<NodeRead, ClientError> {
         let read = Read::Node { node };
         match read.send_with(session)? {
@@ -615,11 +615,11 @@ pub struct Blocker {
 /// `BLOCKERS`: why a node's transitions cannot fire.
 pub fn blockers<T: Transport>(
     session: &mut Session<T>,
-    node: NodeRef,
+    node: Node,
 ) -> Result<Vec<Blocker>, ClientError> {
     let mut map = TlvMap::new();
     map.request_id(session.reserve_id());
-    map.put(rt::NODE, Handle::Reference(node).encode());
+    map.put(rt::NODE, node.encode());
     let frame = session.send_built(FrameType::Blockers, map)?;
     if frame.frame_type != FrameType::Ack {
         return Err(ClientError::Unexpected {
@@ -656,12 +656,12 @@ pub struct HistoryEntry {
 /// `HISTORY`: a node's journal-derived event list, optionally bounded by LSN.
 pub fn history<T: Transport>(
     session: &mut Session<T>,
-    node: NodeRef,
+    node: Node,
     range: Option<(u64, u64)>,
 ) -> Result<Vec<HistoryEntry>, ClientError> {
     let mut map = TlvMap::new();
     map.request_id(session.reserve_id());
-    map.put(rt::NODE, Handle::Reference(node).encode());
+    map.put(rt::NODE, node.encode());
     if let Some((from, to)) = range {
         map.put_u64(res::RANGE_FROM, from);
         map.put_u64(res::RANGE_TO, to);
@@ -699,7 +699,7 @@ pub fn history<T: Transport>(
 pub enum CursorSelector {
     All,
     Graph(String),
-    Subtree(NodeRef),
+    Subtree(Node),
     ByState { node_type: String, state: String },
     AttrPresence,
     TypeScan { node_type: String },
@@ -740,11 +740,11 @@ pub struct ColumnCursorOpen {
 }
 
 /// Scope of a key-aligned (`shared_key`) cursor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SharedCursorScope {
     KeyType,
-    Subtree(NodeRef),
-    Node(NodeRef),
+    Subtree(Node),
+    Node(Node),
 }
 
 /// `CURSOR_OPEN` for a key-aligned (`shared_key`) cursor.
@@ -850,7 +850,7 @@ pub fn cursor_open<T: Transport>(
     match &open.selector {
         CursorSelector::All => {}
         CursorSelector::Graph(g) => map.put_str(rt::GRAPH, g),
-        CursorSelector::Subtree(root) => map.put(rt::SUBTREE, Handle::Reference(*root).encode()),
+        CursorSelector::Subtree(root) => map.put(rt::SUBTREE, root.encode()),
         CursorSelector::ByState { node_type, state } => {
             map.put(rt::INDEX, vec![INDEX_BY_STATE]);
             map.put_str(rt::TYPE_KEY, node_type);
@@ -914,15 +914,15 @@ pub fn shared_cursor_open<T: Transport>(
         let items: Vec<Vec<u8>> = attrs.iter().map(|a| a.as_bytes().to_vec()).collect();
         map.put(rt::ATTRS, encode_list(&items));
     }
-    match open.scope {
+    match &open.scope {
         SharedCursorScope::KeyType => map.put(rt::SCOPE, vec![0]),
         SharedCursorScope::Subtree(root) => {
             map.put(rt::SCOPE, vec![1]);
-            map.put(rt::SUBTREE, Handle::Reference(root).encode());
+            map.put(rt::SUBTREE, root.encode());
         }
         SharedCursorScope::Node(node) => {
             map.put(rt::SCOPE, vec![2]);
-            map.put(rt::NODE, Handle::Reference(node).encode());
+            map.put(rt::NODE, node.encode());
         }
     }
     if let Some((from, to)) = open.k_range {
@@ -1176,7 +1176,7 @@ pub fn watch_sub<T: Transport>(
     session: &mut Session<T>,
     kinds_mask: u64,
     min_epoch: Option<u64>,
-    subtree: Option<NodeRef>,
+    subtree: Option<Node>,
 ) -> Result<WatchSub, ClientError> {
     let mut map = TlvMap::new();
     map.request_id(session.reserve_id());
@@ -1187,7 +1187,7 @@ pub fn watch_sub<T: Transport>(
         map.put_u64(wt::MIN_EPOCH, epoch);
     }
     if let Some(root) = subtree {
-        map.put(wt::SUBTREE, Handle::Reference(root).encode());
+        map.put(wt::SUBTREE, root.encode());
     }
     let frame = session.send_built(FrameType::WatchSub, map)?;
     if frame.frame_type != FrameType::Ack {
@@ -1413,7 +1413,7 @@ mod tests {
         ack.put(nt::VECTORS, encode_list(&[vector]));
         let mut session = answered(vec![Frame::new(FrameType::Ack, ack.encode())]);
 
-        let node = Read::node(&mut session, r(4)).expect("the detail");
+        let node = Read::node(&mut session, r(4).into()).expect("the detail");
         assert_eq!(
             node,
             NodeRead {
@@ -1486,9 +1486,9 @@ mod tests {
         for (scope, tag, value) in [
             (Scope::Graph("pm".into()), rt::GRAPH, b"pm".to_vec()),
             (
-                Scope::Subtree(r(9)),
+                Scope::Subtree(r(9).into()),
                 rt::SUBTREE,
-                Handle::Reference(r(9)).encode(),
+                Node::Reference(r(9)).encode(),
             ),
         ] {
             // The answer is whatever ends the exchange; the request is what
@@ -1516,13 +1516,13 @@ mod tests {
         error.put(c::ERROR_CODE, codes::NOT_FOUND.to_le_bytes().to_vec());
         error.put_str(c::ERROR_HINT, "no such node");
         let mut session = answered(vec![Frame::new(FrameType::Error, error.encode())]);
-        let refused = Read::node(&mut session, r(9)).expect_err("refused");
+        let refused = Read::node(&mut session, r(9).into()).expect_err("refused");
         assert!(refused.is_refused(codes::NOT_FOUND), "{refused}");
 
         let mut bare = TlvMap::new();
         bare.request_id(1);
         let mut session = answered(vec![Frame::new(FrameType::Ack, bare.encode())]);
-        let detail = Read::node(&mut session, r(9)).expect_err("no node in the answer");
+        let detail = Read::node(&mut session, r(9).into()).expect_err("no node in the answer");
         assert!(
             matches!(
                 detail,
@@ -1540,7 +1540,7 @@ mod tests {
         undated.request_id(1);
         undated.put(rt::NODE, r(9).0.to_vec());
         let mut session = answered(vec![Frame::new(FrameType::Ack, undated.encode())]);
-        let detail = Read::node(&mut session, r(9)).expect_err("no epoch in the answer");
+        let detail = Read::node(&mut session, r(9).into()).expect_err("no epoch in the answer");
         assert!(
             matches!(
                 detail,
@@ -1669,7 +1669,7 @@ mod tests {
         let vector = tlv(&[(rt::ATTR, b"log".to_vec())]);
         detail.put(nt::VECTORS, encode_list(&[vector]));
         let mut session = answered(vec![Frame::new(FrameType::Ack, detail.encode())]);
-        let detail = Read::node(&mut session, r(4)).expect_err("a vector without its count");
+        let detail = Read::node(&mut session, r(4).into()).expect_err("a vector without its count");
         assert!(
             matches!(
                 detail,
@@ -1696,7 +1696,7 @@ mod tests {
             ])]),
         );
         let mut session = answered(vec![Frame::new(FrameType::Ack, blockers_ack.encode())]);
-        let found = session.blockers(r(5)).expect("BLOCKERS");
+        let found = session.blockers(r(5).into()).expect("BLOCKERS");
         assert_eq!(
             found,
             vec![Blocker {
@@ -1719,7 +1719,9 @@ mod tests {
             ])]),
         );
         let mut session = answered(vec![Frame::new(FrameType::Ack, hist_ack.encode())]);
-        let hist = session.history(r(5), Some((10, 20))).expect("HISTORY");
+        let hist = session
+            .history(r(5).into(), Some((10, 20)))
+            .expect("HISTORY");
         assert_eq!(
             hist,
             vec![HistoryEntry {

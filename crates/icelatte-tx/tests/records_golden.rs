@@ -56,6 +56,44 @@ fn golden(rec: Record, kind: RecordKind, want: &str) {
     assert_eq!(back, rec, "decode(encode(x)) == x");
 }
 
+/// SPEC-03 §9.17: the address book's three records — a reference and a
+/// name, two references, a name and a reference or the nil UUID —, pinned.
+#[test]
+fn address_book_layout() {
+    golden(
+        Record::new(RecordData::RenameNode {
+            node: r(0x1122_3344),
+            name: "alpha".into(),
+        }),
+        RecordKind::RenameNode,
+        "0000000000004000800000001122334405000000616c706861",
+    );
+    golden(
+        Record::new(RecordData::MoveNode {
+            node: r(1),
+            parent: r(2),
+        }),
+        RecordKind::MoveNode,
+        "0000000000004000800000000000000100000000000040008000000000000002",
+    );
+    golden(
+        Record::new(RecordData::SetAlias {
+            alias: "release".into(),
+            node: Some(r(3)),
+        }),
+        RecordKind::SetAlias,
+        "0700000072656c6561736500000000000040008000000000000003",
+    );
+    golden(
+        Record::new(RecordData::SetAlias {
+            alias: "release".into(),
+            node: None,
+        }),
+        RecordKind::SetAlias,
+        "0700000072656c6561736500000000000000000000000000000000",
+    );
+}
+
 #[test]
 fn vertex_layout() {
     golden(
@@ -538,13 +576,24 @@ fn advance_time_layout() {
         (RecordKind::Commit, 13),
         (RecordKind::AdvanceTime, 14),
         (RecordKind::Authz, 15),
+        // §9.17: the kinds after the frozen fifteen.
+        (RecordKind::ClearAttr, 16),
+        (RecordKind::RenameNode, 17),
+        (RecordKind::MoveNode, 18),
+        (RecordKind::SetAlias, 19),
     ];
     for (kind, tag) in numbered {
         assert_eq!(kind as u8, tag, "{kind:?}");
         assert_eq!(RecordKind::from_u8(tag), Some(kind));
     }
     assert_eq!(RecordKind::from_u8(0), None);
-    assert_eq!(RecordKind::from_u8(16), None);
+    assert_eq!(RecordKind::from_u8(20), None);
+    // `CLEAR_ATTR` is reserved to the record that clears a cell: a payload
+    // of that kind is refused as unknown, never skipped as an empty one.
+    assert!(matches!(
+        Record::decode(RecordKind::ClearAttr, &[]),
+        Err(RecordError::UnknownKind(16))
+    ));
 
     golden(
         Record::new(RecordData::AdvanceTime {

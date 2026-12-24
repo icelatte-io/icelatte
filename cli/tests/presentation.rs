@@ -509,3 +509,95 @@ fn a_record_list_is_wrapped_when_its_headers_fit_and_cards_otherwise() {
         "no width: never wrapped"
     );
 }
+
+/// T-430.25 (TERMINAL-PRESENTATION §9): on a terminal a node's reference
+/// has its path and its alias beside it — `@backlog /pm/release/manual
+/// 06c9…` —; in a pipe and in JSON Lines the reference is alone. The same
+/// at three widths.
+#[test]
+fn on_a_terminal_a_node_has_its_path_and_its_alias_beside_its_reference() {
+    let (_base, host_dir) = host("naming");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the workspace")
+        .to_path_buf();
+    let schema = root.join("examples/quickstart/schema.txt");
+    let with = |extra: &[&str]| -> Vec<String> {
+        let mut args: Vec<String> = vec![
+            "--dir".into(),
+            host_dir.display().to_string(),
+            "--profile".into(),
+            "dev".into(),
+            "--db".into(),
+            KEY.into(),
+        ];
+        args.extend(extra.iter().map(|w| w.to_string()));
+        args
+    };
+    let (code, _, err) = run_piped(&with(&["schema", "apply", schema.to_str().expect("utf8")]));
+    assert_eq!(code, 0, "the schema: {err}");
+    let (code, out, err) = run_piped(&with(&[
+        "create-node",
+        "--graph",
+        "pm",
+        "--type",
+        "project",
+        "--name",
+        "release",
+        "title=R",
+    ]));
+    assert_eq!(code, 0, "{err}");
+    // In a pipe the reference is alone.
+    let reference = out
+        .lines()
+        .find_map(|line| line.strip_prefix("node  "))
+        .expect("the node's line")
+        .to_string();
+    assert!(
+        icelatte_core::ids::NodeRef::parse_text(&reference).is_some(),
+        "the reference alone: {out}"
+    );
+    let (code, out, err) = run_piped(&with(&["rename-node", "/pm/release", "manual"]));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        out,
+        format!("node  {reference}\npath  /pm/manual\n"),
+        "a pipe names the node by its reference alone"
+    );
+    let (code, _, err) = run_piped(&with(&["alias", "backlog", "/pm/manual"]));
+    assert_eq!(code, 0, "{err}");
+
+    for columns in [60, 100, 160] {
+        // A write answered on a terminal: the alias and the path beside the
+        // reference, whatever the width.
+        let raw = on_terminal(
+            &with(&["set-attr", &reference, "amount", "7"]),
+            columns,
+            &[],
+        );
+        let shown = lines(&raw).join("\n");
+        assert!(
+            shown.contains("@backlog")
+                && shown.contains("/pm/manual")
+                && shown.contains(&reference),
+            "{columns} columns: {shown}"
+        );
+        if columns >= 100 {
+            assert!(
+                shown.contains(&format!("@backlog /pm/manual {reference}")),
+                "{columns} columns, on one line: {shown}"
+            );
+        }
+        // JSON Lines carry the reference alone, on a terminal too.
+        let raw = on_terminal(
+            &with(&["--format", "json", "set-attr", &reference, "amount", "7"]),
+            columns,
+            &[],
+        );
+        let shown = lines(&raw).join("\n");
+        assert!(
+            shown.contains(&format!("\"node\":\"{reference}\"")) && !shown.contains("/pm/manual"),
+            "{columns} columns, JSON: {shown}"
+        );
+    }
+}

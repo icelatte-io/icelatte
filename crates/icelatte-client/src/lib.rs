@@ -33,6 +33,6 @@ pub use error::ClientError;
 pub use handshake::Params;
 pub use operator::Operator;
 pub use read::Read;
-pub use request::Request;
+pub use request::{Node, Request};
 pub use session::Session;
 pub use transport::{Stream, Transport};

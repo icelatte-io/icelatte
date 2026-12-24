@@ -8,7 +8,7 @@
 //! a row may open with `skip=<n>` (the `k_skip` hole).
 
 use crate::app::CliError;
-use crate::session::{Session, parse_key, parse_node, parse_u64, unknown};
+use crate::session::{Session, parse_key, parse_node, parse_reference, parse_u64, unknown};
 use icelatte_cli::args::{ArgError, Args};
 use icelatte_cli::output::Out;
 use icelatte_cli::value::{self, split_top_level};
@@ -41,6 +41,9 @@ pub fn dispatch(
 ) -> Result<(), CliError> {
     let reply = match verb {
         "create-node" => create_node(session, words)?,
+        "rename-node" => rename_node(session, words)?,
+        "move-node" => move_node(session, words)?,
+        "alias" => set_alias(session, words)?,
         "delete-node" => {
             let args = Args::parse(words, &[], &["cascade"]).map_err(arg)?;
             let node = node_arg(&args)?;
@@ -102,11 +105,11 @@ pub fn dispatch(
             )));
         }
     };
-    reply_record(&reply, out);
+    reply_record(&reply, out, session);
     Ok(())
 }
 
-fn node_arg(args: &Args) -> Result<icelatte_core::ids::NodeRef, CliError> {
+fn node_arg(args: &Args) -> Result<icelatte_tx::kernel::Address, CliError> {
     parse_node(one(args, "node id")?)
 }
 
@@ -129,8 +132,63 @@ fn positionals<'a, const N: usize>(
     Ok(std::array::from_fn(|i| got[i].as_str()))
 }
 
+/// `rename-node <address> <name>` (SPEC-02 §12.65): the reply carries the
+/// node and the path it has now.
+fn rename_node(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
+    let [node, name] = positionals_args(words, ["node id", "name"])?;
+    session.execute(Command::RenameNode {
+        node: parse_node(node)?,
+        name: parse_key(name)?,
+    })
+}
+
+/// `move-node <address> --parent <address>` (SPEC-02 §12.65).
+fn move_node(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
+    let args = Args::parse(words, &["parent"], &[]).map_err(arg)?;
+    let node = node_arg(&args)?;
+    let parent = args
+        .flag("parent")
+        .ok_or_else(|| usage("move-node needs --parent <address>"))?;
+    session.execute(Command::MoveNode {
+        node,
+        parent: parse_node(parent)?,
+    })
+}
+
+/// `alias <alias> <address>` · `alias <alias> none` (SPEC-02 §12.65).
+fn set_alias(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
+    let [alias, node] = positionals_args(words, ["alias", "address | none"])?;
+    let node = match node {
+        "none" => None,
+        address => Some(parse_node(address)?),
+    };
+    session.execute(Command::SetAlias {
+        alias: parse_key(alias)?,
+        node,
+    })
+}
+
+fn positionals_args<'a, const N: usize>(
+    words: &'a [String],
+    what: [&str; N],
+) -> Result<[&'a str; N], CliError> {
+    if words.len() != N {
+        return Err(CliError::Usage(format!(
+            "expected {}, got {}",
+            what.join(", "),
+            words.len()
+        )));
+    }
+    Ok(std::array::from_fn(|i| words[i].as_str()))
+}
+
 fn create_node(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
-    let args = Args::parse(words, &["graph", "type", "parent", "reference"], &[]).map_err(arg)?;
+    let args = Args::parse(
+        words,
+        &["graph", "type", "parent", "reference", "name"],
+        &[],
+    )
+    .map_err(arg)?;
     let required = |name: &str| -> Result<String, CliError> {
         args.flag(name)
             .map(str::to_string)
@@ -142,7 +200,13 @@ fn create_node(session: &mut Session, words: &[String]) -> Result<Reply, CliErro
     };
     // The caller's reference (SPEC-02 §12.65): absent, the kernel draws one.
     let reference = match args.flag("reference") {
-        Some(reference) => Some(parse_node(reference)?),
+        Some(reference) => Some(parse_reference(reference)?),
+        None => None,
+    };
+    // The caller's name (SPEC-01 §19 DEC-70 (2)): a key; absent, the
+    // kernel names the node by its reference.
+    let name = match args.flag("name") {
+        Some(name) => Some(parse_key(name)?),
         None => None,
     };
     let mut attrs = Vec::new();
@@ -154,6 +218,7 @@ fn create_node(session: &mut Session, words: &[String]) -> Result<Reply, CliErro
         node_type: parse_key(&required("type")?)?,
         parent,
         reference,
+        name,
         attrs,
     })
 }
@@ -341,7 +406,7 @@ fn append_cells(session: &mut Session, words: &[String]) -> Result<Reply, CliErr
             "append-cells appends to a vector attribute".to_string(),
         )));
     };
-    let mut next = session.next_k(node, &attr)?;
+    let mut next = session.next_k(node.clone(), &attr)?;
     let mut cells = Vec::new();
     for word in &positionals[2..] {
         let (k, literal) = match word.split_once('=') {
@@ -420,7 +485,7 @@ pub fn grant(args: &Args) -> Result<Grant, CliError> {
         "database" => GrantTarget::Database,
         other => match other.split_once(':') {
             Some(("graph", key)) => GrantTarget::Graph(parse_key(key)?),
-            Some(("node", id)) => GrantTarget::Node(parse_node(id)?),
+            Some(("node", id)) => GrantTarget::Node(parse_reference(id)?),
             _ => {
                 return Err(usage(
                     "--target takes `database`, `graph:<key>` or `node:<id>`",
@@ -436,19 +501,35 @@ pub fn grant(args: &Args) -> Result<Grant, CliError> {
 }
 
 /// A reply as a record — the same fields in text and JSON.
-fn reply_record(reply: &Reply, out: &mut Out) {
+///
+/// A node is printed by its reference: the text form of RFC 9562 (SPEC-01
+/// §19 DEC-70 (1), (11)) — alone in a pipe and in JSON Lines; on a
+/// terminal with its alias and its path beside it, where they are known
+/// (TERMINAL-PRESENTATION §9).
+fn reply_record(reply: &Reply, out: &mut Out, session: &Session) {
+    let named = |node: &icelatte_core::ids::NodeRef| {
+        let reference = node.text();
+        if !out.is_terminal() || out.is_json() {
+            return reference;
+        }
+        match session.describe(node) {
+            described if !described.is_empty() => format!("{described} {reference}"),
+            _ => reference,
+        }
+    };
     let fields: Vec<(&str, Json)> = match reply {
-        // A node is printed by its reference: the text form of RFC 9562
-        // (SPEC-01 §19 DEC-70 (1), (11)).
-        Reply::Created(node) => vec![("node", text(node.text()))],
+        Reply::Created(node) => vec![("node", text(named(node)))],
+        Reply::Addressed { node, path } => {
+            vec![("node", text(named(node))), ("path", text(path.as_str()))]
+        }
         Reply::Edge(edge) => vec![("edge", Json::from(*edge))],
-        Reply::Attr { node } => vec![("node", text(node.text())), ("set", Json::Bool(true))],
+        Reply::Attr { node } => vec![("node", text(named(node))), ("set", Json::Bool(true))],
         Reply::Rows {
             node,
             first_k,
             count,
         } => vec![
-            ("node", text(node.text())),
+            ("node", text(named(node))),
             ("first_k", Json::from(*first_k)),
             ("count", Json::from(*count)),
         ],
@@ -459,7 +540,7 @@ fn reply_record(reply: &Reply, out: &mut Out) {
             spawned,
             cancelled,
         } => vec![
-            ("node", text(node.text())),
+            ("node", text(named(node))),
             ("from", text(from.as_str())),
             ("to", text(to.as_str())),
             (

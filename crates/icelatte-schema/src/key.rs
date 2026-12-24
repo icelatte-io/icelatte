@@ -43,6 +43,47 @@ impl fmt::Display for KeyError {
 
 impl std::error::Error for KeyError {}
 
+/// The command grammar's reserved set — its introducers alone (SPEC-02
+/// §12.67 (8)). A node's name and an alias stand outside it; nothing else
+/// must, for a type's, a graph's, a transition's and an attribute's key each
+/// follows its introducer.
+pub const RESERVED_WORDS: &[&str] = &[
+    "of",
+    "type",
+    "under",
+    "in",
+    "graph",
+    "with",
+    "alias",
+    "reference",
+    "set",
+    "for",
+    "keys",
+    "values",
+    "to",
+    "as",
+    "from",
+    "at",
+    "epoch",
+    "state",
+    "attr",
+    "on",
+    "value",
+    "kernel",
+    "limit",
+    "showing",
+    "where",
+    "rows",
+    "none",
+    "database",
+    "cascade",
+    "confirm",
+    "explain",
+    "compact",
+    "verbose",
+    "apply",
+];
+
 /// A validated catalog key. Construction is the grammar check (SPEC-01 §2);
 /// there is no way to obtain a `Key` that violates the grammar.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -72,6 +113,12 @@ impl Key {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Whether the key is one of the command grammar's introducers
+    /// (SPEC-02 §12.67 (8)) — which a node's name and an alias never are.
+    pub fn is_reserved(&self) -> bool {
+        RESERVED_WORDS.contains(&self.as_str())
     }
 }
 

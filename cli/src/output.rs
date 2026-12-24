@@ -322,6 +322,12 @@ impl Out {
     }
 
     /// Whether this stream is JSON Lines.
+    /// Whether the answer goes to a terminal — where a node's reference has
+    /// its path and alias beside it (TERMINAL-PRESENTATION §9).
+    pub fn is_terminal(&self) -> bool {
+        self.terminal
+    }
+
     pub fn is_json(&self) -> bool {
         self.format == Some(Format::Json)
     }

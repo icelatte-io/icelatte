@@ -745,7 +745,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     let ack = call(
         &mut session,
         Request::AttrSet {
-            node: second,
+            node: second.into(),
             attr: "amount".into(),
             value: Value::I64(5),
         },
@@ -759,7 +759,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     let ack = call(
         &mut session,
         Request::RowAppend {
-            node: second,
+            node: second.into(),
             table_set: "task_table".into(),
             rows: vec![
                 Row {
@@ -795,7 +795,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     let ack = call(
         &mut session,
         Request::CellsAppend {
-            node: first,
+            node: first.into(),
             attr: "log".into(),
             cells: vec![(0, Value::I64(1)), (1, Value::I64(2)), (2, Value::I64(3))],
         },
@@ -810,7 +810,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     let ack = call(
         &mut session,
         Request::RowAppend {
-            node: third,
+            node: third.into(),
             table_set: "task_table".into(),
             rows: vec![Row {
                 k_skip: 2,
@@ -859,8 +859,8 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
         let ack = call(
             &mut session,
             Request::Link {
-                src: project,
-                dst: task,
+                src: project.into(),
+                dst: task.into(),
                 kind: icelatte_engine::dispatch::kinds::XOR,
                 aux: 0,
                 guard: None,
@@ -1043,7 +1043,9 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
         (1, 0)
     );
     let wire_node = match session
-        .read(Read::Node { node: second })
+        .read(Read::Node {
+            node: second.into(),
+        })
         .expect("NODE_READ")
     {
         ReadAnswer::Node(read) => read,
@@ -1133,7 +1135,7 @@ fn action(
     call(
         session,
         Request::Action {
-            node,
+            node: node.into(),
             transition: transition.into(),
             actor: Actor::Human,
             payload: None,
@@ -1155,8 +1157,9 @@ fn create(
         Request::CreateNode {
             graph: "pm".into(),
             node_type: node_type.into(),
-            parent,
+            parent: parent.map(icelatte_client::Node::from),
             reference: Some(reference(k)),
+            name: None,
             attrs: vec![("title".into(), text(title))],
         },
     )

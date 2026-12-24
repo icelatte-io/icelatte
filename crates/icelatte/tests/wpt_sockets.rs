@@ -223,6 +223,7 @@ fn library_command(step: &Step) -> icelatte_tx::Command<NodeRef> {
             id,
         } => icelatte_tx::Command::CreateNode {
             reference: Some(reference(*id)),
+            name: None,
             graph: key("pm"),
             node_type: key(node_type),
             parent: parent.map(reference),

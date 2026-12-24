@@ -611,13 +611,14 @@ fn a_cancel_ends_a_stalled_fetch_from_a_control_connection_and_on_the_session() 
 
     // A column of six thousand cells, five hundred a command.
     let project = Request::create_node(&mut session, "pm", "project", None).expect("the project");
-    let task = Request::create_node(&mut session, "pm", "task", Some(project)).expect("the task");
+    let task =
+        Request::create_node(&mut session, "pm", "task", Some(project.into())).expect("the task");
     for from in (0..6_000u64).step_by(500) {
         let cells: Vec<(u64, Value)> = (from..from + 500)
             .map(|k| (k, Value::I64(k as i64)))
             .collect();
         Request::CellsAppend {
-            node: task,
+            node: task.into(),
             attr: "log".into(),
             cells,
         }

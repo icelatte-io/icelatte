@@ -20,7 +20,6 @@ use crate::commands::{CommandError, codes};
 use crate::frame::FrameType;
 use crate::tlv::{TlvError, TlvMap, decode_list, encode_list};
 use crate::value;
-use icelatte_core::ids::NodeRef;
 use icelatte_core::value::Value;
 use icelatte_schema::key::Key;
 use icelatte_tx::read::{
@@ -200,12 +199,12 @@ pub enum Options {
     Fetch { budget: Size },
 }
 
-/// One decoded read frame.
-/// A read frame as the listener takes it: every node already resolved to
-/// the slot its handle named at the boundary (SPEC-02 §12.66).
+/// A read frame as the listener takes it: every node as `resolve` names it
+/// for the kernel (SPEC-02 §12.66) — a reference, or an address as it was
+/// written, which the kernel resolves in the session's context.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ReadRequest {
-    pub read: Read<NodeRef>,
+pub struct ReadRequest<N: icelatte_tx::kernel::NodeArg> {
+    pub read: Read<N>,
     pub options: Options,
 }
 
@@ -274,14 +273,14 @@ fn byte(tlv: &TlvMap, tag: u16, what: &'static str) -> Result<Option<u8>, Comman
 /// is the resolver's `NOT_FOUND`, naming it. The read carries the reference;
 /// the kernel finds the node — in the state the session reads, so a session
 /// holding the explicit txn reads the nodes the txn made.
-pub type Resolve<'a> = &'a dyn Fn(&crate::handle::Handle) -> Result<NodeRef, CommandError>;
+pub type Resolve<'a, N> = &'a dyn Fn(&crate::handle::Handle) -> Result<N, CommandError>;
 
-fn node(
+fn node<N: icelatte_tx::kernel::NodeArg>(
     tlv: &TlvMap,
     tag: u16,
     what: &'static str,
-    resolve: Resolve,
-) -> Result<Option<NodeRef>, CommandError> {
+    resolve: Resolve<N>,
+) -> Result<Option<N>, CommandError> {
     tlv.get(tag)
         .map(|bytes| {
             let handle =
@@ -471,11 +470,11 @@ fn kernel(tlv: &TlvMap) -> Result<Option<Kernel>, CommandError> {
 
 /// Decode one read frame. The schema plane's frames (`SCHEMA_PLAN`,
 /// `SCHEMA_TXN`) are not reads: §12.33's codec carries them.
-pub fn decode_read(
+pub fn decode_read<N: icelatte_tx::kernel::NodeArg>(
     frame_type: FrameType,
     tlv: &TlvMap,
-    resolve: Resolve,
-) -> Result<ReadRequest, CommandError> {
+    resolve: Resolve<N>,
+) -> Result<ReadRequest<N>, CommandError> {
     use icelatte_tx::read::{KeyScope, Selector};
     if tlv.get(read_tags::ORDER).is_some() {
         return Err(invalid(
@@ -483,8 +482,7 @@ pub fn decode_read(
             "CURSOR_OPEN carries an order; the field is reserved for a minor version",
         ));
     }
-    // Resolved here: every node by the slot its handle named.
-    let read: Read<NodeRef> = match frame_type {
+    let read: Read<N> = match frame_type {
         FrameType::Snapshot => {
             let subtree = node(tlv, read_tags::SUBTREE, "subtree", resolve)?;
             let graph = string(tlv, read_tags::GRAPH, "graph")?;
@@ -837,6 +835,7 @@ pub fn payload_error(what: &'static str, e: impl fmt::Display) -> CommandError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use icelatte_core::ids::NodeRef;
     use icelatte_core::value::{Decimal, RecordValue};
     use icelatte_tx::read::{AggFn, Budget, Direction, KeyScope, Selector, VectorPreview};
 
@@ -867,12 +866,15 @@ mod tests {
 
     /// A reference made from a small number — what a node tag of the tests
     /// carries.
-    fn reference(v: u32) -> NodeRef {
+    fn reference(v: u32) -> icelatte_core::ids::NodeRef {
         NodeRef::from_random_bits(u128::from(v))
     }
 
     /// The test's resolver: a reference is itself; an address names none.
-    fn decode(ft: FrameType, pairs: &[(u16, Vec<u8>)]) -> Result<ReadRequest, CommandError> {
+    fn decode(
+        ft: FrameType,
+        pairs: &[(u16, Vec<u8>)],
+    ) -> Result<ReadRequest<icelatte_core::ids::NodeRef>, CommandError> {
         decode_read(ft, &map(pairs), &|handle| match handle {
             crate::handle::Handle::Reference(r) => Ok(*r),
             crate::handle::Handle::Address(a) => Err(invalid(

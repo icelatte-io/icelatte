@@ -1159,6 +1159,7 @@ fn the_registry_is_read_over_the_wire_as_the_embedded_tool_reads_it() {
     let mut on_beta = session(host.socket(), "beta", &alice());
     let node = Request::CreateNode {
         reference: None,
+        name: None,
         graph: "pm".into(),
         node_type: "project".into(),
         parent: None,
@@ -1896,7 +1897,7 @@ fn dec_56_explicit_txn_commits_without_retry_under_server_1ms_clock() {
             .expect("TXN_BEGIN");
         assert_eq!(begin.frame_type, FrameType::Ack);
         let set1 = Request::AttrSet {
-            node: project,
+            node: project.into(),
             attr: "title".into(),
             value: Value::str(format!("step-{i}-a")).expect("str"),
         }
@@ -1906,7 +1907,7 @@ fn dec_56_explicit_txn_commits_without_retry_under_server_1ms_clock() {
         // Let several 1 ms Host clock ticks land while the explicit txn is open.
         std::thread::sleep(Duration::from_millis(8));
         let set2 = Request::AttrSet {
-            node: project,
+            node: project.into(),
             attr: "title".into(),
             value: Value::str(format!("step-{i}-b")).expect("str"),
         }
@@ -2489,7 +2490,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
     let mut client = session(host.socket(), "timed", &alice());
     let state_of =
         |c: &mut icelatte_client::Session<icelatte_client::Stream>, node: NodeRef| match c
-            .read(WireRead::Node { node })
+            .read(WireRead::Node { node: node.into() })
             .expect("node_read")
         {
             ReadAnswer::Node(view) => view.state.unwrap_or_default(),
@@ -2519,7 +2520,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
     // 2. Lag cooling-off gate: refused immediately, allowed after 40 ms elapses.
     let lag_node = Request::create_node(&mut client, "g", "task", None).expect("lag_node");
     let start_ack = Request::Action {
-        node: lag_node,
+        node: lag_node.into(),
         transition: "start".into(),
         actor: Actor::Human,
         payload: None,
@@ -2528,7 +2529,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
     .expect("start lag_node");
     assert_eq!(start_ack.frame_type, FrameType::Ack);
     let early = Request::Action {
-        node: lag_node,
+        node: lag_node.into(),
         transition: "lag_finish".into(),
         actor: Actor::Human,
         payload: None,
@@ -2538,7 +2539,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
     assert!(early.is_refused(codes::ORDER_CONFLICT), "{early}");
     std::thread::sleep(Duration::from_millis(80));
     let done_ack = Request::Action {
-        node: lag_node,
+        node: lag_node.into(),
         transition: "lag_finish".into(),
         actor: Actor::Human,
         payload: None,
@@ -2554,7 +2555,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
     //    clock sync right before `Action` satisfies `EpochGte(40 ms)`.
     let stale_node = Request::create_node(&mut client, "g", "task", None).expect("stale_node");
     Request::Action {
-        node: stale_node,
+        node: stale_node.into(),
         transition: "start".into(),
         actor: Actor::Human,
         payload: None,
@@ -2563,14 +2564,14 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
     .expect("start stale_node");
     std::thread::sleep(Duration::from_millis(60));
     Request::AttrSet {
-        node: stale_node,
+        node: stale_node.into(),
         attr: "title".into(),
         value: Value::str("fresh").expect("str"),
     }
     .send_with(&mut client)
     .expect("set title");
     let too_fresh = Request::Action {
-        node: stale_node,
+        node: stale_node.into(),
         transition: "stale_finish".into(),
         actor: Actor::Human,
         payload: None,
@@ -2590,7 +2591,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
         "wheel is empty during EpochGte wait: 0 idle LSNs committed"
     );
     let stale_ok = Request::Action {
-        node: stale_node,
+        node: stale_node.into(),
         transition: "stale_finish".into(),
         actor: Actor::Human,
         payload: None,
@@ -2774,7 +2775,10 @@ fn t424_operator_advance_time_re_anchors_clock_for_already_armed_deadline() {
     // Host clock must fire the deadline within 1 s (NOT wait 10 s!).
     let by = Instant::now() + Duration::from_secs(1);
     loop {
-        let state = match client.read(WireRead::Node { node }).expect("node_read") {
+        let state = match client
+            .read(WireRead::Node { node: node.into() })
+            .expect("node_read")
+        {
             ReadAnswer::Node(view) => view.state.unwrap_or_default(),
             other => panic!("unexpected: {other:?}"),
         };

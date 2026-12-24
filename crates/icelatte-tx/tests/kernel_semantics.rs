@@ -50,6 +50,7 @@ fn create(
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent,
@@ -1003,6 +1004,7 @@ fn sgt_16_4_tightening_binds_future_writes_only() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("subtask"),
                 parent: Some(task),
@@ -3288,6 +3290,7 @@ fn create_in(kernel: &mut Kernel, session: u64, ty: &str) -> NodeId {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key(ty),
                 parent: None,
@@ -3426,6 +3429,7 @@ fn dec_56_empty_txn_follows_quiet_tick_and_staged_txn_never_poisons_on_commit() 
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("hold"),
                 parent: None,

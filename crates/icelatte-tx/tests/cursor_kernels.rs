@@ -27,6 +27,7 @@ fn create(kernel: &mut Kernel, node_type: &str, parent: Option<NodeId>) -> NodeI
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent,

@@ -8,6 +8,7 @@ use crate::ops;
 use crate::read;
 use crate::schema;
 use crate::session::Session;
+use crate::session::parse_key;
 use crate::write;
 use icelatte_cli::output::Out;
 use serde_json::Value as Json;
@@ -21,7 +22,7 @@ pub enum Mode {
 
 /// Every verb a command line starts with — what the shell's completion
 /// offers first. Kept beside [`dispatch`], which names the same verbs.
-pub const VERBS: [&str; 23] = [
+pub const VERBS: [&str; 27] = [
     "create-node",
     "delete-node",
     "link",
@@ -30,6 +31,10 @@ pub const VERBS: [&str; 23] = [
     "append-rows",
     "append-cells",
     "action",
+    "rename-node",
+    "move-node",
+    "alias",
+    "context",
     "grant",
     "revoke",
     "advance-time",
@@ -123,6 +128,18 @@ pub fn usage_of(verb: &str) -> Option<&'static str> {
             "database create <key> · database list · database status <key> · database drop <key> —\n    \
              the databases of the Host; export, import and rebuild-from-snapshot work on the\n    \
              Host's files: run them there"
+        }
+        "rename-node" => {
+            "rename-node <address> <name> — a node's name changes, and with it the path of every node below it"
+        }
+        "move-node" => {
+            "move-node <address> --parent <address> — the node, with everything below it, under another parent"
+        }
+        "alias" => {
+            "alias <alias> <address> · alias <alias> none — an alias names one node; `none` removes it"
+        }
+        "context" => {
+            "context · context <key> <value> · context <key> — the session's context; `root` is the base of a relative path"
         }
         "txn" => {
             "txn begin | txn commit | txn rollback — the session's explicit transaction; a failing command in it aborts it"
@@ -271,9 +288,8 @@ pub fn dispatch(
     }
     match verb.as_str() {
         "create-node" | "delete-node" | "link" | "unlink" | "set-attr" | "append-rows"
-        | "append-cells" | "action" | "grant" | "revoke" | "advance-time" => {
-            write::dispatch(session, verb, rest, out)
-        }
+        | "append-cells" | "action" | "rename-node" | "move-node" | "alias" | "grant"
+        | "revoke" | "advance-time" => write::dispatch(session, verb, rest, out),
         "snapshot" | "read-node" | "cursor" | "blockers" | "history" | "watch" => {
             if mode == Mode::OneShot
                 && verb == "cursor"
@@ -289,6 +305,14 @@ pub fn dispatch(
         "schema" => schema::dispatch(session, rest, out),
         "checkpoint" | "reindex" | "status" => ops::dispatch(session, verb, rest, out),
         "database" if mode == Mode::Shell => session.database_client(rest, out),
+        "context" => {
+            if mode == Mode::OneShot {
+                return Err(CliError::Usage(
+                    "`context` exists inside a script or shell only — a one-shot command begins with the context empty".into(),
+                ));
+            }
+            context(session, rest, out)
+        }
         "txn" => {
             if mode == Mode::OneShot {
                 return Err(CliError::Usage(
@@ -310,6 +334,30 @@ pub fn dispatch(
             )))
         }
     }
+}
+
+/// `context` · `context <key> <value>` · `context <key>` (SPEC-02 §12.66):
+/// the session's context — read whole, one entry, or set; `root` names the
+/// base a relative path is read against. The session's alone: nothing
+/// stored depends on it.
+fn context(session: &mut Session, words: &[String], out: &mut Out) -> Result<(), CliError> {
+    let rows = match words {
+        [] => session.context(None, None)?,
+        [key] => session.context(Some(&parse_key(key)?), None)?,
+        [key, value] => session.context(Some(&parse_key(key)?), Some(value.as_str()))?,
+        _ => {
+            return Err(CliError::Usage(
+                "context takes: nothing, a key, or a key and a value".into(),
+            ));
+        }
+    };
+    for (key, value) in rows {
+        out.record(&[
+            ("key", key.as_str().into()),
+            ("value", value.as_str().into()),
+        ]);
+    }
+    Ok(())
 }
 
 /// `txn begin|commit|rollback` (SPEC-02 §5): the session's explicit txn. A

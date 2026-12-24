@@ -119,6 +119,7 @@ fn write_named(kernel: &mut icelatte_tx::Kernel, name: &str) -> u32 {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("g"),
                 node_type: key("thing"),
                 parent: None,

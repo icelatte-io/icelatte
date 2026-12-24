@@ -120,6 +120,7 @@ fn open(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel, NodeId) {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("g"),
                 node_type: key("order"),
                 parent: None,

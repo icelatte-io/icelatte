@@ -148,6 +148,7 @@ fn create_node(kernel: &mut Kernel, name: &str) -> icelatte_core::ids::NodeId {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("g"),
                 node_type: key("thing"),
                 parent: None,

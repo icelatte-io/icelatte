@@ -278,7 +278,11 @@ fn section(out: &mut Out, title: &str, columns: &[&str], rows: &[Vec<Dual>]) {
 
 // -- read-node --------------------------------------------------------------
 
-fn node_read(session: &mut Session, node: NodeRef, out: &mut Out) -> Result<(), CliError> {
+fn node_read(
+    session: &mut Session,
+    node: icelatte_tx::kernel::Address,
+    out: &mut Out,
+) -> Result<(), CliError> {
     let view = session.node_read(node)?;
     let mut fields: Vec<(&str, Json)> = vec![
         ("node", Json::String(view.node.text())),
@@ -400,14 +404,14 @@ const FETCH_FLAGS: [&str; 2] = ["rows", "bytes"];
 enum OpenSpec {
     Column {
         attr: Key,
-        selector: Selector,
+        selector: Selector<icelatte_tx::kernel::Address>,
         filter: CursorFilter,
         kernel: Option<icelatte_tx::read::Kernel>,
     },
     Shared {
         key_type: Key,
         attrs: Option<Vec<Key>>,
-        scope: KeyScope,
+        scope: KeyScope<icelatte_tx::kernel::Address>,
         filter: AlignedFilter,
     },
 }
@@ -622,7 +626,7 @@ fn parse_open(session: &Session, words: &[String]) -> Result<(OpenSpec, Option<u
 }
 
 /// The node selector flags — one at a time.
-fn selector(args: &Args) -> Result<Selector, CliError> {
+fn selector(args: &Args) -> Result<Selector<icelatte_tx::kernel::Address>, CliError> {
     let mut chosen = Vec::new();
     if let Some(s) = args.flag("subtree") {
         chosen.push(Selector::Subtree(parse_node(s)?));
@@ -911,8 +915,8 @@ pub fn list_watches(session: &Session, out: &mut Out) {
             vec![
                 w.watch_id.into(),
                 w.kinds_label().into(),
-                match w.subtree {
-                    Some(n) => n.into(),
+                match &w.subtree {
+                    Some(n) => n.0.as_str().into(),
                     None => Dual(Json::Null, "all".into()),
                 },
             ]

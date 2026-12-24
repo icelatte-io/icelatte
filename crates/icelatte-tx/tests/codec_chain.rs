@@ -92,6 +92,7 @@ fn write_everything(kernel: &mut Kernel) -> NodeId {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -109,6 +110,7 @@ fn write_everything(kernel: &mut Kernel) -> NodeId {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("task"),
                 parent: Some(project),
@@ -304,6 +306,7 @@ fn an_override_pins_the_whole_chain_and_wins_over_the_default() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -322,6 +325,7 @@ fn an_override_pins_the_whole_chain_and_wins_over_the_default() {
                 &subject(),
                 &Command::CreateNode {
                     reference: None,
+                    name: None,
                     graph: key("pm"),
                     node_type: key("task"),
                     parent: Some(project),
@@ -382,6 +386,7 @@ fn an_unknown_override_name_fails_the_checkpoint_by_name() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -399,6 +404,7 @@ fn an_unknown_override_name_fails_the_checkpoint_by_name() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("task"),
                 parent: Some(project),

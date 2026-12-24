@@ -40,6 +40,7 @@ fn create(
         &subject(),
         &Command::CreateNode {
             reference,
+            name: None,
             graph: key("pm"),
             node_type: key("project"),
             parent: None,
@@ -317,6 +318,7 @@ fn a_rolled_back_creation_makes_the_next_one_draw_its_own_reference() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,
@@ -366,6 +368,7 @@ fn a_spawns_reference_is_derived_and_of_version_four() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("task"),
                 parent: Some(project),

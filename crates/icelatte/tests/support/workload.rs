@@ -167,13 +167,13 @@ fn schema_step() -> Vec<SchemaOp> {
 }
 
 fn create(session: &mut Client, node_type: &str, parent: Option<NodeRef>) -> NodeRef {
-    Request::create_node(session, "pm", node_type, parent)
+    Request::create_node(session, "pm", node_type, parent.map(icelatte_client::Node::from))
         .unwrap_or_else(|e| panic!("create a {node_type}: {e}"))
 }
 
 fn set(session: &mut Client, node: NodeRef, attr: &str, value: Value) {
     Request::AttrSet {
-        node,
+        node: node.into(),
         attr: attr.into(),
         value,
     }
@@ -183,7 +183,7 @@ fn set(session: &mut Client, node: NodeRef, attr: &str, value: Value) {
 
 fn append_cells(session: &mut Client, node: NodeRef, attr: &str, cells: &[(u64, Value)]) {
     Request::CellsAppend {
-        node,
+        node: node.into(),
         attr: attr.into(),
         cells: cells.to_vec(),
     }
@@ -200,7 +200,7 @@ fn append_rows(session: &mut Client, node: NodeRef) {
         ],
     };
     Request::RowAppend {
-        node,
+        node: node.into(),
         table_set: "task_table".into(),
         rows: vec![row(0, 200, 0.5), row(3, 201, 1.5)],
     }
@@ -210,8 +210,8 @@ fn append_rows(session: &mut Client, node: NodeRef) {
 
 fn link(session: &mut Client, src: NodeRef, dst: NodeRef, kind: u8, guard: Option<Guard>) -> u64 {
     let reply = Request::Link {
-        src,
-        dst,
+        src: src.into(),
+        dst: dst.into(),
         kind,
         aux: 0,
         guard,
@@ -223,7 +223,7 @@ fn link(session: &mut Client, src: NodeRef, dst: NodeRef, kind: u8, guard: Optio
 
 fn action(session: &mut Client, node: NodeRef, transition: &str) -> Option<String> {
     let reply = Request::Action {
-        node,
+        node: node.into(),
         transition: transition.into(),
         actor: Actor::Human,
         payload: None,
@@ -295,14 +295,14 @@ pub fn by_wire(session: &mut Client) -> Facts {
     // distance, and the library leg below sends this very sequence).
     txn(session, Txn::Begin);
     let refused = Request::DeleteNode {
-        node: root,
+        node: root.into(),
         cascade: false,
     }
     .send_with(session)
     .expect_err("a parent with children is not deleted");
     assert!(refused.is_refused(codes::HAS_DEPENDENTS), "{refused}");
     let refused = Request::AttrSet {
-        node: task,
+        node: task.into(),
         attr: "title".into(),
         value: string("behind the failure"),
     }
@@ -338,7 +338,7 @@ pub fn by_wire(session: &mut Client) -> Facts {
 
     // A node deleted — it has no dependents — and an edge unlinked.
     Request::DeleteNode {
-        node: spare,
+        node: spare.into(),
         cascade: false,
     }
     .send_with(session)
@@ -712,7 +712,7 @@ fn snapshot_facts(snapshot: &Snapshot, ordinal: &dyn Fn(&NodeRef) -> u32) -> Sna
 
 /// What a wire session reads back: the task's detail, and a snapshot.
 pub fn read_by_wire(session: &mut Client, task: NodeRef) -> Facts {
-    let read = Read::node(session, task).expect("the task's detail");
+    let read = Read::node(session, task.into()).expect("the task's detail");
     let snapshot = Read::snapshot(session, Scope::All, None).expect("the snapshot");
     // A node's place in the nodes batch is its slot: the library leg's own
     // name for it, and what the two legs are compared by — the references
@@ -802,6 +802,7 @@ fn workload_library(kernel: &mut Kernel, who: &icelatte_tx::Subject) {
         kernel,
         &Command::CreateNode {
             reference: None,
+            name: None,
             graph: key("pm"),
             node_type: key(node_type),
             parent: parent.map(NodeId),

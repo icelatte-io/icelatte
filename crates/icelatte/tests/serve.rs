@@ -14,6 +14,7 @@ mod common;
 include!("support/harness.rs");
 
 type Reply = icelatte_tx::Reply<icelatte_core::ids::NodeId>;
+use icelatte_wire::handle::address_book;
 use std::time::Instant;
 
 /// WPT-1.1 (the UDS leg), WPT-10.1: HELLO → PARAMS → AUTH → READY with the
@@ -132,35 +133,256 @@ fn a_major_version_mismatch_creates_no_session() {
     handle.shutdown().expect("kernel back");
 }
 
-/// The address book's frames are of the registry (SPEC-02 §12.65): one that
-/// arrives is refused by name — never an unknown type, which closes the
-/// connection — and the session goes on.
+fn address(text: &str) -> Vec<u8> {
+    icelatte_wire::handle::Handle::Address(text.to_string()).encode()
+}
+
+/// WPT-7.7 (SPEC-02 §12.65): `CREATE_NODE` with a name answers the node,
+/// its name and its path; a name the group holds is `ALREADY_EXISTS`,
+/// naming the holder; `RENAME_NODE` answers the path it made; `SET_ALIAS`
+/// sets an alias, and `@alias` names the node from then on.
 #[test]
-fn a_frame_of_the_address_book_is_refused_by_name_and_the_session_stays() {
-    let fx = database("address-book");
+fn wpt_7_7_the_address_book_frames_name_a_node_rename_it_and_alias_it() {
+    let fx = database("wpt-7-7");
     let tune = Tune::default();
     let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
     let mut s = Session::connect_uds(&fx, &tune, 1);
-    for (ft, name) in [
-        (FrameType::RenameNode, "RENAME_NODE"),
-        (FrameType::MoveNode, "MOVE_NODE"),
-        (FrameType::SetAlias, "SET_ALIAS"),
-        (FrameType::Context, "CONTEXT"),
-    ] {
-        let reply = s.request(
-            ft,
-            tlv(&[(w::NODE, node_handle(NodeRef::from_random_bits(1)))]),
-        );
-        let (code, _, detail) = error_of(&reply);
-        assert_eq!(code, codes::INVALID_KEY, "{name}: {detail}");
-        assert!(
-            detail.contains(name) && detail.contains("address book"),
-            "{name}: {detail}"
-        );
-    }
-    assert_eq!(s.ping().frame_type, FrameType::Pong, "the session stays");
+    let made = s.request(
+        FrameType::CreateNode,
+        tlv(&[
+            (w::GRAPH, b"pm".to_vec()),
+            (w::TYPE_KEY, b"project".to_vec()),
+            (address_book::NAME, b"release".to_vec()),
+        ]),
+    );
+    assert_eq!(made.frame_type, FrameType::Ack, "{}", describe(&made));
+    let release = node_of(&made);
+    let ack = decode(&made);
+    assert_eq!(ack.get_str(address_book::NAME), Some("release"));
+    assert_eq!(ack.get_str(address_book::PATH), Some("/pm/release"));
+
+    // A child under it, named by the parent's path.
+    let child = s.request(
+        FrameType::CreateNode,
+        tlv(&[
+            (w::GRAPH, b"pm".to_vec()),
+            (w::TYPE_KEY, b"task".to_vec()),
+            (w::PARENT, address("/pm/release")),
+            (address_book::NAME, b"docs".to_vec()),
+        ]),
+    );
+    assert_eq!(child.frame_type, FrameType::Ack, "{}", describe(&child));
+    let docs = node_of(&child);
+    assert_eq!(
+        decode(&child).get_str(address_book::PATH),
+        Some("/pm/release/docs")
+    );
+    // A name the group holds.
+    let (code, hint, _) = error_of(&s.request(
+        FrameType::CreateNode,
+        tlv(&[
+            (w::GRAPH, b"pm".to_vec()),
+            (w::TYPE_KEY, b"task".to_vec()),
+            (w::PARENT, address("/pm/release")),
+            (address_book::NAME, b"docs".to_vec()),
+        ]),
+    ));
+    assert_eq!(code, codes::ALREADY_EXISTS, "{hint}");
+    assert!(hint.contains(&docs.text()), "the holder is named: {hint}");
+
+    // RENAME_NODE: the node by its path, answered with the path it has now.
+    let renamed = s.request(
+        FrameType::RenameNode,
+        tlv(&[
+            (w::NODE, address("/pm/release/docs")),
+            (address_book::NAME, b"manual".to_vec()),
+        ]),
+    );
+    assert_eq!(renamed.frame_type, FrameType::Ack, "{}", describe(&renamed));
+    assert_eq!(node_of(&renamed), docs);
+    assert_eq!(
+        decode(&renamed).get_str(address_book::PATH),
+        Some("/pm/release/manual")
+    );
+    // A reserved word is no name.
+    let (code, _, detail) = error_of(&s.request(
+        FrameType::RenameNode,
+        tlv(&[
+            (w::NODE, address("/pm/release/manual")),
+            (address_book::NAME, b"under".to_vec()),
+        ]),
+    ));
+    assert_eq!(code, codes::INVALID_KEY, "{detail}");
+
+    // SET_ALIAS, then `@alias` names the node.
+    let aliased = s.request(
+        FrameType::SetAlias,
+        tlv(&[
+            (address_book::ALIAS, b"backlog".to_vec()),
+            (w::NODE, node_handle(docs)),
+        ]),
+    );
+    assert_eq!(aliased.frame_type, FrameType::Ack, "{}", describe(&aliased));
+    let read = s.request(FrameType::NodeRead, tlv(&[(R_NODE, address("@backlog"))]));
+    assert_eq!(
+        get_node(&decode(&read), R_NODE),
+        Some(docs),
+        "read by the alias"
+    );
+
+    // A relative path, against the context's base.
+    let context = s.request(
+        FrameType::Context,
+        tlv(&[
+            (address_book::CONTEXT_KEY, b"root".to_vec()),
+            (address_book::CONTEXT_VALUE, b"/pm/release".to_vec()),
+        ]),
+    );
+    assert_eq!(context.frame_type, FrameType::Ack, "{}", describe(&context));
+    assert_eq!(
+        icelatte_wire::handle::decode_context(&decode(&context)).expect("the entries"),
+        vec![("root".to_string(), "/pm/release".to_string())]
+    );
+    let by_relative = s.request(FrameType::NodeRead, tlv(&[(R_NODE, address("manual"))]));
+    assert_eq!(
+        get_node(&decode(&by_relative), R_NODE),
+        Some(docs),
+        "read by a relative path"
+    );
+
+    // MOVE_NODE: under another root, answered with the path it has now.
+    let other = s.request(
+        FrameType::CreateNode,
+        tlv(&[
+            (w::GRAPH, b"pm".to_vec()),
+            (w::TYPE_KEY, b"project".to_vec()),
+            (address_book::NAME, b"other".to_vec()),
+        ]),
+    );
+    assert_eq!(other.frame_type, FrameType::Ack, "{}", describe(&other));
+    let moved = s.request(
+        FrameType::MoveNode,
+        tlv(&[
+            (w::NODE, address("@backlog")),
+            (w::PARENT, address("/pm/other")),
+        ]),
+    );
+    assert_eq!(moved.frame_type, FrameType::Ack, "{}", describe(&moved));
+    assert_eq!(node_of(&moved), docs);
+    assert_eq!(
+        decode(&moved).get_str(address_book::PATH),
+        Some("/pm/other/manual")
+    );
+
+    // The alias removed: `@backlog` names no node from then on.
+    let removed = s.request(
+        FrameType::SetAlias,
+        tlv(&[(address_book::ALIAS, b"backlog".to_vec())]),
+    );
+    assert_eq!(removed.frame_type, FrameType::Ack, "{}", describe(&removed));
+    let (code, hint, _) =
+        error_of(&s.request(FrameType::NodeRead, tlv(&[(R_NODE, address("@backlog"))])));
+    assert_eq!(code, codes::NOT_FOUND, "{hint}");
+    assert!(
+        hint.contains("`@backlog`"),
+        "the address as written: {hint}"
+    );
+    // What is not the grammar's.
+    let (code, _, _) =
+        error_of(&s.request(FrameType::NodeRead, tlv(&[(R_NODE, address("@not a key"))])));
+    assert_eq!(code, codes::INVALID_KEY);
     s.bye();
-    handle.shutdown().expect("kernel back");
+    let kernel = handle.shutdown().expect("kernel back");
+    assert_eq!(kernel.path_of(&docs).expect("a path"), "/pm/other/manual");
+    assert_eq!(kernel.name_of(&release).expect("a name"), "release");
+    assert_eq!(kernel.alias_of(&docs), None);
+}
+
+/// WPT-5.8 (SPEC-02 §12.66): the context is the session's own — read whole,
+/// one key, set —; `root` is an address, resolved as it is set; an unset
+/// key is `NOT_FOUND`; the context is gone when the session ends.
+#[test]
+fn wpt_5_8_the_context_is_the_session_s_own() {
+    let fx = database("wpt-5-8");
+    let tune = Tune::default();
+    let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
+    let mut a = Session::connect_uds(&fx, &tune, 1);
+    let project = node_of(&a.create("project", None));
+    // The epoch a watch is admitted at is the last committed LSN.
+    let epoch = |s: &mut Session| decode(&s.request(FrameType::WatchSub, TlvMap::new()));
+    let before = epoch(&mut a).get_u64(CURRENT_EPOCH).expect("the epoch");
+    let empty = a.request(FrameType::Context, TlvMap::new());
+    assert_eq!(empty.frame_type, FrameType::Ack, "{}", describe(&empty));
+    assert!(
+        icelatte_wire::handle::decode_context(&decode(&empty))
+            .expect("the entries")
+            .is_empty(),
+        "a session begins with the context empty"
+    );
+    let set = |s: &mut Session, key: Option<&str>, value: Option<&str>| {
+        let mut map = TlvMap::new();
+        if let Some(key) = key {
+            map.put_str(address_book::CONTEXT_KEY, key);
+        }
+        if let Some(value) = value {
+            map.put_str(address_book::CONTEXT_VALUE, value);
+        }
+        s.request(FrameType::Context, map)
+    };
+    let view = set(&mut a, Some("view"), Some("mine"));
+    assert_eq!(view.frame_type, FrameType::Ack, "{}", describe(&view));
+    assert_eq!(
+        icelatte_wire::handle::decode_context(&decode(&view)).expect("the entry"),
+        vec![("view".to_string(), "mine".to_string())]
+    );
+    let root = set(&mut a, Some("root"), Some(&project.text()));
+    assert_eq!(root.frame_type, FrameType::Ack, "{}", describe(&root));
+    let whole = set(&mut a, None, None);
+    assert_eq!(
+        icelatte_wire::handle::decode_context(&decode(&whole)).expect("the entries"),
+        vec![
+            ("root".to_string(), project.text()),
+            ("view".to_string(), "mine".to_string())
+        ],
+        "in key order"
+    );
+    let (code, hint, _) = error_of(&set(&mut a, Some("base"), None));
+    assert_eq!(code, codes::NOT_FOUND, "{hint}");
+    assert!(hint.contains("`base`"), "{hint}");
+    // `root` is resolved as it is set: an address that does not resolve is
+    // `NOT_FOUND`, and the context is as it was.
+    let (code, _, _) = error_of(&set(&mut a, Some("root"), Some("/pm/none")));
+    assert_eq!(code, codes::NOT_FOUND);
+    assert_eq!(
+        icelatte_wire::handle::decode_context(&decode(&set(&mut a, Some("root"), None)))
+            .expect("the entry"),
+        vec![("root".to_string(), project.text())]
+    );
+    // Another session's context is its own.
+    let mut b = Session::connect_uds(&fx, &tune, 2);
+    assert!(
+        icelatte_wire::handle::decode_context(&decode(
+            &b.request(FrameType::Context, TlvMap::new())
+        ))
+        .expect("the entries")
+        .is_empty()
+    );
+    // Nothing of the context is journaled: the LSN did not move.
+    assert_eq!(
+        epoch(&mut a).get_u64(CURRENT_EPOCH).expect("the epoch"),
+        before
+    );
+    a.bye();
+    b.bye();
+    let kernel = handle.shutdown().expect("kernel back");
+    assert!(
+        kernel.context_of(1).entries().is_empty(),
+        "gone with the session"
+    );
+    assert!(
+        kernel.context_of(2).entries().is_empty(),
+        "and the other session's with it"
+    );
 }
 
 /// WPT-2.3 / WPT-5.1 (the pipelining leg): 100 frames written in one go are

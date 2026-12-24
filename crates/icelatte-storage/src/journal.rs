@@ -53,6 +53,17 @@ pub enum RecordKind {
     AdvanceTime = 14,
     /// `AUTHZ` — an authorization decision (SPEC-03 §9.12a).
     Authz = 15,
+    /// `CLEAR_ATTR` — a cell cleared (SPEC-03 §9.17; reserved to its task).
+    ClearAttr = 16,
+    /// `RENAME_NODE {reference, name}` — a node's name changes (SPEC-01 §19
+    /// DEC-70 (2); SPEC-03 §9.17).
+    RenameNode = 17,
+    /// `MOVE_NODE {reference, parent}` — a node moves under another parent
+    /// (SPEC-02 §12.65; SPEC-03 §9.17).
+    MoveNode = 18,
+    /// `SET_ALIAS {alias, reference?}` — an alias is set, moved or removed
+    /// (SPEC-01 §19 DEC-70 (3); SPEC-03 §9.17).
+    SetAlias = 19,
 }
 
 impl RecordKind {
@@ -74,6 +85,10 @@ impl RecordKind {
             13 => Commit,
             14 => AdvanceTime,
             15 => Authz,
+            16 => ClearAttr,
+            17 => RenameNode,
+            18 => MoveNode,
+            19 => SetAlias,
             _ => return None,
         })
     }

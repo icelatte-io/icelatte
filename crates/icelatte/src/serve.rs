@@ -44,6 +44,7 @@ use icelatte_core::ids::{NodeId, NodeRef};
 use icelatte_core::value::Value;
 use icelatte_schema::entities::{ActorClass, Grant, GrantTarget};
 use icelatte_schema::key::Key;
+use icelatte_tx::kernel::Address;
 use icelatte_tx::read::Read as ReadOp;
 use icelatte_tx::read::{Budget, ReadReply};
 use icelatte_tx::reference::ReferenceTable;
@@ -795,7 +796,7 @@ enum Request {
         /// `None` = from the current epoch on; `Some(e)` = redeliver from
         /// the resume cache (§9 `min_epoch`).
         min_epoch: Option<u64>,
-        subtree: Option<NodeId>,
+        subtree: Option<Address>,
         reply: SyncSender<Result<TlvMap, Vec<u8>>>,
     },
     Unwatch {
@@ -811,9 +812,17 @@ enum Request {
         reply: SyncSender<()>,
     },
     /// The session ended by BYE: its watches go, its explicit txn rolls
-    /// back, its place under the cap is free.
+    /// back, its context is gone, its place under the cap is free.
     Drop {
         session: u64,
+    },
+    /// `CONTEXT` (SPEC-02 §12.66): the session's context read or set —
+    /// held by the kernel, which resolves a relative path against it.
+    Context {
+        session: u64,
+        key: Option<Key>,
+        value: Option<String>,
+        reply: SyncSender<Result<Vec<(String, String)>, KernelError>>,
     },
     /// The database lifecycle's gate (SPEC-02 §12.54, §12.56): the kernel
     /// thread asks `administer` of the session's subject for a verb the Host
@@ -850,7 +859,7 @@ enum Request {
     /// runs on from its next frames on.
     Read {
         session: u64,
-        read: ReadOp<NodeRef>,
+        read: ReadOp<Address>,
         options: Options,
         reply: SyncSender<ReadAnswer>,
     },
@@ -3398,7 +3407,9 @@ fn session_body(
                     .as_ref()
                     .and_then(|t| t.get_u64(MIN_EPOCH))
                     .filter(|e| *e > 0);
-                // The root is a handle (SPEC-02 §12.64 (a)), resolved here.
+                // The root is a handle (SPEC-02 §12.64 (a)) — carried as it
+                // was written; the kernel resolves it in the session's
+                // context, before the grant is asked for (§12.66).
                 let subtree = match tlv.as_ref().and_then(|t| t.get(SUBTREE)) {
                     None => Ok(None),
                     Some(bytes) => Handle::decode(bytes)
@@ -3409,8 +3420,7 @@ fn session_body(
                                 e.to_string(),
                             )
                         })
-                        .and_then(|h| resolve_handle(&line.db.references, h))
-                        .map(Some),
+                        .map(|h| Some(handle_address(&h))),
                 };
                 let subtree = match subtree {
                     Ok(subtree) => subtree,
@@ -3437,6 +3447,41 @@ fn session_body(
                 let mut r = TlvMap::new();
                 r.put_u64(REQUEST_ID, request_id);
                 Frame::new(FrameType::Ack, r.encode())
+            }
+            // `CONTEXT` (SPEC-02 §12.66): with neither tag the whole context,
+            // with a key alone that entry, with both the value is set.
+            FrameType::Context => {
+                let said = tlv.as_ref();
+                let key = match said.and_then(|t| t.get_str(address_book::CONTEXT_KEY)) {
+                    None => None,
+                    Some(text) => match Key::parse(text) {
+                        Ok(key) => Some(key),
+                        Err(e) => {
+                            let _ = refuse(
+                                stream,
+                                request_id,
+                                &KernelError::new(
+                                    codes::INVALID_KEY,
+                                    "context_key is a key: a lowercase letter, then letters, digits and `_`",
+                                    e.to_string(),
+                                ),
+                            );
+                            continue;
+                        }
+                    },
+                };
+                let value = said
+                    .and_then(|t| t.get_str(address_book::CONTEXT_VALUE))
+                    .map(str::to_string);
+                match kernel_context(&line.db, line.session, key.as_ref(), value.as_deref()) {
+                    Ok(entries) => {
+                        let mut r = TlvMap::new();
+                        r.put_u64(REQUEST_ID, request_id);
+                        icelatte_wire::handle::encode_context(&mut r, &entries);
+                        Frame::new(FrameType::Ack, r.encode())
+                    }
+                    Err(e) => Frame::new(FrameType::Error, error_from(request_id, &e)),
+                }
             }
             ft if is_write(ft) => {
                 let (tx, rx) = sync_channel(1);
@@ -3497,28 +3542,6 @@ fn session_body(
                 lifecycle(shared, line, request_id, verb, key, max_frame)
                     .unwrap_or_else(|e| Frame::new(FrameType::Error, error_from(request_id, &e)))
             }
-            // The address book's frames (§12.65) are of the registry; this
-            // host serves none of them: said by name, and the session stays.
-            ft @ (FrameType::RenameNode
-            | FrameType::MoveNode
-            | FrameType::SetAlias
-            | FrameType::Context) => Frame::new(
-                FrameType::Error,
-                error_payload(
-                    request_id,
-                    codes::INVALID_KEY,
-                    "the address book",
-                    &format!(
-                        "{} is a frame of the address book; this host does not serve it",
-                        match ft {
-                            FrameType::RenameNode => "RENAME_NODE",
-                            FrameType::MoveNode => "MOVE_NODE",
-                            FrameType::SetAlias => "SET_ALIAS",
-                            _ => "CONTEXT",
-                        }
-                    ),
-                ),
-            ),
             _ => Frame::new(
                 FrameType::Error,
                 error_payload(
@@ -3553,6 +3576,9 @@ fn is_write(ft: FrameType) -> bool {
             | FrameType::Action
             | FrameType::Grant
             | FrameType::Revoke
+            | FrameType::RenameNode
+            | FrameType::MoveNode
+            | FrameType::SetAlias
     )
 }
 
@@ -3955,12 +3981,33 @@ fn kernel_txn(db: &Db, session: u64, begin: Option<bool>) -> Result<TlvMap, Kern
 }
 
 /// WATCH_SUB through the queue: the kernel thread holds the watch.
+/// `CONTEXT` answered by the kernel thread, which holds the session's
+/// context (SPEC-02 §12.66).
+fn kernel_context(
+    db: &Db,
+    session: u64,
+    key: Option<&Key>,
+    value: Option<&str>,
+) -> Result<Vec<(String, String)>, KernelError> {
+    let (tx, rx) = sync_channel(1);
+    db.requests
+        .send(Request::Context {
+            session,
+            key: key.cloned(),
+            value: value.map(str::to_string),
+            reply: tx,
+        })
+        .map_err(|_| KernelError::new(codes::INTERNAL, "", "the kernel thread is gone"))?;
+    rx.recv()
+        .map_err(|_| KernelError::new(codes::INTERNAL, "", "no reply"))?
+}
+
 fn kernel_watch(
     db: &Db,
     session: u64,
     kinds: u64,
     min_epoch: Option<u64>,
-    subtree: Option<NodeId>,
+    subtree: Option<Address>,
 ) -> Result<TlvMap, KernelError> {
     let (tx, rx) = sync_channel(1);
     db.requests
@@ -4143,7 +4190,7 @@ fn kernel_operator(
 fn kernel_read(
     db: &Db,
     session: u64,
-    read: ReadOp<NodeRef>,
+    read: ReadOp<Address>,
     options: Options,
 ) -> Result<(ReadReply, Option<Budget>), KernelError> {
     let (tx, rx) = sync_channel(1);
@@ -4265,14 +4312,11 @@ fn serve_read(
             ),
         );
     }
-    // The read carries the reference the handle names; the kernel finds the
-    // node in the state the session reads (SPEC-02 §12.66).
-    let request = match reads::decode_read(frame.frame_type, &tlv, &|handle| {
-        handle_reference(handle).map_err(|e| icelatte_wire::commands::CommandError {
-            code: e.code,
-            hint: e.hint,
-            detail: e.detail,
-        })
+    // The read carries each node as its handle wrote it — a reference's
+    // text, or an address; the kernel resolves it in the session's context
+    // and finds the node in the state the session reads (SPEC-02 §12.66).
+    let request = match reads::decode_read(frame.frame_type, &tlv, &|handle: &Handle| {
+        Ok(handle_address(handle))
     }) {
         Ok(request) => request,
         Err(e) => {
@@ -5008,7 +5052,12 @@ fn kernel_thread(
                 let result = match ended_before {
                     Some(refused) => Err(refused),
                     None => {
-                        decode_command(frame_type, &payload, &db.references).inspect_err(|_e| {
+                        decode_command(frame_type, &payload, &|address| {
+                            kernel
+                                .resolve_address(session, &subject, address)
+                                .and_then(|slot| kernel.reference_of(slot))
+                        })
+                        .inspect_err(|_e| {
                             // A command that failed before the kernel read it
                             // ends the txn just the same: through the kernel, so
                             // that the rule is one.
@@ -5028,7 +5077,7 @@ fn kernel_thread(
                     if is_time_sensitive_write(frame_type) && !kernel.in_txn(session) {
                         sync_clock_if_needed(&db, &mut kernel, &mut sessions);
                     }
-                    kernel.execute(session, &subject, &cmd)
+                    kernel.execute_addressed(session, &subject, &cmd)
                 });
                 if !was_ended
                     && result.is_err()
@@ -5040,7 +5089,7 @@ fn kernel_thread(
                 let committed = result.is_ok() && !kernel.in_txn(session);
                 let aborted = sessions.get(&session).and_then(|s| s.txn_aborted);
                 let answer = result
-                    .map(|r| ack_payload(request_id, &r))
+                    .map(|r| ack_payload(request_id, &r, &kernel))
                     .map_err(|e| {
                         if e.code == codes::NO_OPEN_TXN && e.hint == icelatte_tx::TXN_ABORTED
                             && let Some(failed) = aborted {
@@ -5137,24 +5186,36 @@ fn kernel_thread(
                 subtree,
                 reply,
             } => {
-                // A named root is a node the subject names: no grant covering
-                // it is `FORBIDDEN` by name — never an empty watch (§12.18 b).
-                if let Some(root) = subtree {
-                    let Some(state) = sessions.get(&session) else {
-                        let _ = reply.send(Err(error_payload(
-                            0,
-                            codes::NOT_FOUND,
-                            "WATCH_SUB",
-                            "the session is gone",
-                        )));
-                        continue;
-                    };
-                    let subject = state.subject.clone();
-                    if let Err(e) = kernel.authorize_watch(&subject, root) {
-                        let _ = reply.send(Err(error_payload(0, e.code, &e.hint, &e.detail)));
-                        continue;
+                // A named root is an address the subject wrote (§12.66):
+                // resolved in the session's context, before any check; then
+                // no grant covering it is `FORBIDDEN` by name — never an
+                // empty watch (§12.18 b).
+                let subtree = match subtree {
+                    None => None,
+                    Some(root) => {
+                        let Some(state) = sessions.get(&session) else {
+                            let _ = reply.send(Err(error_payload(
+                                0,
+                                codes::NOT_FOUND,
+                                "WATCH_SUB",
+                                "the session is gone",
+                            )));
+                            continue;
+                        };
+                        let subject = state.subject.clone();
+                        let root = kernel
+                            .resolve_address(session, &subject, &root.0)
+                            .and_then(|root| kernel.authorize_watch(&subject, root).map(|()| root));
+                        match root {
+                            Ok(root) => Some(root),
+                            Err(e) => {
+                                let _ =
+                                    reply.send(Err(error_payload(0, e.code, &e.hint, &e.detail)));
+                                continue;
+                            }
+                        }
                     }
-                }
+                };
                 let floor = kernel.watch_cache_floor();
                 let answer = 'admit: {
                     let Some(state) = sessions.get_mut(&session) else {
@@ -5221,6 +5282,16 @@ fn kernel_thread(
                 if let Some(state) = sessions.remove(&session) {
                     finalize(&mut kernel, &shared, session, &state);
                 }
+                // The context belonged to the session (SPEC-02 §12.66).
+                kernel.forget_session(session);
+            }
+            Request::Context {
+                session,
+                key,
+                value,
+                reply,
+            } => {
+                let _ = reply.send(kernel.context(session, key.as_ref(), value.as_deref()));
             }
             Request::Read {
                 session,
@@ -5247,7 +5318,7 @@ fn kernel_thread(
                             Err(payload) => Err(payload),
                             Ok((read, allowance)) => {
                                 let outcome = kernel
-                                    .read_as(session, &subject, &read)
+                                    .read_addressed(session, &subject, &read)
                                     .map(|reply| (reply, allowance));
                                 if let Some(state) = sessions.get_mut(&session) {
                                     match (&outcome, &options, &read) {
@@ -5371,12 +5442,12 @@ fn kernel_thread(
 /// the allowance it runs on from its next frames (§12.13 b). `None` for
 /// every other read.
 fn frame_read(
-    read: &ReadOp<NodeRef>,
+    read: &ReadOp<Address>,
     options: &Options,
     state: &SessionState,
     max_frame: u64,
     default_window: (u32, u64),
-) -> Result<(ReadOp<NodeRef>, Option<Budget>), Vec<u8>> {
+) -> Result<(ReadOp<Address>, Option<Budget>), Vec<u8>> {
     match (options, read) {
         (Options::Fetch { budget }, ReadOp::CursorFetch { cursor, .. }) => {
             let Some((window_rows, window_bytes)) = state.cursor_windows.get(cursor) else {
@@ -5658,12 +5729,29 @@ fn request_id_of(payload: &[u8]) -> u64 {
 
 /// A reply's node, on the wire: its reference — 16 bytes, never the slot
 /// (SPEC-02 §12.64 (b)); the reply already names it so.
-fn ack_payload(request_id: u64, reply: &Reply) -> Vec<u8> {
+fn ack_payload(request_id: u64, reply: &Reply, kernel: &Kernel) -> Vec<u8> {
     let reference = |node: &NodeRef| node.0.to_vec();
     let mut t = TlvMap::new();
     t.put_u64(REQUEST_ID, request_id);
     match reply {
-        Reply::Created(node) => t.put(NODE, reference(node)),
+        // `ACK {node, name, path}` (SPEC-02 §12.65): the node by its
+        // reference, the name it took, and the path it has.
+        Reply::Created(node) => {
+            t.put(NODE, reference(node));
+            t.put_str(
+                address_book::NAME,
+                &kernel.name_of(node).unwrap_or_default(),
+            );
+            t.put_str(
+                address_book::PATH,
+                &kernel.path_of(node).unwrap_or_default(),
+            );
+        }
+        // `RENAME_NODE`'s and `MOVE_NODE`'s: `ACK {node, path}`.
+        Reply::Addressed { node, path } => {
+            t.put(NODE, reference(node));
+            t.put_str(address_book::PATH, path);
+        }
         Reply::Edge(id) => t.put_u64(EDGE_ID, *id),
         Reply::Attr { node } => t.put(NODE, reference(node)),
         // DEC-45: the first key written, and how many cells.
@@ -5737,62 +5825,20 @@ fn naming(references: &Arc<ReferenceTable>) -> impl Fn(u32) -> Result<NodeRef, P
     }
 }
 
-/// The boundary's first step on a listener thread (SPEC-02 §12.66): a
-/// handle names a node by its reference — the table says whether a node
-/// holds it; an address names one by its text, a reference's text form among
-/// them (the address book — aliases and paths — is `T-430.25`'s). What does
-/// not resolve is `NOT_FOUND`, naming the address as written; never an empty
-/// answer, never a guess.
-fn resolve_reference(references: &ReferenceTable, handle: &Handle) -> Result<NodeRef, KernelError> {
-    let (reference, as_written) = match handle {
-        Handle::Reference(r) => (Some(*r), r.text()),
-        Handle::Address(a) => (NodeRef::parse_text(a), a.clone()),
-    };
-    reference
-        .filter(|r| references.slot_of(r).is_some())
-        .ok_or_else(|| {
-            KernelError::new(
-                codes::NOT_FOUND,
-                format!("no node has the address `{as_written}`"),
-                format!("the address `{as_written}` names no node"),
-            )
-        })
-}
-
-/// The slot a handle names — `resolve_reference`, then the table.
-fn resolve_handle(references: &ReferenceTable, handle: Handle) -> Result<NodeId, KernelError> {
-    let reference = resolve_reference(references, &handle)?;
-    references.slot_of(&reference).ok_or_else(|| {
-        KernelError::new(
-            codes::NOT_FOUND,
-            format!("no node has the reference {}", reference.text()),
-            "the reference names no node",
-        )
-    })
-}
-
 /// A request's node tag: a handle (SPEC-02 §12.64 (a)); what is not one is
 /// `INVALID_KEY`, naming the tag and what was wrong. The command carries
 /// the reference — the kernel resolves it at its own boundary, before any
 /// check (§12.66) — by [`handle_reference`].
-/// The reference a handle names (SPEC-02 §12.64 (a)): a reference's own; an
-/// address read by its text — a reference's text form today (the address
-/// book — aliases and paths — is `T-430.25`'s). One that is not a
-/// reference's shape is `NOT_FOUND`, naming the address.
-fn handle_reference(handle: &Handle) -> Result<NodeRef, KernelError> {
+/// A handle as the kernel reads it (SPEC-02 §12.66): a reference's text,
+/// or the address as it was written.
+fn handle_address(handle: &Handle) -> Address {
     match handle {
-        Handle::Reference(r) => Ok(*r),
-        Handle::Address(a) => NodeRef::parse_text(a).ok_or_else(|| {
-            KernelError::new(
-                codes::NOT_FOUND,
-                format!("no node has the address `{a}`"),
-                format!("the address `{a}` names no node"),
-            )
-        }),
+        Handle::Reference(r) => Address(r.text()),
+        Handle::Address(a) => Address(a.clone()),
     }
 }
 
-fn node_tag(t: &TlvMap, tag: u16) -> Result<NodeRef, KernelError> {
+fn node_tag(t: &TlvMap, tag: u16) -> Result<Address, KernelError> {
     let bytes = t.get(tag).ok_or_else(|| {
         KernelError::new(
             codes::INVALID_KEY,
@@ -5807,7 +5853,7 @@ fn node_tag(t: &TlvMap, tag: u16) -> Result<NodeRef, KernelError> {
             e.to_string(),
         )
     })?;
-    handle_reference(&handle)
+    Ok(handle_address(&handle))
 }
 
 /// A §7 write command from its TLV payload (tags per `commands::tags`; the
@@ -5816,8 +5862,8 @@ fn node_tag(t: &TlvMap, tag: u16) -> Result<NodeRef, KernelError> {
 fn decode_command(
     frame_type: FrameType,
     payload: &[u8],
-    references: &ReferenceTable,
-) -> Result<Command, KernelError> {
+    resolve: &dyn Fn(&str) -> Result<NodeRef, KernelError>,
+) -> Result<Command<Address>, KernelError> {
     let t = TlvMap::decode_request(payload).map_err(|e| {
         KernelError::new(
             codes::INVALID_KEY,
@@ -5834,8 +5880,10 @@ fn decode_command(
         };
         Key::parse(text).map_err(|e| invalid("", &e.to_string()))
     };
-    // A node is a handle — a reference or an address — resolved at this
-    // boundary, before any check (SPEC-02 §12.64 (a), §12.66).
+    // A node is a handle — a reference or an address (SPEC-02 §12.64 (a)):
+    // the command carries it as it was written, and the kernel resolves it
+    // at its own boundary, in the session's context, before any check
+    // (§12.66).
     let node = |tag: u16| node_tag(&t, tag);
     let text = |tag: u16| t.get_str(tag).unwrap_or("").to_string();
     let command = match frame_type {
@@ -5858,7 +5906,19 @@ fn decode_command(
                     })?)
                 }
             };
+            // The caller's name (SPEC-02 §12.65): absent, the kernel names
+            // the node by its reference.
+            let name = match t.get_str(address_book::NAME) {
+                None => None,
+                Some(name) => Some(Key::parse(name).map_err(|e| {
+                    invalid(
+                        "a name is a key: a lowercase letter, then letters, digits and `_`",
+                        &e.to_string(),
+                    )
+                })?),
+            };
             Command::CreateNode {
+                name,
                 graph: key(wire::GRAPH)?,
                 node_type: key(wire::TYPE_KEY)?,
                 parent,
@@ -5977,10 +6037,11 @@ fn decode_command(
                 }
                 // A node target is given by an address and stored by its
                 // reference (SPEC-01 §19 DEC-70 (3); SPEC-02 §12.66).
-                Some(("node", n)) => GrantTarget::Node(
-                    resolve_reference(references, &Handle::Address(n.to_string()))
-                        .map_err(|e| invalid("GRANT", &e.hint))?,
-                ),
+                // A node target is an address, resolved to the reference the
+                // grant stores (SPEC-01 §19 DEC-70 (3); SPEC-02 §12.66).
+                Some(("node", n)) => {
+                    GrantTarget::Node(resolve(n).map_err(|e| invalid("GRANT", &e.hint))?)
+                }
                 Some(("database", "")) | None if text(wire::GRANT_TARGET) == "database" => {
                     GrantTarget::Database
                 }
@@ -6009,6 +6070,23 @@ fn decode_command(
         }
         // DEC-44: the operator's word on journal time — a command like the
         // Host clock's own, authorized as planning authorizes it.
+        // The address book (SPEC-02 §12.65): a name, a place, an alias.
+        FrameType::RenameNode => Command::RenameNode {
+            node: node(wire::NODE)?,
+            name: key(address_book::NAME)?,
+        },
+        FrameType::MoveNode => Command::MoveNode {
+            node: node(wire::NODE)?,
+            parent: node(wire::PARENT)?,
+        },
+        FrameType::SetAlias => Command::SetAlias {
+            alias: key(address_book::ALIAS)?,
+            node: if t.get(wire::NODE).is_some() {
+                Some(node(wire::NODE)?)
+            } else {
+                None
+            },
+        },
         FrameType::AdvanceTime => Command::AdvanceTime {
             to_us: t
                 .get_u64(op::TO_US)

@@ -38,6 +38,7 @@ fn project(kernel: &mut Kernel, title: &str) -> NodeId {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,

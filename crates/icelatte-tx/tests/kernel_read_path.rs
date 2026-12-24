@@ -49,6 +49,7 @@ fn create(
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent: parent.map(NodeId),
@@ -1885,6 +1886,7 @@ fn t425_history_shows_guard_mirror_and_advance_time_guard_firings_live_and_reope
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("project"),
                 parent: None,

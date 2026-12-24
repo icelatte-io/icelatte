@@ -144,9 +144,10 @@ fn create(
 ) -> NodeRef {
     let reply = Request::CreateNode {
         reference: None,
+        name: None,
         graph: "pm".into(),
         node_type: node_type.into(),
-        parent,
+        parent: parent.map(icelatte_client::Node::from),
         attrs: vec![("title".into(), Value::str(title).expect("a string"))],
     }
     .send_with(session)
@@ -156,7 +157,7 @@ fn create(
 
 fn action(session: &mut icelatte_client::Session<Stream>, node: NodeRef, transition: &str) -> Ack {
     let reply = Request::Action {
-        node,
+        node: node.into(),
         transition: transition.into(),
         actor: Actor::Human,
         payload: None,
@@ -182,7 +183,7 @@ fn append(
         })
         .collect();
     let reply = Request::RowAppend {
-        node,
+        node: node.into(),
         table_set: "task_table".into(),
         rows,
     }
@@ -195,7 +196,10 @@ fn state_over_wire(
     session: &mut icelatte_client::Session<Stream>,
     node: NodeRef,
 ) -> Option<String> {
-    match session.read(TypedRead::Node { node }).expect("NODE_READ") {
+    match session
+        .read(TypedRead::Node { node: node.into() })
+        .expect("NODE_READ")
+    {
         TypedAnswer::Node(read) => read.state,
         other => panic!("NODE_READ answered {other:?}"),
     }
@@ -341,7 +345,7 @@ fn status_answers_the_standing_and_the_session_s_own_facts() {
         .expect("TXN_BEGIN");
     assert_eq!(session.status().expect("STATUS").txn, StandingTxn::Open);
     let failed = Request::Action {
-        node: task,
+        node: task.into(),
         transition: "complete".into(),
         actor: Actor::Human,
         payload: None,
@@ -359,7 +363,7 @@ fn status_answers_the_standing_and_the_session_s_own_facts() {
     );
     // "Ended" is a fact about what runs next: nothing does.
     let behind = Request::AttrSet {
-        node: task,
+        node: task.into(),
         attr: "title".into(),
         value: Value::str("late").expect("a string"),
     }
@@ -824,7 +828,9 @@ fn an_actions_ack_carries_where_it_came_from_what_it_spawned_and_what_it_cancell
     assert_eq!(acted.spawned.len(), 1);
     let spawned = acted.spawned[0];
     match session
-        .read(TypedRead::Node { node: spawned })
+        .read(TypedRead::Node {
+            node: spawned.into(),
+        })
         .expect("NODE_READ")
     {
         TypedAnswer::Node(read) => {
@@ -842,8 +848,8 @@ fn an_actions_ack_carries_where_it_came_from_what_it_spawned_and_what_it_cancell
     for task in [first, second] {
         action(&mut session, task, "start");
         Request::Link {
-            src: project,
-            dst: task,
+            src: project.into(),
+            dst: task.into(),
             kind: icelatte_engine::dispatch::kinds::XOR,
             aux: 0,
             guard: None,
@@ -1021,8 +1027,8 @@ fn t425_wire_advance_time_reports_guard_firing_and_history_shows_it() {
     action(&mut session, src, "start");
     action(&mut session, dst, "start");
     Request::Link {
-        src,
-        dst,
+        src: src.into(),
+        dst: dst.into(),
         kind: kinds::GUARD,
         aux: 0,
         guard: Some(Guard {
@@ -1044,7 +1050,7 @@ fn t425_wire_advance_time_reports_guard_firing_and_history_shows_it() {
     );
     assert_eq!(state_over_wire(&mut session, dst).as_deref(), Some("done"));
 
-    let history = session.history(dst, None).expect("wire HISTORY");
+    let history = session.history(dst.into(), None).expect("wire HISTORY");
     let guard_row = history
         .iter()
         .find(|row| row.kind == "guard_fired")

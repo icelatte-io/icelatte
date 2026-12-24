@@ -103,6 +103,13 @@ impl NodeRef {
         self.0 == [0u8; 16]
     }
 
+    /// A new node's name when its creator gives none (SPEC-01 §19 DEC-70
+    /// (2)): `n` and the reference's 32 lower-case hexadecimal digits — a
+    /// key by §2's grammar, which no sibling of another reference shares.
+    pub fn derived_name(&self) -> String {
+        format!("n{}", self.text().replace('-', ""))
+    }
+
     /// Version 4's layout: the version nibble is `4` and the variant's two
     /// high bits are `10`. A reference in another layout is not one.
     pub fn is_version4(&self) -> bool {

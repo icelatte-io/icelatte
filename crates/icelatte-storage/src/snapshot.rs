@@ -5,7 +5,8 @@
 //!   E u64 | schema_epoch u64 | created_lsn u64 (64 bytes).
 //! - structural arrays: the fixed SoA/CSR ordering per SPEC-03 §3 (see
 //!   [`icelatte_core::arrays::RawArrays`]), then `reference[u8·16·V]` — each
-//!   node's reference (SPEC-03 §9.17 (c); format 2). Cell data never appears
+//!   node's reference (SPEC-03 §9.17 (c); format 2) —, then each node's name,
+//!   `[u32 len][utf8]·V` (SPEC-01 §19 DEC-70 (2)). Cell data never appears
 //!   here — values live exclusively in parts (three-layer truth).
 //! - catalog blob: length-prefixed op-log (deterministic schema-txn
 //!   encoding, `icelatte_schema::opslog`) + deprecation registries + CRC32C.
@@ -192,6 +193,11 @@ pub fn encode_snapshot(
     }
     for r in &raw.reference {
         buf.extend_from_slice(r);
+    }
+    // Each node's name, `[u32 len][utf8]` (SPEC-01 §19 DEC-70 (2)).
+    for name in &raw.name {
+        buf.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        buf.extend_from_slice(name.as_bytes());
     }
 
     // Structural region ends here — its length drives the CRC scopes
@@ -386,6 +392,15 @@ pub fn read_snapshot(path: &Path) -> Result<SnapshotData, SnapshotError> {
     for _ in 0..v {
         reference.push(c.fixed::<16>()?);
     }
+    let mut name = Vec::with_capacity(v);
+    for _ in 0..v {
+        let len = c.u32()? as usize;
+        let bytes = c.take(len)?;
+        let text = std::str::from_utf8(bytes).map_err(|_| SnapshotError::NotASnapshot {
+            reason: "a node's name is not utf-8".into(),
+        })?;
+        name.push(text.into());
+    }
 
     // The structural region ends here — its length drives the CRC scopes.
     let struct_len = c.pos;
@@ -498,6 +513,7 @@ pub fn read_snapshot(path: &Path) -> Result<SnapshotData, SnapshotError> {
             dep_in_tgt,
             edges,
             reference,
+            name,
         },
         catalog_ops: ops,
         catalog_deprecations: deps,

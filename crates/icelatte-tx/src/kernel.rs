@@ -365,6 +365,9 @@ pub struct Kernel {
     /// Every node's reference, by slot — what a surface names a node by
     /// (SPEC-02 §12.64); kept current after every unit applied.
     references: std::sync::Arc<crate::reference::ReferenceTable>,
+    /// The sessions' contexts (SPEC-02 §12.66): in memory, each its
+    /// session's own, gone with [`Kernel::forget_session`].
+    contexts: std::collections::HashMap<u64, crate::state::SessionContext>,
     /// Parsed parts by id — loaded on first read, dropped at checkpoint.
     parts: BTreeMap<u64, Part>,
     /// `(graph, attr id)` → the part that holds the column.
@@ -872,23 +875,39 @@ fn rebuild_derived_prefix(dir: &Path, upto_lsn: u64) -> Result<Vec<(u64, Derived
 /// How a command names a node, and how its reply names one back.
 ///
 /// A caller names a node by its reference ([`NodeRef`]) — every surface does
-/// (SPEC-01 §19 DEC-70 (1)). The kernel's own tests, and nothing else, name
-/// one by its slot ([`NodeId`]): the kernel's locater, resolved to itself.
+/// (SPEC-01 §19 DEC-70 (1)) — or by an address as it is written
+/// ([`Address`]: a reference's text, `@<alias>`, `/a/path`, `./relative`),
+/// resolved in the session's context by one function before any check
+/// (SPEC-02 §12.66). The kernel's own tests, and nothing else, name one by
+/// its slot ([`NodeId`]): the kernel's locater, resolved to itself.
 ///
 /// Both directions read the state the session commands: a session's scratch
 /// while it holds the explicit txn, the live state otherwise — a node a txn
 /// created is named by the commands that follow it in the same txn.
-pub trait NodeArg: Copy + std::fmt::Debug {
+pub trait NodeArg: std::fmt::Debug {
     /// The slot the kernel finds the node by — resolved at the boundary,
     /// before any check (SPEC-02 §12.66).
-    fn slot_in(self, state: &EngineState) -> Result<NodeId, KernelError>;
+    fn slot_in(
+        &self,
+        kernel: &Kernel,
+        session: u64,
+        subject: &Subject,
+    ) -> Result<NodeId, KernelError>;
     /// How a node the kernel found is named back in the reply.
-    fn named_in(slot: NodeId, state: &EngineState) -> Result<Self, KernelError>;
+    fn named_in(slot: NodeId, state: &EngineState) -> Result<Self, KernelError>
+    where
+        Self: Sized;
 }
 
 impl NodeArg for NodeRef {
-    fn slot_in(self, state: &EngineState) -> Result<NodeId, KernelError> {
-        match state.arrays().slot_of(&self) {
+    fn slot_in(
+        &self,
+        kernel: &Kernel,
+        session: u64,
+        _subject: &Subject,
+    ) -> Result<NodeId, KernelError> {
+        let state = kernel.read_state(session);
+        match state.arrays().slot_of(self) {
             Some(slot) if state.arrays().is_alive(slot) => Ok(slot),
             _ => Err(KernelError::new(
                 crate::error::codes::NOT_FOUND,
@@ -904,12 +923,62 @@ impl NodeArg for NodeRef {
 }
 
 impl NodeArg for NodeId {
-    fn slot_in(self, _state: &EngineState) -> Result<NodeId, KernelError> {
-        Ok(self)
+    fn slot_in(
+        &self,
+        _kernel: &Kernel,
+        _session: u64,
+        _subject: &Subject,
+    ) -> Result<NodeId, KernelError> {
+        Ok(*self)
     }
 
     fn named_in(slot: NodeId, _state: &EngineState) -> Result<NodeId, KernelError> {
         Ok(slot)
+    }
+}
+
+/// A node as a surface reads it: an address as written (SPEC-02 §12.66) —
+/// a reference's text, `@<alias>`, an absolute or a relative path — which
+/// the kernel resolves in the session's context, before any check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address(pub String);
+
+impl From<NodeRef> for Address {
+    fn from(reference: NodeRef) -> Self {
+        Address(reference.text())
+    }
+}
+
+impl NodeArg for Address {
+    fn slot_in(
+        &self,
+        kernel: &Kernel,
+        session: u64,
+        subject: &Subject,
+    ) -> Result<NodeId, KernelError> {
+        kernel.resolve_address(session, subject, &self.0)
+    }
+
+    fn named_in(slot: NodeId, state: &EngineState) -> Result<Address, KernelError> {
+        Ok(Address(state.reference_of(slot)?.text()))
+    }
+}
+
+/// A refusal put in terms of what the subject addressed: the reference,
+/// and the path and the alias where they exist (SPEC-02 §12.66) — never an
+/// empty answer, never the slot.
+fn name_by(refused: KernelError, named: &crate::state::Named) -> KernelError {
+    let mut said = format!("node {}", named.reference.text());
+    if let Some(path) = &named.path {
+        said.push_str(&format!(" ({path})"));
+    }
+    if let Some(alias) = &named.alias {
+        said.push_str(&format!(" (@{alias})"));
+    }
+    KernelError {
+        code: refused.code,
+        hint: format!("{} — {said}", refused.hint),
+        detail: refused.detail,
     }
 }
 
@@ -921,6 +990,10 @@ fn name_reply<N: NodeArg>(
     let one = |slot: &NodeId| N::named_in(*slot, state);
     Ok(match reply {
         Reply::Created(node) => Reply::Created(one(&node)?),
+        Reply::Addressed { node, path } => Reply::Addressed {
+            node: one(&node)?,
+            path,
+        },
         Reply::Edge(id) => Reply::Edge(id),
         Reply::Attr { node } => Reply::Attr { node: one(&node)? },
         Reply::Rows {
@@ -1010,6 +1083,7 @@ impl Kernel {
             writer_lock,
             owner,
             references: std::sync::Arc::new(crate::reference::ReferenceTable::new()),
+            contexts: std::collections::HashMap::new(),
             journal_since_checkpoint: 0,
             auto_checkpoints: 0,
             checkpoint_failures: 0,
@@ -1119,6 +1193,7 @@ impl Kernel {
             writer_lock,
             owner,
             references: std::sync::Arc::new(crate::reference::ReferenceTable::new()),
+            contexts: std::collections::HashMap::new(),
             journal_since_checkpoint: 0,
             auto_checkpoints: 0,
             checkpoint_failures: 0,
@@ -1533,6 +1608,134 @@ impl Kernel {
         self.state.reference_of(slot)
     }
 
+    /// The slot an address names — the boundary's first step (SPEC-02
+    /// §12.66): resolved in the session's context, before any check; what
+    /// does not resolve is `NOT_FOUND`, naming the address as written; a
+    /// node the subject may not read is `FORBIDDEN`, by name — its
+    /// reference, and its path and alias where they exist.
+    pub fn resolve_address(
+        &self,
+        session: u64,
+        subject: &Subject,
+        address: &str,
+    ) -> Result<NodeId, KernelError> {
+        let state = self.read_state(session);
+        let named = state.resolve_address(&self.context_of(session), address)?;
+        let slot = state.arrays().slot_of(&named.reference).ok_or_else(|| {
+            KernelError::new(codes::INTERNAL, "", "an address resolved to no node")
+        })?;
+        // A node named by the address book — an alias, a path — is one the
+        // subject may read, or `FORBIDDEN`, by name (§12.66); a reference
+        // names its node whatever the subject may read, and each command
+        // asks its own right of it.
+        if NodeRef::parse_text(address).is_none() {
+            let auth = crate::authz::Authorizer::new(state);
+            auth.require(
+                subject,
+                icelatte_validate::RequiredScope::ReadSubtree,
+                &crate::authz::Resource::Node(slot),
+            )
+            .map_err(|refused| name_by(refused, &named))?;
+        }
+        Ok(slot)
+    }
+
+    /// The node's name (SPEC-01 §19 DEC-70 (2)).
+    pub fn name_of(&self, reference: &NodeRef) -> Result<String, KernelError> {
+        Ok(self
+            .state
+            .arrays()
+            .name_of(self.slot_of(reference)?)
+            .to_string())
+    }
+
+    /// The node's path — `/<graph>/<root>/…/<name>` — derived and never
+    /// stored (SPEC-02 §12.66).
+    pub fn path_of(&self, reference: &NodeRef) -> Result<String, KernelError> {
+        self.state.path_of(self.slot_of(reference)?)
+    }
+
+    /// The alias of a node, if one names it (SPEC-01 §19 DEC-70 (3)).
+    pub fn alias_of(&self, reference: &NodeRef) -> Option<&str> {
+        self.state.alias_of(reference)
+    }
+
+    /// The session's context (SPEC-02 §12.66), its entries in key order:
+    /// the session's own, in memory, kept by a reattached session and gone
+    /// when the session ends.
+    pub fn context_of(&self, session: u64) -> crate::state::SessionContext {
+        self.contexts.get(&session).cloned().unwrap_or_default()
+    }
+
+    /// `CONTEXT` (SPEC-02 §12.66): with neither a key nor a value, the whole
+    /// context; with a key alone, that entry — an unset key is `NOT_FOUND`,
+    /// naming it; with both, the value is set — `root`'s is an address,
+    /// resolved as it is set — and the entry comes back.
+    pub fn context(
+        &mut self,
+        session: u64,
+        key: Option<&Key>,
+        value: Option<&str>,
+    ) -> Result<Vec<(String, String)>, KernelError> {
+        let context = self.contexts.entry(session).or_default();
+        let (Some(key), value) = (key, value) else {
+            return Ok(context.entries());
+        };
+        if key.is_reserved() {
+            return Err(KernelError::new(
+                codes::INVALID_KEY,
+                format!("`{key}` is a reserved word of the command grammar"),
+                "a context's key stands outside the introducers".to_string(),
+            ));
+        }
+        let Some(value) = value else {
+            return context
+                .entries()
+                .into_iter()
+                .find(|(k, _)| k == key.as_str())
+                .map(|entry| vec![entry])
+                .ok_or_else(|| {
+                    KernelError::new(
+                        codes::NOT_FOUND,
+                        format!("the context holds no `{key}`"),
+                        format!("the key `{key}` was never set in this session"),
+                    )
+                });
+        };
+        // `root` names the base of a relative path: an address, resolved as
+        // it is set — one that does not resolve is `NOT_FOUND`, as any
+        // command's is.
+        let base = if key.as_str() == crate::state::CONTEXT_ROOT {
+            Some(self.state.resolve_address(context, value)?.reference)
+        } else {
+            None
+        };
+        context.set(key.as_str().to_string(), value.to_string(), base);
+        Ok(context.entries())
+    }
+
+    /// A node the base of a session's context named is gone: that base is
+    /// the Database's root again (SPEC-02 §12.66). Called once a unit that
+    /// deleted nodes is committed.
+    fn sweep_contexts(&mut self) {
+        let alive = |reference: &NodeRef| {
+            self.state
+                .arrays()
+                .slot_of(reference)
+                .is_some_and(|slot| self.state.arrays().is_alive(slot))
+        };
+        for context in self.contexts.values_mut() {
+            if context.base().is_some_and(|base| !alive(&base)) {
+                context.base_gone();
+            }
+        }
+    }
+
+    /// The session ended: its context goes with it (SPEC-02 §12.66).
+    pub fn forget_session(&mut self, session: u64) {
+        self.contexts.remove(&session);
+    }
+
     /// The slot a reference names — the boundary's first step (SPEC-02
     /// §12.66): a reference no node was given, or one whose node is deleted,
     /// is `NOT_FOUND`, naming the reference.
@@ -1754,6 +1957,55 @@ impl Kernel {
         self.execute_with(session, subject, cmd)
     }
 
+    /// [`Self::execute`] for a command that names its nodes by addresses as
+    /// they are written ([`Address`]) — what a surface reads —, answered by
+    /// references alone: every address is resolved in the session's context,
+    /// before any check (SPEC-02 §12.66).
+    pub fn execute_addressed(
+        &mut self,
+        session: u64,
+        subject: &Subject,
+        cmd: &Command<Address>,
+    ) -> Result<Reply, KernelError> {
+        self.execute_named(session, subject, cmd)
+    }
+
+    /// [`Self::read_as`] for a read that names its nodes by addresses as
+    /// they are written ([`Address`]).
+    pub fn read_addressed(
+        &mut self,
+        session: u64,
+        subject: &Subject,
+        read: &Read<Address>,
+    ) -> Result<ReadReply, KernelError> {
+        self.owner_or_internal()?;
+        let read = self.resolve_read(read, session, subject)?;
+        self.read_counted(session, subject, &read)
+    }
+
+    /// A command whose nodes are named by `N`, resolved at the boundary and
+    /// answered by references.
+    fn execute_named<N: NodeArg>(
+        &mut self,
+        session: u64,
+        subject: &Subject,
+        cmd: &Command<N>,
+    ) -> Result<Reply, KernelError> {
+        self.owner_or_internal()?;
+        let kind = OpKind::of(cmd);
+        if let Some(failed) = self.txns_ended.get(&session) {
+            self.metrics.count(kind, Outcome::Refused);
+            return Err(ended_refusal(failed, ENDS_BEFORE_ANOTHER_COMMAND));
+        }
+        let in_txn = self.in_txn(session);
+        let reply = self
+            .resolve(cmd, session, subject)
+            .and_then(|resolved| self.execute_inner(session, subject, &resolved))
+            .and_then(|reply| name_reply::<NodeRef>(reply, self.read_state(session)));
+        self.counted(session, kind, in_txn, &reply)?;
+        reply
+    }
+
     fn execute_with<N: NodeArg>(
         &mut self,
         session: u64,
@@ -1768,17 +2020,29 @@ impl Kernel {
         }
         let in_txn = self.in_txn(session);
         let reply = self
-            .resolve(cmd, session)
+            .resolve(cmd, session, subject)
             .and_then(|resolved| self.execute_inner(session, subject, &resolved))
             .and_then(|reply| name_reply::<N>(reply, self.read_state(session)));
-        // DEC-53: any refusal while the session's explicit txn is open ends
-        // it — a denial, a failed plan, the record limit, a command that
-        // never joins one — and it stays ended until the session ends it by
-        // name. At every reach distance the same sequence means the same.
+        self.counted(session, kind, in_txn, &reply)?;
+        reply
+    }
+
+    /// What becomes of a command once the kernel answered it (DEC-53): any
+    /// refusal while the session's explicit txn is open ends it — a denial,
+    /// a failed plan, the record limit, a command that never joins one — and
+    /// it stays ended until the session ends it by name. At every reach
+    /// distance the same sequence means the same.
+    fn counted<N: NodeArg>(
+        &mut self,
+        session: u64,
+        kind: OpKind,
+        in_txn: bool,
+        reply: &Result<Reply<N>, KernelError>,
+    ) -> Result<(), KernelError> {
         if in_txn && reply.is_err() {
             self.end_failed_txn(session, format!("a failed {}", kind.name()));
         }
-        match &reply {
+        match reply {
             Ok(_) => {
                 if let Some(open) = self.txn.as_mut().filter(|open| open.session == session) {
                     open.joined.push(kind);
@@ -1788,7 +2052,7 @@ impl Kernel {
             }
             Err(_) => self.metrics.count(kind, Outcome::Refused),
         }
-        reply
+        Ok(())
     }
 
     /// A command as the kernel finds its nodes: every one by the slot its
@@ -1797,22 +2061,38 @@ impl Kernel {
         &self,
         cmd: &Command<N>,
         session: u64,
+        subject: &Subject,
     ) -> Result<Command<NodeId>, KernelError> {
-        let state = self.read_state(session);
-        let slot = |node: &N| node.slot_in(state);
+        let slot = |node: &N| node.slot_in(self, session, subject);
         Ok(match cmd {
             Command::CreateNode {
                 graph,
                 node_type,
                 parent,
                 reference,
+                name,
                 attrs,
             } => Command::CreateNode {
                 graph: graph.clone(),
                 node_type: node_type.clone(),
-                parent: parent.map(|p| slot(&p)).transpose()?,
+                parent: parent.as_ref().map(slot).transpose()?,
                 reference: *reference,
+                name: name.clone(),
                 attrs: attrs.clone(),
+            },
+            Command::RenameNode { node, name } => Command::RenameNode {
+                node: slot(node)?,
+                name: name.clone(),
+            },
+            Command::MoveNode { node, parent } => Command::MoveNode {
+                node: slot(node)?,
+                parent: slot(parent)?,
+            },
+            // An alias names its node, or none: an address that names none
+            // is the removal's to refuse.
+            Command::SetAlias { alias, node } => Command::SetAlias {
+                alias: alias.clone(),
+                node: node.as_ref().map(slot).transpose()?,
             },
             Command::DeleteNode { node, cascade } => Command::DeleteNode {
                 node: slot(node)?,
@@ -2186,6 +2466,9 @@ impl Kernel {
         let applied = apply_unit(&mut self.state, &records, &lsns.records, Some(lsns.last));
         // Every reference the unit gave is published with it.
         self.sync_references();
+        // A base whose node a unit of this commit deleted goes back to the
+        // Database's root (SPEC-02 §12.66).
+        self.sweep_contexts();
         // The unit's own propagation: the state's steps are cumulative, the
         // metrics take what this unit added.
         let workload = self.state.workload();
@@ -2393,7 +2676,7 @@ impl Kernel {
         read: &Read<N>,
     ) -> Result<ReadReply, KernelError> {
         self.owner_or_internal()?;
-        let read = self.resolve_read(read, session)?;
+        let read = self.resolve_read(read, session, subject)?;
         self.read_counted(session, subject, &read)
     }
 
@@ -2403,8 +2686,9 @@ impl Kernel {
         &self,
         read: &Read<N>,
         session: u64,
+        subject: &Subject,
     ) -> Result<Read<NodeId>, KernelError> {
-        let slot = |node: &N| node.slot_in(self.read_state(session));
+        let slot = |node: &N| node.slot_in(self, session, subject);
         let selector = |selector: &Selector<N>| -> Result<Selector<NodeId>, KernelError> {
             Ok(match selector {
                 Selector::<N>::All => Selector::<NodeId>::All,
@@ -2439,7 +2723,7 @@ impl Kernel {
                 at_epoch,
             } => Read::Snapshot {
                 graph: graph.clone(),
-                subtree: subtree.map(|n| slot(&n)).transpose()?,
+                subtree: subtree.as_ref().map(slot).transpose()?,
                 at_epoch: *at_epoch,
             },
             Read::NodeRead { node } => Read::NodeRead { node: slot(node)? },

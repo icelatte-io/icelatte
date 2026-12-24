@@ -44,6 +44,7 @@ fn create(
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent: parent.map(NodeId),
@@ -181,6 +182,7 @@ fn wpt_5_2_txn_atomicity_none_applied_and_error_names_the_failing_command() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("no_such_type"),
                 parent: Some(project),
@@ -1071,6 +1073,7 @@ fn structure_refusals_follow_the_hint_law() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("subtask"),
                 parent: Some(project),
@@ -1087,6 +1090,7 @@ fn structure_refusals_follow_the_hint_law() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("task"),
                 parent: None,
@@ -1102,6 +1106,7 @@ fn structure_refusals_follow_the_hint_law() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("no_graph"),
                 node_type: key("project"),
                 parent: None,
@@ -1363,6 +1368,7 @@ fn ed_96_create_node_with_nonexistent_or_deleted_parent_is_not_found_never_a_pan
                 &subject(),
                 &Command::CreateNode {
                     reference: None,
+                    name: None,
                     graph: key("pm"),
                     node_type: key("task"),
                     parent: Some(NodeId(bad)),
@@ -1391,6 +1397,7 @@ fn ed_96_create_node_with_nonexistent_or_deleted_parent_is_not_found_never_a_pan
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key("task"),
                 parent: Some(project),

@@ -318,6 +318,238 @@ pub type Staging = BTreeMap<(u32, u16), BTreeMap<u64, (u64, Value)>>;
 /// reference.
 pub type ReferenceSource = std::sync::Arc<dyn Fn(u64) -> Result<NodeRef, String> + Send + Sync>;
 
+/// `ALREADY_EXISTS` for a name a node of the group holds (SPEC-01 §19
+/// DEC-70 (2)): the hint names the holder.
+fn name_held(name: &str, holder: &NodeRef) -> KernelError {
+    KernelError::new(
+        codes::ALREADY_EXISTS,
+        format!("the name `{name}` is held by the node {holder}"),
+        format!("node {holder} is named `{name}` in this group already"),
+    )
+}
+
+/// A session's context (SPEC-02 §12.66): named values that live in memory
+/// and belong to the session alone — nothing stored or checked depends on
+/// them, and one command reads one of them: the resolution of a relative
+/// path, which reads `root`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionContext {
+    /// The entries in key order, as they were set.
+    entries: BTreeMap<String, String>,
+    /// The base a relative path is read against: the node `root` names,
+    /// resolved when it was set; the Database's root — no node — when none
+    /// was.
+    base: Option<NodeRef>,
+}
+
+impl SessionContext {
+    /// The entries, in key order.
+    pub fn entries(&self) -> Vec<(String, String)> {
+        self.entries
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    }
+
+    /// The base a relative path is read against: `None` is the Database's
+    /// root.
+    pub fn base(&self) -> Option<NodeRef> {
+        self.base
+    }
+
+    pub fn set(&mut self, key: String, value: String, base: Option<NodeRef>) {
+        if key == CONTEXT_ROOT {
+            self.base = base;
+        }
+        self.entries.insert(key, value);
+    }
+
+    /// The node the base names is gone: the base is the Database's root
+    /// again, and the entry that set it goes with it (SPEC-02 §12.66).
+    pub fn base_gone(&mut self) {
+        self.base = None;
+        self.entries.remove(CONTEXT_ROOT);
+    }
+}
+
+/// The context's key that names the base of a relative path (SPEC-02
+/// §12.66; DEC-71 (1)).
+pub const CONTEXT_ROOT: &str = "root";
+
+/// Where a path has got to: the Database's root — no node —, a graph, or a
+/// node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Database,
+    Graph(GraphId),
+    Node(NodeId),
+}
+
+/// An address as a command writes it (SPEC-02 §12.66), and what resolved
+/// it: the reference, and the node's path and alias where they exist — what
+/// a refusal names it by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub reference: NodeRef,
+    pub path: Option<String>,
+    pub alias: Option<String>,
+}
+
+impl EngineState {
+    /// The alias of a node, if one names it (SPEC-01 §19 DEC-70 (3)).
+    pub fn alias_of(&self, reference: &NodeRef) -> Option<&str> {
+        self.aliases
+            .iter()
+            .find(|(_, named)| **named == *reference)
+            .map(|(alias, _)| alias.as_str())
+    }
+
+    /// The node an alias names, if one does.
+    pub fn node_of_alias(&self, alias: &str) -> Option<NodeRef> {
+        self.aliases.get(alias).copied()
+    }
+
+    /// One function resolves an address to a reference (SPEC-02 §12.66): by
+    /// the first character, then by shape — `@` an alias, `/` an absolute
+    /// path, `.` a relative one, anything else a reference if it has the
+    /// shape of one and a relative path otherwise. A relative path is read
+    /// against the context's base, the Database's root when none was set.
+    /// What does not resolve is `NOT_FOUND`, naming the address as written;
+    /// what is not the grammar's is `INVALID_KEY`, naming what was wrong.
+    pub fn resolve_address(
+        &self,
+        context: &SessionContext,
+        address: &str,
+    ) -> Result<Named, KernelError> {
+        let not_found = |what: &str| {
+            KernelError::new(
+                codes::NOT_FOUND,
+                format!("no node has the address `{address}`"),
+                format!("the address `{address}` names no node: {what}"),
+            )
+        };
+        let invalid = |what: &str| {
+            KernelError::new(
+                codes::INVALID_KEY,
+                format!("`{address}` is not an address"),
+                format!("{what} — an address is a reference, `@<alias>`, `/…` or `.…`"),
+            )
+        };
+        let at = |place: Place| -> Result<Named, KernelError> {
+            match place {
+                Place::Node(slot) if self.arrays().is_alive(slot) => {
+                    let reference = self.reference_of(slot)?;
+                    Ok(Named {
+                        path: Some(self.path_of(slot)?),
+                        alias: self.alias_of(&reference).map(str::to_string),
+                        reference,
+                    })
+                }
+                Place::Node(_) => Err(not_found("its node is deleted")),
+                Place::Graph(_) => Err(not_found("a graph is no node")),
+                Place::Database => Err(not_found("the Database's root is no node")),
+            }
+        };
+        // A reference by its shape, before a path is tried.
+        if let Some(reference) = NodeRef::parse_text(address) {
+            return match self.arrays().slot_of(&reference) {
+                Some(slot) if self.arrays().is_alive(slot) => at(Place::Node(slot)),
+                // A reference names no node as a reference, said so (SPEC-02
+                // §12.64): the wording of every surface's refusal of one.
+                _ => Err(KernelError::new(
+                    codes::NOT_FOUND,
+                    format!("no node has the reference {reference}"),
+                    format!("the reference `{reference}` names no live node"),
+                )),
+            };
+        }
+        if let Some(alias) = address.strip_prefix('@') {
+            Key::parse(alias).map_err(|_| {
+                invalid(
+                    "an alias is `@` and a key: a lowercase letter, then letters, digits and `_`",
+                )
+            })?;
+            return match self.aliases.get(alias) {
+                Some(reference) => {
+                    let slot = self
+                        .arrays()
+                        .slot_of(reference)
+                        .ok_or_else(|| not_found("the node the alias named is gone"))?;
+                    let mut named = at(Place::Node(slot))?;
+                    named.alias = Some(alias.to_string());
+                    Ok(named)
+                }
+                None => Err(not_found("no node has the alias")),
+            };
+        }
+        // Anything else is a relative path (a bare one begins with a graph's
+        // key under the Database's root, or with a name under a base).
+        let absolute = address.starts_with('/');
+        let segments: Vec<&str> = address[usize::from(absolute)..].split('/').collect();
+        let mut place = match (absolute, context.base()) {
+            (true, _) => Place::Database,
+            // A base whose node is gone is the Database's root (SPEC-02
+            // §12.66).
+            (false, Some(base)) => match self.arrays().slot_of(&base) {
+                Some(slot) if self.arrays().is_alive(slot) => Place::Node(slot),
+                _ => Place::Database,
+            },
+            (false, None) => Place::Database,
+        };
+        for segment in &segments {
+            match *segment {
+                // `/` alone is the Database's root, which is no node; a
+                // path has no empty segment.
+                "" if segments.len() == 1 && absolute => {}
+                "" => return Err(invalid("a path has no empty segment")),
+                "." => {}
+                // Above a root node `..` stays at that root; above the
+                // Database's root it stays there.
+                ".." => {
+                    if let Place::Node(node) = place {
+                        place = Place::Node(self.arrays().parent_of(node).unwrap_or(node));
+                    }
+                }
+                key => match place {
+                    // Under the Database's root a path begins with a
+                    // graph's key.
+                    Place::Database => {
+                        let key = Key::parse(key).map_err(|_| {
+                            invalid("under the Database's root a path begins with a graph's key")
+                        })?;
+                        place = self
+                            .schema
+                            .graph_ids()
+                            .get(&key)
+                            .map(|&id| Place::Graph(GraphId(id)))
+                            .ok_or_else(|| not_found("no graph of that key"))?;
+                    }
+                    Place::Graph(graph) => {
+                        Key::parse(key).map_err(|_| {
+                            invalid("a path's segments are names, by the key grammar")
+                        })?;
+                        place = Place::Node(
+                            self.arrays()
+                                .root_named(graph, key)
+                                .ok_or_else(|| not_found("no root of that name in the graph"))?,
+                        );
+                    }
+                    Place::Node(node) => {
+                        Key::parse(key).map_err(|_| {
+                            invalid("a path's segments are names, by the key grammar")
+                        })?;
+                        place =
+                            Place::Node(self.arrays().child_named(node, key).ok_or_else(|| {
+                                not_found("no child of that name under the base")
+                            })?);
+                    }
+                },
+            }
+        }
+        at(place)
+    }
+}
+
 /// A seeded source of references — the determinism oracle's (SFT-1.4): the
 /// reference at one position is a function of the seed and the position, the
 /// same on every machine; the positions count up with each draw and never
@@ -382,6 +614,10 @@ pub struct EngineState {
     /// Views of the declared IndexDefs — derived, rebuilt by the same
     /// mutation path that replay runs.
     indices: IndexStore,
+    /// The address book's aliases: an alias names exactly one live node
+    /// (SPEC-01 §19 DEC-70 (3)) — a view, rebuilt from the journal as every
+    /// view is.
+    aliases: BTreeMap<String, NodeRef>,
     /// Nodes the unit so far changed (structure, state or cells); their index
     /// entries are re-derived when the unit ends.
     touched: BTreeSet<u32>,
@@ -477,6 +713,7 @@ impl EngineState {
             reference_source: os_reference_source(),
             work: Workload::default(),
             indices: IndexStore::default(),
+            aliases: BTreeMap::new(),
             touched: BTreeSet::new(),
             derived: Vec::new(),
             derived_from: 1,
@@ -737,6 +974,75 @@ impl EngineState {
                 );
                 (checked, v)
             }
+            Command::RenameNode { node, .. } => {
+                let mut checked = Checked::empty("RENAME_NODE");
+                let v = check(
+                    &auth,
+                    subject,
+                    &mut checked,
+                    S::WriteStructure,
+                    Resource::Node(*node),
+                );
+                (checked, v)
+            }
+            Command::MoveNode { node, parent, .. } => {
+                // Both parents — the one that loses a child and the one that
+                // gains it — and the node (SPEC-02 §12.65).
+                let mut checked = Checked::empty("MOVE_NODE");
+                let losing = self.arrays().parent_of(*node);
+                let v = check(
+                    &auth,
+                    subject,
+                    &mut checked,
+                    S::WriteStructure,
+                    Resource::Node(*node),
+                )
+                .and_then(|_| match losing {
+                    Some(losing) if losing != *parent => check(
+                        &auth,
+                        subject,
+                        &mut checked,
+                        S::WriteStructure,
+                        Resource::Node(losing),
+                    ),
+                    _ => Ok(()),
+                })
+                .and_then(|_| {
+                    check(
+                        &auth,
+                        subject,
+                        &mut checked,
+                        S::WriteStructure,
+                        Resource::Node(*parent),
+                    )
+                });
+                (checked, v)
+            }
+            Command::SetAlias { alias, node } => {
+                // Setting or moving an alias takes `write_structure` on the
+                // node it names; removing one, on the node it named.
+                let mut checked = Checked::empty("SET_ALIAS");
+                let named = node.or_else(|| {
+                    self.aliases
+                        .get(alias.as_str())
+                        .and_then(|r| self.arrays().slot_of(r))
+                });
+                let v = match named {
+                    Some(named) => check(
+                        &auth,
+                        subject,
+                        &mut checked,
+                        S::WriteStructure,
+                        Resource::Node(named),
+                    ),
+                    None => Err(KernelError::new(
+                        codes::NOT_FOUND,
+                        format!("no node has the alias `{alias}`"),
+                        format!("the alias `{alias}` names no node"),
+                    )),
+                };
+                (checked, v)
+            }
             Command::Link { src, dst, .. } => {
                 let mut checked = Checked::empty("LINK");
                 let v = check(
@@ -888,9 +1194,13 @@ impl EngineState {
                 node_type,
                 parent,
                 reference,
+                name,
                 attrs,
-            } => self.plan_create_node(graph, node_type, *parent, *reference, attrs),
+            } => self.plan_create_node(graph, node_type, *parent, *reference, name.as_ref(), attrs),
             Command::DeleteNode { node, cascade } => self.plan_delete_node(*node, *cascade),
+            Command::RenameNode { node, name } => self.plan_rename_node(*node, name),
+            Command::MoveNode { node, parent } => self.plan_move_node(*node, *parent),
+            Command::SetAlias { alias, node } => self.plan_set_alias(alias, *node),
             Command::Link {
                 src,
                 dst,
@@ -1163,6 +1473,7 @@ impl EngineState {
         node_type: &Key,
         parent: Option<NodeId>,
         reference: Option<NodeRef>,
+        name: Option<&Key>,
         attrs: &[(Key, Value)],
     ) -> Result<Planned, KernelError> {
         let graphs = self.schema.graph_ids();
@@ -1241,12 +1552,13 @@ impl EngineState {
         let initial = self.initial_state_key(node_type)?;
         let id = self.machine().peek_next_node_id();
         let reference = self.new_reference(reference)?;
+        let name = self.name_for_new(parent, GraphId(graph_id), reference, name)?;
         let mut records = vec![Record::new(RecordData::AddVertex {
             node: reference,
             parent: parent.map(|p| self.reference_of(p)).transpose()?,
             graph: graph_id,
             node_type: node_type.clone(),
-            name: Self::derived_name(&reference),
+            name,
             authored: Author::User,
         })];
         for (attr, value) in attrs {
@@ -1285,6 +1597,210 @@ impl EngineState {
                 None => format!("type `{child_type}` is a root type — create it without a parent"),
             };
             KernelError::new(codes::CONTAINMENT, hint, v.reason)
+        })
+    }
+
+    /// The name a creation takes (SPEC-01 §19 DEC-70 (2)): the caller's, or
+    /// `n` and the reference's digits; never a reserved word of the command
+    /// grammar (SPEC-02 §12.67 (8)), and never one a node of the same group
+    /// holds — a sibling, or for a root another root of the graph.
+    fn name_for_new(
+        &self,
+        parent: Option<NodeId>,
+        graph: GraphId,
+        reference: NodeRef,
+        given: Option<&Key>,
+    ) -> Result<String, KernelError> {
+        if let Some(given) = given {
+            Self::check_name(given)?;
+        }
+        let name = given.map_or_else(|| reference.derived_name(), |k| k.as_str().to_string());
+        let holder = match parent {
+            Some(parent) => self.arrays().child_named(parent, &name),
+            None => self.arrays().root_named(graph, &name),
+        };
+        if let Some(holder) = holder {
+            return Err(name_held(&name, &self.reference_of(holder)?));
+        }
+        Ok(name)
+    }
+
+    /// A name outside the key grammar is refused where it is parsed
+    /// (`Key::parse`); one of the command grammar's introducers here.
+    fn check_name(name: &Key) -> Result<(), KernelError> {
+        if name.is_reserved() {
+            return Err(KernelError::new(
+                codes::INVALID_KEY,
+                format!("`{name}` is a reserved word of the command grammar"),
+                format!(
+                    "a node's name and an alias stand outside: {}",
+                    icelatte_schema::key::RESERVED_WORDS.join(", ")
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The key of a graph by its id.
+    fn graph_key_of(&self, graph: GraphId) -> Result<String, KernelError> {
+        self.schema
+            .graph_ids()
+            .iter()
+            .find(|(_, id)| **id == graph.0)
+            .map(|(key, _)| key.as_str().to_string())
+            .ok_or_else(|| {
+                KernelError::new(
+                    codes::INTERNAL,
+                    "",
+                    "a node of a graph the catalog does not hold",
+                )
+            })
+    }
+
+    /// The node's path — `/<graph>/<root>/…/<name>` — derived and never
+    /// stored (SPEC-02 §12.66).
+    pub fn path_of(&self, node: NodeId) -> Result<String, KernelError> {
+        self.type_key_of(node)?;
+        let arrays = self.arrays();
+        let key = self.graph_key_of(arrays.graph_of(node))?;
+        let mut segments = Vec::new();
+        let mut at = Some(node);
+        while let Some(here) = at {
+            segments.push(arrays.name_of(here).to_string());
+            at = arrays.parent_of(here);
+        }
+        segments.reverse();
+        Ok(format!("/{key}/{}", segments.join("/")))
+    }
+
+    /// `RENAME_NODE` (SPEC-02 §12.65): a new name, free in the node's group;
+    /// the record carries the reference and the name.
+    fn plan_rename_node(&self, node: NodeId, name: &Key) -> Result<Planned, KernelError> {
+        self.type_key_of(node)?;
+        Self::check_name(name)?;
+        let arrays = self.arrays();
+        let holder = match arrays.parent_of(node) {
+            Some(parent) => arrays.child_named(parent, name.as_str()),
+            None => arrays.root_named(arrays.graph_of(node), name.as_str()),
+        };
+        if let Some(holder) = holder
+            && holder != node
+        {
+            return Err(name_held(name.as_str(), &self.reference_of(holder)?));
+        }
+        // The path the node has once renamed: its parent's, then the name.
+        let mut path = match arrays.parent_of(node) {
+            Some(parent) => self.path_of(parent)?,
+            None => format!("/{}", self.graph_key_of(arrays.graph_of(node))?),
+        };
+        path.push('/');
+        path.push_str(name.as_str());
+        Ok(Planned {
+            records: vec![Record::new(RecordData::RenameNode {
+                node: self.reference_of(node)?,
+                name: name.as_str().to_string(),
+            })],
+            reply: Reply::Addressed { node, path },
+        })
+    }
+
+    /// `MOVE_NODE` (SPEC-02 §12.65): checked as a creation under the new
+    /// parent is, and for a parent that is the node or lies below it.
+    fn plan_move_node(&self, node: NodeId, parent: NodeId) -> Result<Planned, KernelError> {
+        let node_type = self.type_key_of(node)?;
+        let parent_type = self.type_key_of(parent)?;
+        let arrays = self.arrays();
+        if arrays.graph_of(node) != arrays.graph_of(parent) {
+            return Err(KernelError::new(
+                codes::CONTAINMENT,
+                format!(
+                    "a node stays in its graph: `{}` is of another",
+                    self.reference_of(parent)?.text()
+                ),
+                format!(
+                    "node {} and parent {} are of two graphs; a composition edge stays inside its graph",
+                    self.reference_of(node)?.text(),
+                    self.reference_of(parent)?.text()
+                ),
+            ));
+        }
+        if self.subtree_of(node).contains(&parent) {
+            return Err(KernelError::new(
+                codes::CYCLE,
+                format!(
+                    "node {} cannot lie under itself or below itself",
+                    self.reference_of(node)?.text()
+                ),
+                format!(
+                    "parent {} is the node or lies below it",
+                    self.reference_of(parent)?.text()
+                ),
+            ));
+        }
+        let declared = self
+            .schema
+            .catalog
+            .node_types
+            .get(&node_type)
+            .and_then(|t| t.parent_type.clone());
+        Self::containment(&node_type, declared.as_ref(), &parent_type)?;
+        let name = arrays.name_of(node);
+        if let Some(holder) = arrays.child_named(parent, name)
+            && holder != node
+        {
+            return Err(name_held(name, &self.reference_of(holder)?));
+        }
+        let mut path = self.path_of(parent)?;
+        path.push('/');
+        path.push_str(name);
+        Ok(Planned {
+            records: vec![Record::new(RecordData::MoveNode {
+                node: self.reference_of(node)?,
+                parent: self.reference_of(parent)?,
+            })],
+            reply: Reply::Addressed { node, path },
+        })
+    }
+
+    /// `SET_ALIAS` (SPEC-02 §12.65): set on the node, or moved to it — a
+    /// node holds at most one alias —; without a node, removed.
+    fn plan_set_alias(&self, alias: &Key, node: Option<NodeId>) -> Result<Planned, KernelError> {
+        Self::check_name(alias)?;
+        let Some(node) = node else {
+            if !self.aliases.contains_key(alias.as_str()) {
+                return Err(KernelError::new(
+                    codes::NOT_FOUND,
+                    format!("no node has the alias `{alias}`"),
+                    format!("the alias `{alias}` names no node"),
+                ));
+            }
+            return Ok(Planned {
+                records: vec![Record::new(RecordData::SetAlias {
+                    alias: alias.as_str().to_string(),
+                    node: None,
+                })],
+                reply: Reply::Ok,
+            });
+        };
+        self.type_key_of(node)?;
+        let reference = self.reference_of(node)?;
+        if let Some((held, _)) = self
+            .aliases
+            .iter()
+            .find(|(held, named)| **named == reference && held.as_str() != alias.as_str())
+        {
+            return Err(KernelError::new(
+                codes::ALREADY_EXISTS,
+                format!("the node {reference} has the alias `{held}` already"),
+                "a node holds at most one alias; remove it first, or move that one".to_string(),
+            ));
+        }
+        Ok(Planned {
+            records: vec![Record::new(RecordData::SetAlias {
+                alias: alias.as_str().to_string(),
+                node: Some(reference),
+            })],
+            reply: Reply::Ok,
         })
     }
 
@@ -2487,7 +3003,7 @@ impl EngineState {
                 parent,
                 graph,
                 node_type,
-                name: _,
+                name,
                 authored,
             } => {
                 if *authored == Author::Engine {
@@ -2534,12 +3050,13 @@ impl EngineState {
                     Some(p) => Some(self.slot_of(p)?),
                 };
                 let made = match parent_slot {
-                    None => self
-                        .prop
-                        .machine
-                        .arrays
-                        .add_root(GraphId(*graph), code, *node),
-                    Some(p) => self.prop.machine.arrays.add_child(p, code, *node),
+                    None => {
+                        self.prop
+                            .machine
+                            .arrays
+                            .add_root_as(GraphId(*graph), code, *node, name)
+                    }
+                    Some(p) => self.prop.machine.arrays.add_child_as(p, code, *node, name),
                 }
                 .map_err(|e| invariant(format!("vertex creation failed after sequencing: {e}")))?;
                 self.prop
@@ -2591,7 +3108,51 @@ impl EngineState {
                     parent,
                     None,
                 ));
+                // The node's alias goes with it: an alias names a live node.
+                let reference = self.arrays().reference_of(node);
+                if let Some(reference) = reference {
+                    self.aliases.retain(|_, named| *named != reference);
+                }
             }
+            RecordData::RenameNode { node, name } => {
+                let node = self.slot_of(node)?;
+                self.prop
+                    .machine
+                    .arrays
+                    .rename(node, name)
+                    .map_err(|e| invariant(format!("RENAME_NODE {} failed: {e}", node.0)))?;
+            }
+            RecordData::MoveNode { node, parent } => {
+                let node = self.slot_of(node)?;
+                let parent = self.slot_of(parent)?;
+                let before = self.arrays().parent_of(node);
+                self.prop
+                    .machine
+                    .arrays
+                    .move_under(node, parent)
+                    .map_err(|e| invariant(format!("MOVE_NODE {} failed: {e}", node.0)))?;
+                // A child leaves one parent for another: both parents'
+                // aggregations are read again, as at a creation and a delete.
+                if let Some(before) = before
+                    && before != parent
+                {
+                    self.regate.insert(before);
+                    self.prop.mark_aggregation(before);
+                }
+                self.regate.insert(parent);
+                self.prop.mark_aggregation(parent);
+            }
+            RecordData::SetAlias { alias, node } => match node {
+                Some(node) => {
+                    self.slot_of(node)?;
+                    // An alias names one node: it leaves the one it named.
+                    self.aliases.retain(|_, named| named != node);
+                    self.aliases.insert(alias.clone(), *node);
+                }
+                None => {
+                    self.aliases.remove(alias);
+                }
+            },
             RecordData::AddEdge {
                 edge,
                 src,
@@ -3094,11 +3655,21 @@ impl EngineState {
         let mut nodes = BTreeSet::new();
         for rec in records {
             match &rec.data {
-                RecordData::AddVertex { node, .. } | RecordData::DelVertex { node } => {
+                RecordData::AddVertex { node, .. }
+                | RecordData::DelVertex { node }
+                | RecordData::RenameNode { node, .. } => {
                     if let Some(slot) = self.arrays().slot_of(node) {
                         nodes.insert(slot);
                     }
                 }
+                RecordData::MoveNode { node, parent } => {
+                    for r in [node, parent] {
+                        if let Some(slot) = self.arrays().slot_of(r) {
+                            nodes.insert(slot);
+                        }
+                    }
+                }
+                RecordData::SetAlias { .. } => {}
                 RecordData::AddEdge { src, dst, .. } => {
                     for r in [src, dst] {
                         if let Some(slot) = self.arrays().slot_of(r) {

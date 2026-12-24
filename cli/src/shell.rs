@@ -158,14 +158,20 @@ fn on_terminal() -> bool {
     false
 }
 
-/// The prompt: the database, and a transaction when one is open or aborted.
+/// The prompt: the database, the base of a relative path when the session's
+/// context names one (SPEC-02 §12.66), and a transaction when one is open
+/// or aborted.
 fn prompt_text(session: &Session) -> String {
     let mark = match session.txn_prompt() {
         TxnPrompt::None => "",
         TxnPrompt::Open => " (txn)",
         TxnPrompt::Aborted => " (aborted)",
     };
-    format!("icelatte({}){mark}> ", session.database_key())
+    format!(
+        "icelatte({}{base}){mark}> ",
+        session.database_key(),
+        base = session.base_label()
+    )
 }
 
 /// What the shell's meta commands set while it runs.

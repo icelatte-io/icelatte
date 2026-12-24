@@ -383,6 +383,7 @@ fn run_log(dir: &Path, seed: u64, commands: usize) -> LogOutcome {
                     },
                     None => Command::CreateNode {
                         reference: None,
+                        name: None,
                         graph: key_of("pm"),
                         node_type: key_of("project"),
                         parent: None,
@@ -423,6 +424,7 @@ fn run_log(dir: &Path, seed: u64, commands: usize) -> LogOutcome {
                     },
                     _ => Command::CreateNode {
                         reference: None,
+                        name: None,
                         graph: key_of("pm"),
                         node_type: key_of("project"),
                         parent: None,
@@ -576,6 +578,7 @@ fn command(rng: &mut Rng, world: &mut World, kernel: &Kernel) -> Command {
                 },
                 (false, _) | (true, Some(_)) => Command::CreateNode {
                     reference: None,
+                    name: None,
                     graph: key_of("pm"),
                     node_type: key_of(node_type),
                     parent,
@@ -841,6 +844,7 @@ fn the_files_a_log_leaves_do_not_depend_on_how_long_it_took() {
                 &Subject::trusted("oracle"),
                 &Command::CreateNode {
                     reference: None,
+                    name: None,
                     graph: key_of("pm"),
                     node_type: key_of("project"),
                     parent: None,

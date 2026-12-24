@@ -1239,3 +1239,184 @@ fn client_mode_auth_channels_tcp_tls_password_file_and_layout_socket() {
 
     host.stop().expect("Host stops cleanly");
 }
+
+/// T-430.25 (SPEC-02 §12.65–§12.66): the names, the aliases, the paths and
+/// the session's context are one answer in both modes — embedded, and over
+/// the wire, where the host resolves every address in the session's context.
+#[test]
+fn the_names_the_aliases_the_paths_and_the_context_are_one_answer_in_both_modes() {
+    let _alone = alone();
+    let r3 = "00000000-0000-4000-8000-000000000003";
+    let mut lab = DualLab::new("naming");
+    let schema_file = lab.write_file("naming.schema", TRACKER_SCHEMA);
+    lab.same_ok("text", &["schema", "apply", &schema_file]);
+
+    // A named creation answers the reference.
+    let created = lab.same_ok(
+        "json",
+        &[
+            "create-node",
+            "--reference",
+            R0,
+            "--name",
+            "release",
+            "--graph",
+            "pm",
+            "--type",
+            "project",
+            "title=R",
+        ],
+    );
+    assert_eq!(json_lines(&created)[0]["node"], R0);
+    lab.same_ok(
+        "json",
+        &[
+            "create-node",
+            "--reference",
+            R1,
+            "--name",
+            "docs",
+            "--graph",
+            "pm",
+            "--type",
+            "task",
+            "--parent",
+            R0,
+            "title=D",
+        ],
+    );
+    // A name the group holds: refused, the holder named.
+    lab.same_err(
+        "text",
+        1,
+        &[
+            "create-node",
+            "--reference",
+            r3,
+            "--name",
+            "docs",
+            "--graph",
+            "pm",
+            "--type",
+            "task",
+            "--parent",
+            R0,
+            "title=x",
+        ],
+        &["ALREADY_EXISTS", R1],
+    );
+    // A rename by path answers the path it has now.
+    let renamed = lab.same_ok("json", &["rename-node", "/pm/release/docs", "guide"]);
+    assert_eq!(json_lines(&renamed)[0]["node"], R1);
+    assert_eq!(json_lines(&renamed)[0]["path"], "/pm/release/guide");
+    lab.same_err(
+        "text",
+        1,
+        &["rename-node", R1, "under"],
+        &["INVALID_KEY", "reserved"],
+    );
+
+    // An alias, and the node read by it.
+    lab.same_ok("json", &["alias", "backlog", "/pm/release/guide"]);
+    let by_alias = lab.same_json_ignoring_lsns(&["read-node", "@backlog"]);
+    assert_eq!(by_alias.0[0]["node"], R1);
+    lab.same_err(
+        "text",
+        1,
+        &["alias", "second", R1],
+        &["ALREADY_EXISTS", "backlog"],
+    );
+
+    // The context is a script's and a shell's — a one-shot command begins
+    // with it empty (SPEC-02 §12.66): set, read back, and a relative path
+    // against it, one answer in both modes.
+    lab.same_err(
+        "text",
+        2,
+        &["context", "root", "/pm/release"],
+        &["inside a script or shell only"],
+    );
+    let script = lab.write_file(
+        "context.lcli",
+        "context root /pm/release\nread-node guide\ncontext\n",
+    );
+    let (embedded, client) = lab.both_ok("json", &["script", &script]);
+    let entry = serde_json::json!({"key": "root", "value": "/pm/release"});
+    let rows = json_lines(&embedded);
+    assert_eq!(rows.len(), 3, "set, read, read back: {embedded}");
+    assert_eq!(
+        (rows[0].clone(), rows[2].clone()),
+        (entry.clone(), entry),
+        "the setting and the reading answer the entry: {embedded}"
+    );
+    assert_eq!(rows[1]["node"], R1, "read against the base: {embedded}");
+    assert_eq!(client, embedded, "one answer in both modes");
+    let relative = lab.write_file(
+        "relative.lcli",
+        "context root /pm/release\nread-node guide\n",
+    );
+    let (embedded, client) = lab.both_ok("json", &["script", &relative]);
+    let rows = json_lines(&embedded);
+    let read: Vec<&Json> = rows
+        .iter()
+        .filter(|row| row.get("node").is_some())
+        .collect();
+    assert_eq!(read.len(), 1, "{embedded}");
+    assert_eq!(
+        read[0]["node"], R1,
+        "read by a relative path against the base"
+    );
+    assert_eq!(client, embedded);
+    let unset = lab.write_file("unset.lcli", "context base\n");
+    lab.same_err(
+        "text",
+        1,
+        &["script", &unset],
+        &["line 1", "NOT_FOUND", "`base`"],
+    );
+    let nowhere = lab.write_file("nowhere.lcli", "context root /pm/none\n");
+    lab.same_err("text", 1, &["script", &nowhere], &["line 1", "NOT_FOUND"]);
+
+    // What does not resolve names the address; what is not an address is a
+    // usage error.
+    lab.same_err(
+        "text",
+        1,
+        &["read-node", "@nope"],
+        &["NOT_FOUND", "`@nope`"],
+    );
+    lab.same_err(
+        "text",
+        1,
+        &["read-node", "/pm/release/none"],
+        &["NOT_FOUND"],
+    );
+    lab.same_err("text", 2, &["read-node", "@not a key"], &["not an address"]);
+
+    // A move by the alias; the alias removed; removing it again.
+    lab.same_ok(
+        "json",
+        &[
+            "create-node",
+            "--reference",
+            r3,
+            "--name",
+            "other",
+            "--graph",
+            "pm",
+            "--type",
+            "project",
+            "title=O",
+        ],
+    );
+    let moved = lab.same_ok("json", &["move-node", "@backlog", "--parent", "/pm/other"]);
+    assert_eq!(json_lines(&moved)[0]["path"], "/pm/other/guide");
+    lab.same_ok("json", &["alias", "backlog", "none"]);
+    lab.same_err(
+        "text",
+        1,
+        &["alias", "backlog", "none"],
+        &["NOT_FOUND", "`backlog`"],
+    );
+    lab.stop();
+}

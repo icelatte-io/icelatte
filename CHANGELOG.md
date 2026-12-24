@@ -10,6 +10,25 @@ and, where a contract decision is involved, its DEC.
 
 ### Changed
 
+- **A node has a name, a path and an alias; a command names it by an address
+  (T-430.25, DEC-70).** Every node has a name — a key, unique among the
+  children of one parent — given with `create-node --name <key>`, or taken
+  as `n` and the reference's digits. `rename-node <address> <name>` renames
+  it and re-addresses the path of everything below it; no stored value
+  changes. A path, `/<graph>/<root>/…/<name>`, is derived. An alias —
+  `alias <alias> <address>`, one to a node, moved by setting it again,
+  removed by `alias <alias> none` — names one node. `move-node <address>
+  --parent <address>` moves a node with everything below it. A command
+  names a node by an address: a reference, `@<alias>`, an absolute path, or
+  a relative one — `.` is the base, `..` its parent, a bare name a child of
+  the base — read against the session context's `root`. `context` — in a
+  script or the shell — reads and sets the context, and the prompt shows
+  the base it names; nothing journaled depends on it. On a terminal a
+  node's reference has its path and its alias beside it; in a pipe and in
+  JSON Lines the reference is alone. The wire carries `RENAME_NODE`,
+  `MOVE_NODE`, `SET_ALIAS` and `CONTEXT`; `CREATE_NODE` takes a name and
+  answers the name and the path. Three operation counters join the metrics:
+  `rename_node`, `move_node`, `set_alias`.
 - **A node is named by its reference (T-430.24, DEC-70 — breaking).** Every
   node has a reference: a UUID in the layout of version 4, drawn by the
   kernel at the creation — the reply prints it — or given with

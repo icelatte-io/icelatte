@@ -30,6 +30,9 @@ pub enum OpKind {
     CellsAppend,
     RowAppend,
     Action,
+    RenameNode,
+    MoveNode,
+    SetAlias,
     SchemaTxn,
     Grant,
     Revoke,
@@ -41,7 +44,7 @@ pub enum OpKind {
 
 impl OpKind {
     /// Every kind, in order.
-    pub const ALL: [OpKind; 15] = [
+    pub const ALL: [OpKind; 18] = [
         OpKind::CreateNode,
         OpKind::DeleteNode,
         OpKind::Link,
@@ -50,6 +53,9 @@ impl OpKind {
         OpKind::CellsAppend,
         OpKind::RowAppend,
         OpKind::Action,
+        OpKind::RenameNode,
+        OpKind::MoveNode,
+        OpKind::SetAlias,
         OpKind::SchemaTxn,
         OpKind::Grant,
         OpKind::Revoke,
@@ -70,6 +76,9 @@ impl OpKind {
             Command::CellsAppend { .. } => OpKind::CellsAppend,
             Command::RowAppend { .. } => OpKind::RowAppend,
             Command::Action { .. } => OpKind::Action,
+            Command::RenameNode { .. } => OpKind::RenameNode,
+            Command::MoveNode { .. } => OpKind::MoveNode,
+            Command::SetAlias { .. } => OpKind::SetAlias,
             Command::SchemaTxn { .. } => OpKind::SchemaTxn,
             Command::Grant { .. } => OpKind::Grant,
             Command::Revoke { .. } => OpKind::Revoke,
@@ -88,6 +97,9 @@ impl OpKind {
             OpKind::CellsAppend => "cells_append",
             OpKind::RowAppend => "row_append",
             OpKind::Action => "action",
+            OpKind::RenameNode => "rename_node",
+            OpKind::MoveNode => "move_node",
+            OpKind::SetAlias => "set_alias",
             OpKind::SchemaTxn => "schema_txn",
             OpKind::Grant => "grant",
             OpKind::Revoke => "revoke",

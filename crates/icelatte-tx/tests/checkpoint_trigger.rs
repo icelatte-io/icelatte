@@ -54,6 +54,7 @@ fn node(
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent,
@@ -120,6 +121,7 @@ fn run(dir: &Path, trigger: u64, units: usize) -> Run {
                     &subject(),
                     &Command::CreateNode {
                         reference: None,
+                        name: None,
                         graph: key("pm"),
                         node_type: key("task"),
                         parent: Some(project),

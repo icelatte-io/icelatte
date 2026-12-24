@@ -77,6 +77,25 @@ pub enum RecordData {
     DelVertex {
         node: NodeRef,
     },
+    /// `RENAME_NODE` — the node's name changes, and with it the path of
+    /// every node below it; no cell, edge or grant does (SPEC-01 §19
+    /// DEC-70 (2); SPEC-02 §12.65).
+    RenameNode {
+        node: NodeRef,
+        name: String,
+    },
+    /// `MOVE_NODE` — the node, with everything below it, under another
+    /// parent (SPEC-02 §12.65).
+    MoveNode {
+        node: NodeRef,
+        parent: NodeRef,
+    },
+    /// `SET_ALIAS` — the alias is set on, or moved to, `node`; removed when
+    /// `None` (SPEC-01 §19 DEC-70 (3); SPEC-02 §12.65).
+    SetAlias {
+        alias: String,
+        node: Option<NodeRef>,
+    },
     AddEdge {
         edge: u64,
         src: NodeRef,
@@ -182,6 +201,9 @@ impl Record {
             Revoke { .. } => RecordKind::Revoke,
             AdvanceTime { .. } => RecordKind::AdvanceTime,
             Authz { .. } => RecordKind::Authz,
+            RenameNode { .. } => RecordKind::RenameNode,
+            MoveNode { .. } => RecordKind::MoveNode,
+            SetAlias { .. } => RecordKind::SetAlias,
         }
     }
 
@@ -206,6 +228,18 @@ impl Record {
                 out.push(*authored as u8);
             }
             DelVertex { node } => out.extend_from_slice(&node.0),
+            RenameNode { node, name } => {
+                out.extend_from_slice(&node.0);
+                put_text(&mut out, name);
+            }
+            MoveNode { node, parent } => {
+                out.extend_from_slice(&node.0);
+                out.extend_from_slice(&parent.0);
+            }
+            SetAlias { alias, node } => {
+                put_text(&mut out, alias);
+                out.extend_from_slice(&node.unwrap_or(NodeRef::NIL).0);
+            }
             AddEdge {
                 edge,
                 src,
@@ -356,6 +390,7 @@ impl Record {
             pos: 0,
         };
         let data = match kind {
+            RecordKind::ClearAttr => return Err(RecordError::UnknownKind(kind as u8)),
             RecordKind::AddVertex => {
                 let node = r.reference()?;
                 let parent = r.reference()?;
@@ -378,6 +413,23 @@ impl Record {
             RecordKind::DelVertex => RecordData::DelVertex {
                 node: r.reference()?,
             },
+            RecordKind::RenameNode => {
+                let node = r.reference()?;
+                let name = r.text()?;
+                RecordData::RenameNode { node, name }
+            }
+            RecordKind::MoveNode => RecordData::MoveNode {
+                node: r.reference()?,
+                parent: r.reference()?,
+            },
+            RecordKind::SetAlias => {
+                let alias = r.text()?;
+                let node = r.reference()?;
+                RecordData::SetAlias {
+                    alias,
+                    node: (!node.is_nil()).then_some(node),
+                }
+            }
             RecordKind::AddEdge => {
                 let edge = r.u64()?;
                 let src = r.reference()?;
@@ -708,6 +760,9 @@ pub enum RecordError {
     /// A creation record whose reference is none: the nil UUID, or another
     /// layout than version 4's (SPEC-03 §9.17 (b)).
     NotAReference(NodeRef),
+    /// A kind the registry reserves to a record this build does not read
+    /// (SPEC-03 §9.17): refused as unknown, never skipped.
+    UnknownKind(u8),
 }
 
 impl fmt::Display for RecordError {
@@ -731,6 +786,9 @@ impl fmt::Display for RecordError {
             }
             Self::NotAReference(r) => {
                 write!(f, "a creation record carries {r}, which is not a reference")
+            }
+            Self::UnknownKind(kind) => {
+                write!(f, "a record of kind {kind}, which this build does not read")
             }
         }
     }

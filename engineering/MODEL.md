@@ -58,6 +58,22 @@ interleave frames with duplicate LSNs and a corrupt journal is refused, never he
   of commands leave the same bytes, a creation that was rolled back never makes the next
   one repeat a reference, and a database reopened under one draws none a committed node
   holds (SPEC-03 §9.17 (e); `T-430.24`).
+- **[D]** A name is indexed by the group it is unique in — the parent's slot, or for a
+  root the graph —; a move takes the name out of its old group before the parent changes,
+  and a deleted node's name is free again (from DEC-70 (2); `T-430.25`).
+- **[S]** An alias is journaled by `SET_ALIAS {alias, reference?}` and is a view rebuilt from
+  the journal; it goes with a deleted node (SPEC-02 §12.65; SPEC-03 §9.17; `T-430.25`).
+- **[D]** A reference-shaped address is resolved without a read check — each command asks its
+  own right of the node —; an address of the address book (an alias, a path) is `FORBIDDEN`
+  by name when the subject may not `read_subtree` the node (read from SPEC-02 §12.66;
+  `T-430.25`; recorded for the reviewer).
+- **[D]** A bare name is a relative path against the base: under the Database's root it begins
+  with a graph's key, under a base it is a child's name (from SPEC-02 §12.66).
+- **[S]** A base whose node is deleted is the Database's root again; the kernel sweeps the
+  contexts once a unit is committed, and the entry that set the base goes with it (SPEC-02
+  §12.66).
+- **[O]** How a client reads a node's path and alias by reference — the terminal's
+  presentation in the client mode — is undecided (`SQ-105`).
 - **[S]** The protocol is 2.0 and the files are of format 2 from the reference on: a peer of
   1.x is refused at HELLO, a database of the former format at open, each by name (SPEC-02
   §12.64; SPEC-03 §9.17 (f)).

@@ -149,6 +149,66 @@ impl Handle {
     }
 }
 
+/// `CONTEXT`'s ACK — the session's context, an entry a pair of tags in a
+/// list (SPEC-02 §12.66), in key order as given.
+pub fn encode_context(t: &mut crate::tlv::TlvMap, entries: &[(String, String)]) {
+    let listed: Vec<Vec<u8>> = entries
+        .iter()
+        .map(|(key, value)| {
+            let mut entry = crate::tlv::TlvMap::new();
+            entry.put_str(address_book::CONTEXT_KEY, key);
+            entry.put_str(address_book::CONTEXT_VALUE, value);
+            entry.encode()
+        })
+        .collect();
+    t.put(address_book::CONTEXT, crate::tlv::encode_list(&listed));
+}
+
+/// `CONTEXT`'s entries as the ACK carries them; an entry without both of its
+/// tags is malformed, never read as empty.
+pub fn decode_context(t: &crate::tlv::TlvMap) -> Result<Vec<(String, String)>, BadContext> {
+    let Some(list) = t.get(address_book::CONTEXT) else {
+        return Ok(Vec::new());
+    };
+    crate::tlv::decode_list(list)
+        .map_err(|e| BadContext::List(e.to_string()))?
+        .into_iter()
+        .map(|bytes| {
+            let entry =
+                crate::tlv::TlvMap::decode(bytes).map_err(|e| BadContext::Entry(e.to_string()))?;
+            let key = entry
+                .get_str(address_book::CONTEXT_KEY)
+                .ok_or(BadContext::NoKey)?
+                .to_string();
+            let value = entry
+                .get_str(address_book::CONTEXT_VALUE)
+                .ok_or(BadContext::NoValue)?
+                .to_string();
+            Ok((key, value))
+        })
+        .collect()
+}
+
+/// What is wrong with a `CONTEXT` reply that cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BadContext {
+    List(String),
+    Entry(String),
+    NoKey,
+    NoValue,
+}
+
+impl fmt::Display for BadContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::List(e) => write!(f, "CONTEXT: the list of entries: {e}"),
+            Self::Entry(e) => write!(f, "CONTEXT: an entry: {e}"),
+            Self::NoKey => write!(f, "CONTEXT: an entry without its context_key"),
+            Self::NoValue => write!(f, "CONTEXT: an entry without its context_value"),
+        }
+    }
+}
+
 impl fmt::Display for Handle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.named())

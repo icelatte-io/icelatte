@@ -41,6 +41,7 @@ fn create(
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("pm"),
                 node_type: key(node_type),
                 parent: parent.map(NodeId),
@@ -130,6 +131,7 @@ fn sample(rng: &mut Rng, world: &World, kernel: &Kernel) -> Command {
     match rng.below(100) {
         0..=5 => Command::CreateNode {
             reference: None,
+            name: None,
             graph: key("pm"),
             node_type: key("project"),
             parent: None,
@@ -137,6 +139,7 @@ fn sample(rng: &mut Rng, world: &World, kernel: &Kernel) -> Command {
         },
         6..=17 => Command::CreateNode {
             reference: None,
+            name: None,
             graph: key("pm"),
             node_type: key("task"),
             parent: Some(pick(rng, &world.projects)),
@@ -144,6 +147,7 @@ fn sample(rng: &mut Rng, world: &World, kernel: &Kernel) -> Command {
         },
         18..=25 if !world.tasks.is_empty() => Command::CreateNode {
             reference: None,
+            name: None,
             graph: key("pm"),
             node_type: key("subtask"),
             parent: Some(pick(rng, &world.tasks)),
@@ -240,6 +244,7 @@ fn run_log(dir: &Path, seed: u64, ops: usize) -> (String, usize) {
     for _ in 0..2 {
         let cmd = Command::CreateNode {
             reference: None,
+            name: None,
             graph: key("pm"),
             node_type: key("project"),
             parent: None,
@@ -256,6 +261,7 @@ fn run_log(dir: &Path, seed: u64, ops: usize) -> (String, usize) {
     for _ in 0..3 {
         let cmd = Command::CreateNode {
             reference: None,
+            name: None,
             graph: key("pm"),
             node_type: key("task"),
             parent: Some(world.projects[0]),
@@ -649,6 +655,7 @@ fn lineage_of_ids_and_type_codes_survives_schema_growth_and_restart() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("g"),
                 node_type: key("zeta"),
                 parent: None,
@@ -695,6 +702,7 @@ fn lineage_of_ids_and_type_codes_survives_schema_growth_and_restart() {
             &subject(),
             &Command::CreateNode {
                 reference: None,
+                name: None,
                 graph: key("g"),
                 node_type: key("aaa"),
                 parent: None,

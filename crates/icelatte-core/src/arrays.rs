@@ -53,6 +53,23 @@ pub enum ArrayError {
     /// A node's reference is not one: the nil UUID, or another layout than
     /// version 4's.
     ReferenceNotVersion4(NodeRef),
+    /// A name a node of the same group holds — a sibling, or for a root
+    /// another root of the graph (SPEC-01 §19 DEC-70 (2)).
+    NameHeld {
+        name: Box<str>,
+        holder: NodeId,
+    },
+    /// A move under a parent of another graph: a composition edge stays
+    /// inside its graph (SPEC-01 §15; SPEC-02 §12.65).
+    AnotherGraph {
+        node: NodeId,
+        parent: NodeId,
+    },
+    /// A move under the node itself or under a node below it.
+    MoveCycle {
+        node: NodeId,
+        parent: NodeId,
+    },
 }
 
 impl std::fmt::Display for ArrayError {
@@ -87,6 +104,18 @@ impl std::fmt::Display for ArrayError {
             ArrayError::ReferenceHeld(r) => write!(f, "the reference {r} is held by a node"),
             ArrayError::ReferenceNotVersion4(r) => {
                 write!(f, "the reference {r} is not a UUID in version 4's layout")
+            }
+            ArrayError::NameHeld { name, holder } => {
+                write!(f, "the name {name} is held by node {holder}")
+            }
+            ArrayError::AnotherGraph { node, parent } => {
+                write!(
+                    f,
+                    "node {node} is of another graph than its parent {parent}"
+                )
+            }
+            ArrayError::MoveCycle { node, parent } => {
+                write!(f, "node {node} cannot lie below its parent {parent}")
             }
         }
     }
@@ -132,7 +161,15 @@ pub struct RawArrays {
     pub edges: Vec<(u32, u32, u8, u32, u8)>,
     /// `reference[u8·16·V]` (SPEC-03 §9.17 (c)): each node's reference.
     pub reference: Vec<[u8; 16]>,
+    /// Each node's name (SPEC-01 §19 DEC-70 (2)), in slot order; empty for a
+    /// slot no node was ever given, or whose node is deleted.
+    pub name: Vec<Box<str>>,
 }
+
+/// The scope of a root's names: a root is named among the roots of its
+/// graph, a child among the children of its parent — the scope is the
+/// parent's slot, or this mark and the graph's id.
+const ROOT_SCOPE: u64 = 1 << 63;
 
 /// Structural SoA/CSR arrays. `V` = id-space watermark; all per-node vectors
 /// are indexed by `node_id`.
@@ -160,6 +197,10 @@ pub struct GraphArrays {
     // to its slot. Both are rebuilt together at a snapshot restore.
     reference: Vec<NodeRef>,
     ref_index: HashMap<NodeRef, u32>,
+    // Each node's name, and the view from a group and a name to the node
+    // that holds it — what an address by name is resolved by.
+    name: Vec<Box<str>>,
+    named: HashMap<(u64, Box<str>), u32>,
 }
 
 impl GraphArrays {
@@ -183,6 +224,8 @@ impl GraphArrays {
             edges: Vec::new(),
             reference: vec![NodeRef::NIL; v],
             ref_index: HashMap::new(),
+            name: vec![Box::<str>::from(""); v],
+            named: HashMap::new(),
         }
     }
 
@@ -216,6 +259,46 @@ impl GraphArrays {
         self.dep_out_off.push(self.dep_out_tgt.len() as u64);
         self.dep_in_off.push(self.dep_in_tgt.len() as u64);
         self.reference.push(NodeRef::NIL);
+        self.name.push(Box::<str>::from(""));
+    }
+
+    /// The group a node's name is unique in: its parent's slot, or — for a
+    /// root — the mark and its graph.
+    fn scope_of(&self, id: NodeId) -> u64 {
+        match self.parent[id.0 as usize] {
+            Some(parent) => u64::from(parent.0),
+            None => ROOT_SCOPE | u64::from(self.graph[id.0 as usize].0),
+        }
+    }
+
+    fn check_name(&self, scope: u64, name: &str) -> Result<(), ArrayError> {
+        match self.named.get(&(scope, Box::<str>::from(name))) {
+            Some(&holder) => Err(ArrayError::NameHeld {
+                name: name.into(),
+                holder: NodeId(holder),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// Give a live node its name, checked free in its group; the name it had
+    /// is given back.
+    fn set_name(&mut self, id: NodeId, name: &str) -> Result<(), ArrayError> {
+        let scope = self.scope_of(id);
+        self.check_name(scope, name)?;
+        self.forget_name(id);
+        self.name[id.0 as usize] = name.into();
+        self.named.insert((scope, name.into()), id.0);
+        Ok(())
+    }
+
+    /// Take the node's name out of the view; the name is free again.
+    fn forget_name(&mut self, id: NodeId) {
+        let scope = self.scope_of(id);
+        let name = std::mem::take(&mut self.name[id.0 as usize]);
+        if !name.is_empty() {
+            self.named.remove(&(scope, name));
+        }
     }
 
     /// The reference of a node — `None` for a slot no node was ever given.
@@ -298,13 +381,27 @@ impl GraphArrays {
     // -- structural mutations ------------------------------------------------
 
     /// Add a root of the composition forest (its own graph subset), with
-    /// its reference — the node's identifier, checked before a slot is spent.
+    /// its reference — the node's identifier, checked before a slot is spent
+    /// — and the name a nameless creation takes.
     pub fn add_root(
         &mut self,
         graph: GraphId,
         node_type: u16,
         reference: NodeRef,
     ) -> Result<NodeId, ArrayError> {
+        self.add_root_as(graph, node_type, reference, &reference.derived_name())
+    }
+
+    /// A root with the name its creator gives it (SPEC-01 §19 DEC-70 (2)).
+    pub fn add_root_as(
+        &mut self,
+        graph: GraphId,
+        node_type: u16,
+        reference: NodeRef,
+        name: &str,
+    ) -> Result<NodeId, ArrayError> {
+        let scope = ROOT_SCOPE | u64::from(graph.0);
+        self.check_name(scope, name)?;
         self.check_reference(reference)?;
         let id = self.space.allocate()?;
         self.grow_for();
@@ -315,17 +412,35 @@ impl GraphArrays {
         self.node_type[idx] = node_type;
         self.epoch[idx] = Epoch(1); // creation is the first mutation
         self.set_reference(id, reference);
+        self.set_name(id, name)?;
         Ok(id)
     }
 
     /// Add a child under `parent` (composition edge, same graph, epoch bumps),
-    /// with its reference.
+    /// with its reference — and the name a nameless creation takes.
     pub fn add_child(
         &mut self,
         parent: NodeId,
         node_type: u16,
         reference: NodeRef,
     ) -> Result<NodeId, ArrayError> {
+        self.add_child_as(parent, node_type, reference, &reference.derived_name())
+    }
+
+    /// A child with the name its creator gives it (SPEC-01 §19 DEC-70 (2)).
+    pub fn add_child_as(
+        &mut self,
+        parent: NodeId,
+        node_type: u16,
+        reference: NodeRef,
+        name: &str,
+    ) -> Result<NodeId, ArrayError> {
+        self.alive_node(parent).map_err(|e| match e {
+            ArrayError::NodeNotFound(_) => ArrayError::ParentNotFound(parent),
+            ArrayError::NodeDead(_) => ArrayError::ParentDead(parent),
+            other => other,
+        })?;
+        self.check_name(u64::from(parent.0), name)?;
         self.check_reference(reference)?;
         let p = self.alive_node(parent).map_err(|e| match e {
             ArrayError::NodeNotFound(_) => ArrayError::ParentNotFound(parent),
@@ -342,6 +457,7 @@ impl GraphArrays {
         self.epoch[idx] = Epoch(1);
 
         self.set_reference(id, reference);
+        self.set_name(id, name)?;
 
         // Composition CSR insert for the parent.
         self.touch(parent);
@@ -367,6 +483,7 @@ impl GraphArrays {
                 dep_edges: (dep_out + dep_in) as usize,
             });
         }
+        self.forget_name(id);
         if let Some(parent) = self.parent[idx] {
             let lo = self.child_off[parent.0 as usize] as usize;
             let hi = self.child_off[parent.0 as usize + 1] as usize;
@@ -378,6 +495,88 @@ impl GraphArrays {
         }
         self.alive[idx] = false;
         self.parent[idx] = None;
+        self.touch(id);
+        Ok(())
+    }
+
+    /// The node's name (SPEC-01 §19 DEC-70 (2)).
+    pub fn name_of(&self, id: NodeId) -> &str {
+        &self.name[id.0 as usize]
+    }
+
+    /// The live child of `parent` that holds `name`, if one does.
+    pub fn child_named(&self, parent: NodeId, name: &str) -> Option<NodeId> {
+        self.named
+            .get(&(u64::from(parent.0), Box::<str>::from(name)))
+            .map(|&slot| NodeId(slot))
+    }
+
+    /// The live root of `graph` that holds `name`, if one does.
+    pub fn root_named(&self, graph: GraphId, name: &str) -> Option<NodeId> {
+        self.named
+            .get(&(ROOT_SCOPE | u64::from(graph.0), Box::<str>::from(name)))
+            .map(|&slot| NodeId(slot))
+    }
+
+    /// Give a live node another name: refused for a name a node of its
+    /// group holds, free for its own.
+    pub fn rename(&mut self, id: NodeId, name: &str) -> Result<(), ArrayError> {
+        self.alive_node(id)?;
+        self.set_name(id, name)?;
+        self.touch(id);
+        Ok(())
+    }
+
+    /// Move a live node, with everything below it, under another live parent
+    /// of its graph: its name must be free among the new parent's children,
+    /// and the parent must not be the node or lie below it. The composition
+    /// edge moves; nothing stored does.
+    pub fn move_under(&mut self, id: NodeId, parent: NodeId) -> Result<(), ArrayError> {
+        self.alive_node(id)?;
+        self.alive_node(parent).map_err(|e| match e {
+            ArrayError::NodeNotFound(_) => ArrayError::ParentNotFound(parent),
+            ArrayError::NodeDead(_) => ArrayError::ParentDead(parent),
+            other => other,
+        })?;
+        if self.graph[id.0 as usize] != self.graph[parent.0 as usize] {
+            return Err(ArrayError::AnotherGraph { node: id, parent });
+        }
+        let old = self.parent[id.0 as usize];
+        if old == Some(parent) {
+            return Ok(());
+        }
+        let mut above = Some(parent);
+        while let Some(node) = above {
+            if node == id {
+                return Err(ArrayError::MoveCycle { node: id, parent });
+            }
+            above = self.parent[node.0 as usize];
+        }
+        self.check_name(u64::from(parent.0), &self.name[id.0 as usize])?;
+        // The name leaves the old group before the parent changes — it is
+        // indexed by the group it is unique in.
+        let name = self.name[id.0 as usize].clone();
+        self.forget_name(id);
+        // Out of the old parent's children, into the new parent's.
+        if let Some(old) = old {
+            let lo = self.child_off[old.0 as usize] as usize;
+            let hi = self.child_off[old.0 as usize + 1] as usize;
+            Self::csr_remove(&mut self.child_tgt, lo, hi, id);
+            for off in self.child_off[old.0 as usize + 1..].iter_mut() {
+                *off -= 1;
+            }
+            self.touch(old);
+        }
+        let lo = self.child_off[parent.0 as usize] as usize;
+        let hi = self.child_off[parent.0 as usize + 1] as usize;
+        Self::csr_insert(&mut self.child_tgt, lo, hi, id);
+        for off in self.child_off[parent.0 as usize + 1..].iter_mut() {
+            *off += 1;
+        }
+        self.parent[id.0 as usize] = Some(parent);
+        self.name[id.0 as usize] = name.clone();
+        self.named.insert((u64::from(parent.0), name), id.0);
+        self.touch(parent);
         self.touch(id);
         Ok(())
     }
@@ -591,6 +790,7 @@ impl GraphArrays {
                 .map(|e| (e.src.0, e.dst.0, e.kind, e.aux, u8::from(e.alive)))
                 .collect(),
             reference: self.reference.iter().map(|r| r.0).collect(),
+            name: self.name.clone(),
         }
     }
 
@@ -608,6 +808,7 @@ impl GraphArrays {
             || raw.dep_out_off.len() != v + 1
             || raw.dep_in_off.len() != v + 1
             || raw.reference.len() != v
+            || raw.name.len() != v
         {
             return Err(ArrayError::MalformedRaw {
                 reason: "per-node vector length mismatch".into(),
@@ -626,6 +827,7 @@ impl GraphArrays {
                 });
             }
         }
+        arrays.name = raw.name.clone();
         arrays.alive = raw.alive.iter().map(|a| *a != 0).collect();
         arrays.parent = raw
             .parent
@@ -660,6 +862,22 @@ impl GraphArrays {
                 alive: *alive != 0,
             })
             .collect();
+        // The view from a group and a name to its node, from the names as
+        // they were written: a name held twice in one group is not a
+        // database this builds.
+        for slot in 0..v as u32 {
+            let id = NodeId(slot);
+            if !arrays.alive[slot as usize] {
+                continue;
+            }
+            let scope = arrays.scope_of(id);
+            let name = arrays.name[slot as usize].clone();
+            if arrays.named.insert((scope, name.clone()), slot).is_some() {
+                return Err(ArrayError::MalformedRaw {
+                    reason: format!("the name {name} is held twice in one group"),
+                });
+            }
+        }
         Ok(arrays)
     }
 
@@ -687,6 +905,20 @@ impl GraphArrays {
         check_off(&self.dep_in_off, "dep-in");
         assert_eq!(self.reference.len(), v, "one reference a slot");
         assert_eq!(self.ref_index.len(), v, "one slot a reference");
+        assert_eq!(self.name.len(), v, "one name a slot");
+        assert_eq!(
+            self.named.len(),
+            self.alive.iter().filter(|a| **a).count(),
+            "one entry a live node"
+        );
+        for ((scope, name), &slot) in &self.named {
+            assert!(self.alive[slot as usize], "a deleted node holds no name");
+            assert_eq!(
+                &*self.name[slot as usize], &**name,
+                "the view names the node's name"
+            );
+            assert_eq!(self.scope_of(NodeId(slot)), *scope, "in the node's group");
+        }
         for (idx, r) in self.reference.iter().enumerate() {
             assert!(r.is_version4(), "a slot holds a reference, not {r}");
             assert_eq!(

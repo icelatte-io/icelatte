@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-23 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-24 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -330,6 +330,15 @@
    green; protocol 2.0, the files of format 2. **Next: `T-430.25` — the names, the
    alias, the path and the context**, then `T-430.26`–`T-430.29`, then `T-430.30`
    (the kit, the gate of the SDK).
+   **2026-12-24:** `T-430.24` closed on `main` — the image, Compose and
+   Docker-kit checks name the tour's node by its reference (`3e0b932`, CI
+   green). `T-430.25` — the names, the alias, the path and the context — in
+   review: the kernel, the records, the wire, the tool — the workspace 1137 green,
+   18 of 18 mutants killed; `SQ-105` opened
+   (a client's read of a path or an alias by reference). **Next: `T-430.26`
+   — the sentence: one parser for the verb set and the grammar, the pages,
+   the guides, the tutorials and `examples/` rewritten once**, then
+   `T-430.27`–`T-430.29`, then `T-430.30`.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
@@ -477,7 +486,21 @@
    the owner sign-in only. One provider holds a domain's MX records at a
    time.
 
-## Session Notes (2026-12-13 → 2026-12-23)
+## Session Notes (2026-12-13 → 2026-12-24)
+
+- **2026-12-24, `T-430.24` closed and `T-430.25` built.** The release legs of
+  CI found three checks still naming a node by a number — the image's, the
+  Compose stack's and the Docker kit's —; they read the tour's node by its
+  reference now. In `T-430.25` a test found a real fault before a reviewer
+  did: a move indexed the node's name under the new parent before taking it
+  out of the old group, so a move back was refused as a taken name. The
+  address is resolved by the kernel in the session's context — not on the
+  listener thread, as `T-430.24` had left it —; the client crate names a node
+  by `Node` (a reference or an address) in every request. Working-tree
+  backups: `/tmp/opencode/wip/t43025_wip{1..9}.patch`. A full-suite run made
+  while `cargo fmt` or `cargo clippy` ran in the same target directory
+  fails its doc tests with `can't find crate` — an artifact of the race, not
+  of the tree: run the gates one after another.
 
 - **2026-12-23, `T-430.23` and `T-430.24`.** The contract of node addressing is in the
   four specifications (`5345c61`). The reference is implemented end to end; three

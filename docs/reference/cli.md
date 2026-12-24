@@ -271,14 +271,31 @@ state — the restart / replay identity check.
 
 ### Naming a node
 
-A node is named by its *reference*: a UUID in the layout of version 4 (RFC 9562), written in the text form of five groups, `8-4-4-4-12` hexadecimal digits. The kernel draws one at every creation and the reply prints it; a creation may bring one of its own with `--reference <uuid>`, and one a node already holds is refused `ALREADY_EXISTS`, naming the holder. A reference never changes, and every command that names a node takes it — the `<address>` of the tables below. A reference no node was given, or one whose node is deleted, is `NOT_FOUND`, naming it; in a value a reference is written `node:<reference>`.
+A node is named by its *reference*: a UUID in the layout of version 4 (RFC 9562), written in the text form of five groups, `8-4-4-4-12` hexadecimal digits. The kernel draws one at every creation and the reply prints it; a creation may bring one of its own with `--reference <uuid>`, and one a node already holds is refused `ALREADY_EXISTS`, naming the holder. A reference never changes, and every command that names a node takes it; in a value a reference is written `node:<reference>`.
+
+Every node also has a **name**: a key, unique among the children of one parent (for a root, among the roots of its graph). It is given at the creation with `--name <key>`; a creation that gives none is named `n` and the reference's 32 hexadecimal digits. `rename-node <address> <name>` changes it — and with it the path of every node below; no stored value changes. A **path** is derived from the names and stored nowhere: `/<graph>/<root>/…/<name>`. An **alias** is a key, unique in the database, that names exactly one node; a node has at most one. `alias <alias> <address>` sets it or moves it; `alias <alias> none` removes it.
+
+An *address* is what a command names a node by:
+
+- a reference, by its shape;
+- `@<alias>`;
+- an absolute path, `/pm/projects/alpha`;
+- a relative path, read against the session context's base (`root`; the database's root when none is set): `.` is the base, `..` its parent — above a root node it stays at that root —, a bare name a child of the base; under the database's root a relative path begins with a graph's key.
+
+Every address is resolved before anything else. One that names no node is `NOT_FOUND`, naming the address as written; one that is not an address is a usage error.
+
+The session context is read and changed by `context` alone — in a script and in the shell: `context` prints it, `context <key> <value>` sets one entry, `context <key>` reads one. `root` takes an address, resolved as it is set. The context belongs to the session: a reattached session keeps it, it is gone when the session ends, nothing journaled depends on it, and the shell's prompt shows the base it names.
 
 ### Writes
 
 | Command | Shape |
 |---|---|
-| `create-node` | `--graph <g> --type <t> [--parent <address>] [--reference <uuid>] [attr=value …]` — the reply names the node by the reference it drew, or the one given |
+| `create-node` | `--graph <g> --type <t> [--parent <address>] [--reference <uuid>] [--name <key>] [attr=value …]` — the reply names the node by the reference it drew, or the one given |
 | `delete-node` | `<address> [--cascade]` |
+| `rename-node` | `<address> <name>` — the node's name changes; the reply carries the path it has now |
+| `move-node` | `<address> --parent <address>` — the node, with everything below it, under another parent; checked as a creation under that parent is |
+| `alias` | `<alias> <address>` · `alias <alias> none` — an alias names one node; `none` removes it |
+| `context` | in a script and in the shell: `context` · `context <key> <value>` · `context <key>` — the session's context, read whole, one entry, or set |
 | `link` | `<src> <dst> --kind and\|or\|kofn\|guard\|inhibit\|xor\|mirror\|weighted [--aux <n>] [--guard <sigma>,<tau>[,lag=<ms>][,predicate=<key>]]` — a guard's source state first, its transition second; `lag` counts from the moment its condition holds (the source reaching that state, or the link when it already holds) and starts over if the condition stops holding; `predicate` is the **key of a rule** declared in the schema, a named rule evaluated on the source |
 | `unlink` | `<edge id>` |
 | `set-attr` | `<address> <attr> <value>` |
