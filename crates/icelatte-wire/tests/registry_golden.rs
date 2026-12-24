@@ -708,6 +708,8 @@ fn frame_types_are_the_registry() {
         (FrameType::SchemaPlan, 0x37),
         (FrameType::SchemaTxn, 0x38),
         (FrameType::SchemaRead, 0x39),
+        // §12, DEC-74: a node's alias by reference.
+        (FrameType::AliasOf, 0x3A),
         (FrameType::Ack, 0x40),
         (FrameType::DataArrow, 0x41),
         (FrameType::Event, 0x42),

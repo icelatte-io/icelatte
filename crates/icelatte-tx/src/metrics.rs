@@ -154,9 +154,23 @@ pub enum ReadKind {
     Blockers,
     History,
     SchemaRead,
+    AliasOf,
 }
 
 impl ReadKind {
+    /// Every read, in the order the counters list them.
+    pub const ALL: [ReadKind; 9] = [
+        ReadKind::Snapshot,
+        ReadKind::NodeRead,
+        ReadKind::CursorOpen,
+        ReadKind::CursorFetch,
+        ReadKind::CursorClose,
+        ReadKind::Blockers,
+        ReadKind::History,
+        ReadKind::SchemaRead,
+        ReadKind::AliasOf,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             ReadKind::Snapshot => "snapshot",
@@ -167,6 +181,7 @@ impl ReadKind {
             ReadKind::Blockers => "blockers",
             ReadKind::History => "history",
             ReadKind::SchemaRead => "schema_read",
+            ReadKind::AliasOf => "alias_of",
         }
     }
 }
@@ -204,7 +219,7 @@ impl Counters {
 #[derive(Debug, Default)]
 pub struct Metrics {
     ops: [Counters; OpKind::ALL.len()],
-    reads: [Counters; 8],
+    reads: [Counters; 9],
     /// Units committed to the journal since open.
     units_committed: AtomicU64,
     /// Records in those units, the BEGIN and COMMIT frames aside.
@@ -312,21 +327,12 @@ impl Metrics {
         }
     }
 
-    fn load(values: &[Counters; 8]) -> Vec<(ReadKind, OpCounters)> {
-        [
-            ReadKind::Snapshot,
-            ReadKind::NodeRead,
-            ReadKind::CursorOpen,
-            ReadKind::CursorFetch,
-            ReadKind::CursorClose,
-            ReadKind::Blockers,
-            ReadKind::History,
-            ReadKind::SchemaRead,
-        ]
-        .into_iter()
-        .zip(values)
-        .map(|(kind, counters)| (kind, counters.read()))
-        .collect()
+    fn load(values: &[Counters; 9]) -> Vec<(ReadKind, OpCounters)> {
+        ReadKind::ALL
+            .into_iter()
+            .zip(values)
+            .map(|(kind, counters)| (kind, counters.read()))
+            .collect()
     }
 }
 

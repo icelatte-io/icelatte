@@ -2468,3 +2468,75 @@ fn a_silent_tcp_client_is_reclaimed_after_the_keepalive_misses() {
     );
     assert!(!kernel.in_txn(1), "nothing is held for the dead session");
 }
+
+/// WPT-8.7 (DEC-74): `NODE_READ` answers the node's path for a node named by
+/// every form of address; `ALIAS_OF` answers the alias, answers no `alias`
+/// tag for a node without one, and `NOT_FOUND` for a node that is not there.
+#[test]
+fn wpt_8_7_the_path_and_the_alias_are_read_by_reference() {
+    let fx = database("wpt-8-7");
+    let tune = Tune::default();
+    let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
+    let mut s = Session::connect_uds(&fx, &tune, 1);
+    let made = s.request(
+        FrameType::CreateNode,
+        tlv(&[
+            (w::GRAPH, b"pm".to_vec()),
+            (w::TYPE_KEY, b"project".to_vec()),
+            (address_book::NAME, b"release".to_vec()),
+        ]),
+    );
+    let release = node_of(&made);
+    let child = s.request(
+        FrameType::CreateNode,
+        tlv(&[
+            (w::GRAPH, b"pm".to_vec()),
+            (w::TYPE_KEY, b"task".to_vec()),
+            (w::PARENT, address("/pm/release")),
+            (address_book::NAME, b"docs".to_vec()),
+        ]),
+    );
+    let docs = node_of(&child);
+    let alias_of =
+        |s: &mut Session, node: Vec<u8>| s.request(FrameType::AliasOf, tlv(&[(R_NODE, node)]));
+    // No alias yet: an ACK with no `alias` tag.
+    let none = alias_of(&mut s, node_handle(docs));
+    assert_eq!(none.frame_type, FrameType::Ack, "{}", describe(&none));
+    assert!(decode(&none).get_str(address_book::ALIAS).is_none());
+    let set = s.request(
+        FrameType::SetAlias,
+        tlv(&[
+            (address_book::ALIAS, b"backlog".to_vec()),
+            (w::NODE, node_handle(release)),
+        ]),
+    );
+    assert_eq!(set.frame_type, FrameType::Ack, "{}", describe(&set));
+    // The path for every form of address; the alias of the root alone.
+    for (node, path, alias) in [
+        (node_handle(docs), "/pm/release/docs", None),
+        (address("/pm/release/docs"), "/pm/release/docs", None),
+        (address("@backlog"), "/pm/release", Some("backlog")),
+    ] {
+        let read = s.request(FrameType::NodeRead, tlv(&[(R_NODE, node.clone())]));
+        assert_eq!(read.frame_type, FrameType::Ack, "{}", describe(&read));
+        let ack = decode(&read);
+        assert_eq!(ack.get_str(address_book::PATH), Some(path));
+        let aliased = alias_of(&mut s, node);
+        assert_eq!(aliased.frame_type, FrameType::Ack, "{}", describe(&aliased));
+        assert_eq!(
+            decode(&aliased).get_str(address_book::ALIAS),
+            alias,
+            "{path}"
+        );
+    }
+    // A node that is not there, a read's refusal.
+    let (code, hint, _) = error_of(&alias_of(&mut s, address("@nope")));
+    assert_eq!(code, codes::NOT_FOUND, "{hint}");
+    assert!(hint.contains("`@nope`"), "the address as written: {hint}");
+    // A name that is not the key grammar is no alias.
+    let (code, _, _) = error_of(&alias_of(&mut s, address("@not a key")));
+    assert_eq!(code, codes::INVALID_KEY);
+    s.bye();
+    let kernel = handle.shutdown().expect("kernel back");
+    assert_eq!(kernel.path_of(&docs).expect("a path"), "/pm/release/docs");
+}

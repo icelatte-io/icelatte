@@ -93,19 +93,7 @@ fn snapshot() -> MetricsSnapshot {
     };
     MetricsSnapshot {
         ops: OpKind::ALL.iter().map(|kind| (*kind, counters)).collect(),
-        reads: [
-            ReadKind::Snapshot,
-            ReadKind::NodeRead,
-            ReadKind::CursorOpen,
-            ReadKind::CursorFetch,
-            ReadKind::CursorClose,
-            ReadKind::Blockers,
-            ReadKind::History,
-            ReadKind::SchemaRead,
-        ]
-        .iter()
-        .map(|kind| (*kind, counters))
-        .collect(),
+        reads: ReadKind::ALL.iter().map(|kind| (*kind, counters)).collect(),
         units_committed: 3,
         records_committed: 7,
         journal_bytes: 4096,

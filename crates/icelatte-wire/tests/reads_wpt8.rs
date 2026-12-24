@@ -186,3 +186,92 @@ fn read_refusals_and_the_schema_read_frame() {
         icelatte_tx::read::Read::SchemaRead { at_epoch: None }
     ));
 }
+
+/// WPT-8.7 (`DEC-74`), the codec: `NODE_READ`'s ACK carries the node's path
+/// under its own tag; `ALIAS_OF`'s request names one node — a reference or an
+/// address, as written — and no node is refused; its ACK carries the alias,
+/// or no alias tag at all.
+#[test]
+fn wpt_8_7_the_path_and_the_alias_ride_their_own_tags() {
+    use icelatte_tx::kernel::Address;
+    use icelatte_tx::read::{NodeRow, NodeView, Read};
+    use icelatte_wire::handle::Handle;
+
+    let view = NodeView {
+        node: NodeRow {
+            node: 7,
+            graph: 1,
+            type_code: 1,
+            state: 0,
+            epoch: 4,
+            parent: None,
+            type_key: Some(key("project")),
+            state_key: None,
+        },
+        path: "/pm/release/docs".to_string(),
+        graph: Some(key("pm")),
+        scalars: vec![],
+        vectors: vec![],
+    };
+    let payload =
+        reads::node_read_payload(&view, &|slot| names(slot), &view.path).expect("the ACK");
+    let ack = TlvMap::decode(&payload).expect("the ACK's TLV");
+    assert_eq!(
+        ack.get_str(icelatte_wire::handle::address_book::PATH),
+        Some("/pm/release/docs"),
+        "the path is the payload's own argument"
+    );
+    assert_eq!(ack.get_str(read_tags::TYPE_KEY), Some("project"));
+
+    // A reference names the node it is.
+    let mut request = TlvMap::new();
+    request.put(
+        read_tags::NODE,
+        Handle::Reference(icelatte_core::ids::NodeRef::from_random_bits(7)).encode(),
+    );
+    assert_eq!(
+        reads::decode_read(FrameType::AliasOf, &request, &resolve)
+            .expect("the request")
+            .read,
+        Read::<icelatte_core::ids::NodeRef>::AliasOf {
+            node: icelatte_core::ids::NodeRef::from_random_bits(7),
+        }
+    );
+    // An address is carried as it was written, for the kernel to resolve.
+    let as_address = |handle: &Handle| -> Result<Address, icelatte_wire::commands::CommandError> {
+        Ok(match handle {
+            Handle::Address(a) => Address(a.clone()),
+            Handle::Reference(r) => Address(r.text()),
+        })
+    };
+    let mut request = TlvMap::new();
+    request.put(
+        read_tags::NODE,
+        Handle::Address("@backlog".to_string()).encode(),
+    );
+    assert_eq!(
+        reads::decode_read(FrameType::AliasOf, &request, &as_address)
+            .expect("the request")
+            .read,
+        Read::<Address>::AliasOf {
+            node: Address("@backlog".to_string()),
+        }
+    );
+    // No node named: refused.
+    let refused =
+        reads::decode_read(FrameType::AliasOf, &TlvMap::new(), &resolve).expect_err("no node");
+    assert_eq!(refused.code, codes::INVALID_KEY, "{refused}");
+    assert!(refused.hint.contains("node"), "{refused}");
+
+    // The ACK: the alias, or nothing of it.
+    let some = TlvMap::decode(&reads::alias_payload(Some("backlog"))).expect("the TLV");
+    assert_eq!(
+        some.get_str(icelatte_wire::handle::address_book::ALIAS),
+        Some("backlog")
+    );
+    let none = TlvMap::decode(&reads::alias_payload(None)).expect("the TLV");
+    assert!(
+        none.get_str(icelatte_wire::handle::address_book::ALIAS)
+            .is_none()
+    );
+}

@@ -29,6 +29,7 @@
       "action",
       "advance-time",
       "alias",
+      "alias-of",
       "append-cells",
       "append-rows",
       "blockers",

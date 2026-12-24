@@ -206,6 +206,11 @@ pub enum Read<N: crate::kernel::NodeArg = NodeRef> {
     Blockers {
         node: N,
     },
+    /// `ALIAS_OF {node}` — the node's alias, or that it has none (SPEC-02
+    /// §12, DEC-74).
+    AliasOf {
+        node: N,
+    },
     /// `HISTORY {node, range}` — the node's journal-derived event list.
     History {
         node: N,
@@ -330,6 +335,8 @@ pub enum ReadReply {
     AlignedBatch(AlignedBatch),
     Closed,
     Blockers(Vec<BlockerEntry>),
+    /// `ALIAS_OF`'s: the node's alias, `None` when it has none.
+    Alias(Option<Key>),
     History(Vec<HistoryEvent>),
     Schema(Box<SchemaView>),
 }
@@ -536,6 +543,9 @@ pub struct AlignedBatch {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeView {
     pub node: NodeRow,
+    /// The node's path — `/<graph>/<root>/…/<name>` —, derived and never
+    /// stored (SPEC-02 §12, DEC-74); the node's name is its last segment.
+    pub path: String,
     /// The key of the graph the node lives in.
     pub graph: Option<Key>,
     /// `(attr, value)` at k = 0, attribute-ascending.
@@ -1012,6 +1022,8 @@ pub fn node_view(
             format!("node {} not found", arrays.text_of(node)),
         ));
     }
+    // The node's path, read before the row's `node` shadows the slot.
+    let path = state.path_of(node)?;
     // attr id → key: bijective with the catalog, so a miss is an invariant.
     let key_of: BTreeMap<AttrId, Key> = state
         .machine()
@@ -1087,6 +1099,7 @@ pub fn node_view(
         .map(|(key, _)| key);
     Ok(NodeView {
         node,
+        path,
         graph,
         scalars,
         vectors,

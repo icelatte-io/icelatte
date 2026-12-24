@@ -108,6 +108,7 @@ pub fn dispatch(
             out.table(&["lsn", "kind", "detail", "author"], &rows);
             Ok(())
         }
+        "alias-of" => alias_of(session, words, out),
         "watch" => watch(session, mode, words, out),
         other => Err(usage(format!(
             "unknown command `{other}`; `icelatte-cli --help` lists the commands"
@@ -118,6 +119,37 @@ pub fn dispatch(
 // -- snapshot ---------------------------------------------------------------
 
 const NODE_COLUMNS: [&str; 7] = ["kind", "node", "graph", "type", "state", "epoch", "parent"];
+
+/// The nodes an answer names, as a terminal shows them beside their
+/// references — `@alias /path` where they exist (TERMINAL-PRESENTATION §9;
+/// DEC-74). Read for this answer alone; a pipe and JSON Lines are shown
+/// nothing of it.
+fn name_nodes(
+    session: &mut Session,
+    nodes: impl IntoIterator<Item = NodeRef>,
+    out: &mut Out,
+) -> Result<(), CliError> {
+    if !out.is_terminal() || out.is_json() {
+        return Ok(());
+    }
+    let nodes: std::collections::BTreeSet<NodeRef> = nodes.into_iter().collect();
+    out.name_nodes(session.labels(&nodes)?);
+    Ok(())
+}
+
+/// `alias-of <address>` (DEC-74): the node's alias, or that it has none.
+fn alias_of(session: &mut Session, words: &[String], out: &mut Out) -> Result<(), CliError> {
+    let args = Args::parse(words, &[], &[]).map_err(arg)?;
+    let node = parse_node(args.one_positional("node id").map_err(arg)?)?;
+    let alias = session.alias_of(node)?;
+    let said = |none: Json| match &alias {
+        Some(alias) => Json::String(alias.clone()),
+        None if out.is_json() => none,
+        None => Json::String("none".to_string()),
+    };
+    out.record(&[("alias", said(Json::Null))]);
+    Ok(())
+}
 const EDGE_COLUMNS: [&str; 6] = ["kind", "edge", "src", "dst", "kind_id", "aux"];
 const SCALAR_COLUMNS: [&str; 6] = ["kind", "node", "attr", "k", "lsn", "value"];
 
@@ -131,6 +163,17 @@ fn snapshot(session: &mut Session, words: &[String], out: &mut Out) -> Result<()
         .map(|v| parse_u64(v, "an epoch (a COMMIT LSN)"))
         .transpose()?;
     let view = session.snapshot(graph, subtree, at_epoch)?;
+    name_nodes(
+        session,
+        view.nodes
+            .iter()
+            .flat_map(|n| [Some(n.node), n.parent])
+            .flatten()
+            .chain(view.edges.iter().flat_map(|e| [e.src, e.dst]))
+            .chain(view.scalars.iter().map(|c| c.node))
+            .chain(view.vectors.iter().map(|v| v.node)),
+        out,
+    )?;
     out.record(&[
         ("kind", Json::String("snapshot".into())),
         ("epoch", Json::from(view.epoch)),
@@ -284,8 +327,14 @@ fn node_read(
     out: &mut Out,
 ) -> Result<(), CliError> {
     let view = session.node_read(node)?;
+    name_nodes(
+        session,
+        [Some(view.node), view.parent].into_iter().flatten(),
+        out,
+    )?;
     let mut fields: Vec<(&str, Json)> = vec![
         ("node", Json::String(view.node.text())),
+        ("path", Json::String(view.path.clone())),
         ("graph", nullable(view.graph.clone())),
         ("type", nullable(view.type_key.clone())),
         ("state", nullable(view.state.clone())),
@@ -723,7 +772,7 @@ fn fetch(
             rows,
             remaining,
         } => {
-            column_rows(session, &attr, &rows, limit, out);
+            column_rows(session, &attr, &rows, limit, out)?;
             Ok((limit.unwrap_or(usize::MAX).min(rows.len()), remaining))
         }
         CursorPage::Aligned {
@@ -732,7 +781,7 @@ fn fetch(
             remaining,
             ..
         } => {
-            aligned_rows(session, &columns, &rows, limit, out);
+            aligned_rows(session, &columns, &rows, limit, out)?;
             Ok((limit.unwrap_or(usize::MAX).min(rows.len()), remaining))
         }
     }
@@ -740,12 +789,13 @@ fn fetch(
 
 /// A column batch rendered through its column's type.
 fn column_rows(
-    session: &Session,
+    session: &mut Session,
     attr: &str,
     batch_rows: &[ColumnRow],
     limit: Option<usize>,
     out: &mut Out,
-) {
+) -> Result<(), CliError> {
+    name_nodes(session, batch_rows.iter().map(|row| row.node), out)?;
     let ty = ty_of(session, attr);
     let rows: Vec<Vec<Dual>> = batch_rows
         .iter()
@@ -761,18 +811,20 @@ fn column_rows(
         })
         .collect();
     out.table(&["node", "k", "lsn", "value"], &rows);
+    Ok(())
 }
 
 /// A key-aligned batch: `node`, `k`, then one column per attribute in the
 /// cursor's order; an absent cell is empty (text) or null (JSON). A present
 /// cell carries its LSN — `value@lsn` in text, `{"lsn","value"}` in JSON.
 fn aligned_rows(
-    session: &Session,
+    session: &mut Session,
     attr_columns: &[String],
     batch_rows: &[AlignedRow],
     limit: Option<usize>,
     out: &mut Out,
-) {
+) -> Result<(), CliError> {
+    name_nodes(session, batch_rows.iter().map(|row| row.node), out)?;
     let mut columns: Vec<&str> = vec!["node", "k"];
     columns.extend(attr_columns.iter().map(String::as_str));
     let rows: Vec<Vec<Dual>> = batch_rows
@@ -800,6 +852,7 @@ fn aligned_rows(
         })
         .collect();
     out.table(&columns, &rows);
+    Ok(())
 }
 
 // -- watch --------------------------------------------------------------
@@ -879,6 +932,7 @@ fn watch(
     };
     let subtree = args.flag("subtree").map(parse_node).transpose()?;
     let drain = session.watch(since, &kinds, subtree, max)?;
+    name_nodes(session, drain.rows.iter().map(|e| e.node), out)?;
     out.record(&[
         ("kind", Json::String("watch".into())),
         ("since", Json::from(drain.since)),

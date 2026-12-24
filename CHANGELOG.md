@@ -10,6 +10,18 @@ is involved, its DEC.
 
 ### Changed
 
+- **A node's path and its alias are read by its reference (T-430.25.2,
+  DEC-74).** `read-node <address>` answers with the node's path — its name
+  is the last segment of it — in text and in JSON Lines. `alias-of <address>`
+  answers with the node's alias, or that it has none: `none` in text, `null`
+  in JSON Lines; a node that is not there is `NOT_FOUND`, naming the address.
+  On a terminal, in the client mode as in the embedded mode, every answer
+  that shows a node's reference has its path and its alias beside it where
+  they exist — `@backlog /pm/release <reference>` —; the tool reads them
+  itself, a command asked for nothing of them, and a pipe and JSON Lines
+  carry the reference alone. The wire carries the path on `NODE_READ`'s
+  acknowledgment and a read of its own, `ALIAS_OF`; a counter `alias_of`
+  joins `icelatte_reads_served` and `icelatte_reads_refused`.
 - **A node has a name, a path and an alias; a command names it by an address
   (T-430.25, DEC-70).** Every node has a name — a key, unique among the
   children of one parent — given with `create-node --name <key>`, or taken

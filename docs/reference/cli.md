@@ -273,7 +273,7 @@ state — the restart / replay identity check.
 
 A node is named by its *reference*: a UUID in the layout of version 4 (RFC 9562), written in the text form of five groups, `8-4-4-4-12` hexadecimal digits. The kernel draws one at every creation and the reply prints it; a creation may bring one of its own with `--reference <uuid>`, and one a node already holds is refused `ALREADY_EXISTS`, naming the holder. A reference never changes, and every command that names a node takes it; in a value a reference is written `node:<reference>`.
 
-Every node also has a **name**: a key, unique among the children of one parent (for a root, among the roots of its graph). It is given at the creation with `--name <key>`; a creation that gives none is named `n` and the reference's 32 hexadecimal digits. `rename-node <address> <name>` changes it — and with it the path of every node below; no stored value changes. A **path** is derived from the names and stored nowhere: `/<graph>/<root>/…/<name>`. An **alias** is a key, unique in the database, that names exactly one node; a node has at most one. `alias <alias> <address>` sets it or moves it; `alias <alias> none` removes it.
+Every node also has a **name**: a key, unique among the children of one parent (for a root, among the roots of its graph). It is given at the creation with `--name <key>`; a creation that gives none is named `n` and the reference's 32 hexadecimal digits. `rename-node <address> <name>` changes it — and with it the path of every node below; no stored value changes. A **path** is derived from the names and stored nowhere: `/<graph>/<root>/…/<name>`. An **alias** is a key, unique in the database, that names exactly one node; a node has at most one. `alias <alias> <address>` sets it or moves it; `alias <alias> none` removes it. Both are read back by the reference: `read-node <address>` answers with the node's path — its name is the last segment of it — and `alias-of <address>` with its alias, or that it has none.
 
 An *address* is what a command names a node by:
 
@@ -324,7 +324,8 @@ them; the refusal names the call and the line that declares it.
 | Command | Shape |
 |---|---|
 | `snapshot` | `[--graph <g>] [--subtree <address>] [--at-epoch <lsn>]` — nodes, edges and the cells at `k = 0` as of one epoch; a vector's row says how many cells it holds (below); `--at-epoch` reads back to the last checkpoint (below) |
-| `read-node` | `<address>` — the node, its scalars, a head/tail preview of every vector |
+| `read-node` | `<address>` — the node, by reference and by path; its scalars, a head/tail preview of every vector |
+| `alias-of` | `<address>` — the node's alias, or `none` (`null` in JSON Lines) when it has none |
 | `cursor` | `--attr <a>` (one column) or `--key-type <kt>` (key-aligned) — one-shot: opens, drains, closes. With `--attr`, `--kernel latest` (the cell with the greatest key per node), `--kernel top:<k>:<greatest\|least>` (the last / first `k` cells per node) or `--kernel agg:<sum\|avg\|min\|max\|count\|first\|latest>` (one value per node over its cells) folds each node's cells instead of listing them; `sum`/`avg` need a numeric attribute, `avg` never a decimal; a sum that does not fit is refused `LIMIT_EXCEEDED` |
 | `blockers` | `<address>` — kind, transition, detail |
 | `history` | `<address> [--from <lsn>] [--to <lsn>]` — lsn, kind, detail, author |

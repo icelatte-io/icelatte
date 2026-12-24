@@ -814,3 +814,117 @@ fn the_views_rebuild_from_the_journal_to_the_same_answers() {
     assert_eq!(common::digest(back.state()), digest);
     back.close().expect("close");
 }
+
+/// `NODE_READ` answers the node's path, and `ALIAS_OF` its alias — or that
+/// it has none —; a node that is not there is `NOT_FOUND`, a node the
+/// subject may not read is `FORBIDDEN` by name, as every read's (DEC-74).
+#[test]
+fn a_node_s_path_and_alias_are_read_by_its_reference() {
+    let (_dir, mut kernel) = open("naming-read");
+    let release = make(&mut kernel, "release", "project", None).expect("a root");
+    let docs = make(&mut kernel, "docs", "task", Some(&release.text())).expect("a child");
+    run(
+        &mut kernel,
+        Command::SetAlias {
+            alias: key("backlog"),
+            node: Some(Address(release.text())),
+        },
+    )
+    .expect("set");
+
+    let read = |kernel: &mut Kernel, address: &str| -> Result<icelatte_tx::NodeView, KernelError> {
+        match kernel.read_addressed(
+            0,
+            &subject(),
+            &icelatte_tx::Read::NodeRead {
+                node: Address(address.to_string()),
+            },
+        )? {
+            ReadReply::Node(view) => Ok(view),
+            other => panic!("NODE_READ answers a node, got {other:?}"),
+        }
+    };
+    for (address, path) in [
+        (docs.text(), "/pm/release/docs"),
+        ("/pm/release/docs".to_string(), "/pm/release/docs"),
+        ("./pm/release".to_string(), "/pm/release"),
+        ("@backlog".to_string(), "/pm/release"),
+    ] {
+        assert_eq!(
+            read(&mut kernel, &address).expect("the node").path,
+            path,
+            "{address}"
+        );
+    }
+    // The name is the last segment of the path.
+    let named = read(&mut kernel, &docs.text()).expect("the node");
+    assert_eq!(
+        named.path.rsplit('/').next(),
+        Some(kernel.name_of(&docs).expect("a name").as_str())
+    );
+
+    let alias_of = |kernel: &mut Kernel, address: &str, who: &icelatte_tx::Subject| match kernel
+        .read_addressed(
+            0,
+            who,
+            &icelatte_tx::Read::AliasOf {
+                node: Address(address.to_string()),
+            },
+        ) {
+        Ok(ReadReply::Alias(alias)) => Ok(alias),
+        Ok(other) => panic!("ALIAS_OF answers an alias, got {other:?}"),
+        Err(e) => Err(e),
+    };
+    assert_eq!(
+        alias_of(&mut kernel, "@backlog", &subject()).expect("the alias"),
+        Some(key("backlog"))
+    );
+    assert_eq!(
+        alias_of(&mut kernel, &docs.text(), &subject()).expect("no alias"),
+        None
+    );
+    let missing = alias_of(&mut kernel, "@nope", &subject()).expect_err("no node");
+    assert_eq!(missing.code, icelatte_tx::codes::NOT_FOUND, "{missing}");
+    assert!(missing.hint.contains("`@nope`"), "{missing}");
+    // A subject that may read the child only: the root's alias is refused by
+    // name — the reference and the path of the node it names.
+    run(
+        &mut kernel,
+        Command::Grant {
+            grant: Grant {
+                role: key("reader"),
+                subject: "bob".into(),
+                target: GrantTarget::Node(docs),
+            },
+        },
+    )
+    .expect("the grant");
+    let bob = icelatte_tx::Subject::scoped("bob", vec![S::ReadSubtree]);
+    assert_eq!(
+        alias_of(&mut kernel, &docs.text(), &bob).expect("bob reads the child"),
+        None
+    );
+    let refused =
+        alias_of(&mut kernel, "@backlog", &bob).expect_err("the root is not bob's to read");
+    assert_eq!(refused.code, icelatte_tx::codes::FORBIDDEN, "{refused}");
+    assert!(
+        refused.hint.contains(&release.text()) && refused.hint.contains("/pm/release"),
+        "{refused}"
+    );
+    // By the reference alone the root is not bob's to read either.
+    let refused = alias_of(&mut kernel, &release.text(), &bob).expect_err("not bob's node");
+    assert_eq!(refused.code, icelatte_tx::codes::FORBIDDEN, "{refused}");
+    // Every attempt is counted under its own read: three answered, the one
+    // that named no node refused.
+    let reads = kernel.metrics().reads;
+    let alias_of_count = |outcome: fn(&icelatte_tx::OpCounters) -> u64| {
+        reads
+            .iter()
+            .find(|(kind, _)| *kind == icelatte_tx::ReadKind::AliasOf)
+            .map(|(_, counters)| outcome(counters))
+            .expect("ALIAS_OF is counted")
+    };
+    assert_eq!(alias_of_count(|c| c.committed), 3, "{reads:?}");
+    assert_eq!(alias_of_count(|c| c.refused), 1, "{reads:?}");
+    kernel.close().expect("close");
+}

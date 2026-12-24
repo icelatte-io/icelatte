@@ -73,6 +73,9 @@ pub struct Snapshot {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeRead {
     pub node: NodeRef,
+    /// The node's path — `/<graph>/<root>/…/<name>` —; its name is the last
+    /// segment (SPEC-02 §12, DEC-74).
+    pub path: String,
     pub graph: Option<String>,
     pub type_key: Option<String>,
     pub state: Option<String>,
@@ -308,6 +311,10 @@ impl NodeRead {
         let epoch = t
             .get_u64(nt::EPOCH)
             .ok_or_else(|| missing(FRAME, "epoch"))?;
+        let path = t
+            .get_str(icelatte_wire::handle::address_book::PATH)
+            .ok_or_else(|| missing(FRAME, "path"))?
+            .to_string();
         let mut scalars = Vec::new();
         for one in entries(FRAME, t, nt::SCALARS, "the scalars")? {
             let attr = one
@@ -352,6 +359,7 @@ impl NodeRead {
             parent: t
                 .get(nt::PARENT)
                 .and_then(|bytes| icelatte_wire::handle::decode_reference(bytes).ok()),
+            path,
             scalars,
             vectors,
         })
@@ -610,6 +618,61 @@ pub struct Blocker {
     pub kind: String,
     pub transition: Option<String>,
     pub detail: String,
+}
+
+/// `ALIAS_OF` (SPEC-02 §12, DEC-74): the node's alias, `None` when it has
+/// none. A node that is not there is the server's `NOT_FOUND`.
+pub fn alias_of<T: Transport>(
+    session: &mut Session<T>,
+    node: Node,
+) -> Result<Option<String>, ClientError> {
+    let mut map = TlvMap::new();
+    map.request_id(session.reserve_id());
+    map.put(rt::NODE, node.encode());
+    let frame = session.send_built(FrameType::AliasOf, map)?;
+    if frame.frame_type != FrameType::Ack {
+        return Err(ClientError::Unexpected {
+            wanted: "ALIAS_OF's ACK",
+            got: format!("{:?}", frame.frame_type),
+        });
+    }
+    let t = TlvMap::decode(&frame.payload)?;
+    Ok(t.get_str(icelatte_wire::handle::address_book::ALIAS)
+        .map(str::to_string))
+}
+
+/// For each node, pipelined (SPEC-02 §6): its alias (`ALIAS_OF`) and its path
+/// (`NODE_READ`) — what a terminal shows beside a reference (DEC-74). The
+/// nodes are asked in order and answered in order; a refusal is the error.
+pub fn labels_of<T: Transport>(
+    session: &mut Session<T>,
+    nodes: &[NodeRef],
+) -> Result<Vec<(Option<String>, String)>, ClientError> {
+    for node in nodes {
+        let mut alias = TlvMap::new();
+        alias.put(rt::NODE, Node::Reference(*node).encode());
+        session.send(FrameType::AliasOf, &mut alias)?;
+        let mut read = TlvMap::new();
+        read.put(rt::NODE, Node::Reference(*node).encode());
+        session.send(FrameType::NodeRead, &mut read)?;
+    }
+    let mut labels = Vec::with_capacity(nodes.len());
+    for _ in nodes {
+        let frame = session.reply()?;
+        if frame.frame_type != FrameType::Ack {
+            return Err(ClientError::Unexpected {
+                wanted: "ALIAS_OF's ACK",
+                got: format!("{:?}", frame.frame_type),
+            });
+        }
+        let t = TlvMap::decode(&frame.payload)?;
+        let alias = t
+            .get_str(icelatte_wire::handle::address_book::ALIAS)
+            .map(str::to_string);
+        let read = NodeRead::of(&session.reply()?)?;
+        labels.push((alias, read.path));
+    }
+    Ok(labels)
 }
 
 /// `BLOCKERS`: why a node's transitions cannot fire.
@@ -1408,6 +1471,10 @@ mod tests {
         ack.put_str(rt::TYPE_KEY, "task");
         ack.put_str(rt::STATE, "open");
         ack.put(nt::PARENT, r(1).0.to_vec());
+        ack.put_str(
+            icelatte_wire::handle::address_book::PATH,
+            "/pm/release/docs",
+        );
         ack.put_u64(nt::EPOCH, 12);
         ack.put(nt::SCALARS, encode_list(&[scalar]));
         ack.put(nt::VECTORS, encode_list(&[vector]));
@@ -1418,6 +1485,7 @@ mod tests {
             node,
             NodeRead {
                 node: r(4),
+                path: "/pm/release/docs".into(),
                 graph: Some("pm".into()),
                 type_key: Some("task".into()),
                 state: Some("open".into()),
@@ -1666,6 +1734,7 @@ mod tests {
         detail.request_id(1);
         detail.put(rt::NODE, r(4).0.to_vec());
         detail.put_u64(nt::EPOCH, 1);
+        detail.put_str(icelatte_wire::handle::address_book::PATH, "/pm/r4");
         let vector = tlv(&[(rt::ATTR, b"log".to_vec())]);
         detail.put(nt::VECTORS, encode_list(&[vector]));
         let mut session = answered(vec![Frame::new(FrameType::Ack, detail.encode())]);

@@ -72,8 +72,10 @@ interleave frames with duplicate LSNs and a corrupt journal is refused, never he
 - **[S]** A base whose node is deleted is the Database's root again; the kernel sweeps the
   contexts once a unit is committed, and the entry that set the base goes with it (SPEC-02
   §12.66).
-- **[O]** How a client reads a node's path and alias by reference — the terminal's
-  presentation in the client mode — is undecided (`SQ-105`).
+- **[S]** A node's path is `NODE_READ`'s to answer — the name is its last segment — and its
+  alias is answered by a read of its own, `ALIAS_OF`, counted as every read is
+  (`alias_of`); the alias is stored in the address book alone (SPEC-02 §12, DEC-74;
+  `SQ-105` decided 2026-12-24; `T-430.25.2`).
 - **[S]** The protocol is 2.0 and the files are of format 2 from the reference on: a peer of
   1.x is refused at HELLO, a database of the former format at open, each by name (SPEC-02
   §12.64; SPEC-03 §9.17 (f)).

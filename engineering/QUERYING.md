@@ -208,7 +208,7 @@ Both before `M4.3`: `T-431`, the first SDK, takes the object form of §2 as its 
 | # | The question | The state |
 |---|---|---|
 | 1 | The select sentence | **Decided**, as the first edition: the verb `select`, the conditions and their words, `explain` inside it — and pagination: `limit <n> [offset <m>] [with ties]` |
-| 2 | The object form | `Task.query()`, the operator objects, `graph.search(p)` with `selecting(…)` — **and the unit of work** of §2.1 (fetch, change, commit; `@Transactional` as an integration): **proposed on the owner's question, for confirmation** |
-| 3 | The indices of the first SDK | `INDICES.md` §5 — the value, the ordered, the name and the trigram index; the compound after; a word index only by a decision on the non-goal — **for confirmation** |
+| 2 | The object form | `Task.query()`, the operator objects, `graph.search(p)` with `selecting(…)` — **and the unit of work** of §2.1 (fetch, change, commit; `@Transactional` as an integration): **confirmed** — adopted by `DEC-72` (1), the owner's confirmation of 2026-12-24 (`DEC-75` (1)) |
+| 3 | The indices of the first SDK | `INDICES.md` §5 — the value, the ordered, the name and the trigram index; the compound after; a word index only by a decision on the non-goal — **confirmed** (`DEC-75` (2), 2026-12-24) |
 | 4 | A view carried by a checkpoint | **Decided**: yes — a checkpoint may carry an index (`ED-32` reopened and answered) |
 | 5 | The scheduling | **Decided**: the indices (`T-430.28`) and the select (`T-430.29`) after the unique values and `none` (`T-430.27`), before the SDK milestone |

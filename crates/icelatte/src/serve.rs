@@ -4425,7 +4425,8 @@ fn read_frame_of(
             )?
         }
         ReadReply::Node(view) => {
-            let body = reads::node_read_payload(view, &names)
+            // DEC-74: the node's path rides with the node.
+            let body = reads::node_read_payload(view, &names, &view.path)
                 .map_err(|e| payload_fault("NODE_READ", e))?;
             within_clamp(
                 ack(body)?,
@@ -4435,6 +4436,7 @@ fn read_frame_of(
             )?
         }
         ReadReply::Blockers(entries) => ack(reads::blockers_payload(entries))?,
+        ReadReply::Alias(alias) => ack(reads::alias_payload(alias.as_ref().map(Key::as_str)))?,
         ReadReply::History(events) => ack(reads::history_payload(events))?,
         ReadReply::Cursor(cursor) => {
             // The window the cursor pages by, resolved (§12.13 b).
@@ -4628,6 +4630,7 @@ fn is_read(ft: FrameType) -> bool {
             | FrameType::Blockers
             | FrameType::History
             | FrameType::SchemaRead
+            | FrameType::AliasOf
             | FrameType::CursorOpen
             | FrameType::CursorClose
             | FrameType::CursorFetch

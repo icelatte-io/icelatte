@@ -348,6 +348,14 @@
    and answer the Site Architect's two letters (`12`, `13`) — answered by
    `14` in `T-430.25.1`. **The cut of `v0.1.0-alpha.3` sits between
    `T-430.29` and `T-430.30`**, as the kit's row reads it.
+   **2026-12-24, the night:** `T-430.25.1` pushed (`82bc776`). `T-430.25.2` —
+   a node's path and its alias, read by reference — in review: `ALIAS_OF`, the
+   path on `NODE_READ`, `alias-of`, a terminal's annotation in both modes; the
+   workspace 1141 green, 18 of 18 mutants killed; the metrics page carries
+   `alias_of` (entry 69 (d); the row's "unchanged" corrected). The CI of
+   `82bc776` is red on two tests that race a clock — `wpt_5_8` shuts the Host
+   down before it has dropped the session, and `t424` starts a node 40 ms
+   after its creation on a loaded runner: `T-430.25.3`, before `T-430.26`.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the

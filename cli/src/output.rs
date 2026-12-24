@@ -225,6 +225,11 @@ pub struct Out {
     /// `engineering/TERMINAL-PRESENTATION.md`); none otherwise — a pipe, a
     /// file and JSON are never wrapped (W2).
     width: Option<usize>,
+    /// How a terminal names the nodes of the answer at hand beside their
+    /// references — `@alias /path` — by reference text (TERMINAL-PRESENTATION
+    /// §9; DEC-74): set for one answer, read by `record` and `table`, and
+    /// never in a pipe or in JSON Lines.
+    node_labels: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Out {
@@ -237,6 +242,7 @@ impl Default for Out {
             colour_allowed: false,
             terminal: false,
             width: None,
+            node_labels: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -328,6 +334,29 @@ impl Out {
         self.terminal
     }
 
+    /// The nodes of the answer at hand, each by its reference text and what
+    /// a terminal shows beside it (`@alias /path`); read until the next call.
+    pub fn name_nodes(&mut self, labels: std::collections::BTreeMap<String, String>) {
+        self.node_labels = labels;
+    }
+
+    /// A cell as a person reads it: a node's reference with what stands
+    /// beside it on a terminal; every other cell as it was written.
+    fn shown<'a>(&self, cell: &'a Dual) -> std::borrow::Cow<'a, str> {
+        if !self.terminal || self.is_json() {
+            return std::borrow::Cow::Borrowed(&cell.1);
+        }
+        match &cell.0 {
+            Value::String(reference) => match self.node_labels.get(reference.as_str()) {
+                Some(beside) if !beside.is_empty() => {
+                    std::borrow::Cow::Owned(format!("{beside} {reference}"))
+                }
+                _ => std::borrow::Cow::Borrowed(&cell.1),
+            },
+            _ => std::borrow::Cow::Borrowed(&cell.1),
+        }
+    }
+
     pub fn is_json(&self) -> bool {
         self.format == Some(Format::Json)
     }
@@ -356,8 +385,9 @@ impl Out {
             _ => {
                 let width = fields.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
                 for (key, value) in fields {
+                    let cell = Dual(value.clone(), cell_text(value));
                     self.text
-                        .push_str(&format!("{key:width$}  {}\n", cell_text(value)));
+                        .push_str(&format!("{key:width$}  {}\n", self.shown(&cell)));
                 }
             }
         }
@@ -401,7 +431,11 @@ impl Out {
             _ => {
                 let data: Vec<Vec<String>> = rows
                     .iter()
-                    .map(|row| row.iter().map(|cell| cell.1.clone()).collect())
+                    .map(|row| {
+                        row.iter()
+                            .map(|cell| self.shown(cell).into_owned())
+                            .collect()
+                    })
                     .collect();
                 let (layout, natural) = crate::present::fit(columns, &data, self.width);
                 let widths = match &layout {

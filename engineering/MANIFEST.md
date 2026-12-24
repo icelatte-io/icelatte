@@ -252,11 +252,20 @@ compliance time-travel (epoch reads + audit).
     gateway, REST/WS gateway, SPA read views, and Rust, Python, Node.js, C++ SDKs.
     Executing M4.3 before M5 closes every `MCT-*` and JVM `WPT-8.3` test ID so M5's
     Supervisor gate (`T-505`) can close V1.0.0 whole.
+  - **M4.4 — Node addressing and its sentences (`DEC-70`, `M4.2.1`):** the reference of a
+    node in every frame and file, the names, the alias, the path and the context, the
+    sentence grammar of the tool, `unique`, `none`, the indices of the first SDK and the
+    select — scheduled as `T-430.23`–`T-430.29` inside `M4.2.1`, before the kit
+    (`T-430.30`) and the SDK stage.
 - **M5 — Hardening & V1 Supervisor gate.** Scale/performance targets (`T-500`),
   compaction under load + soak/crash matrix (`T-501`), full audit & segment
   retention (`T-503`), index-module seam (`T-504`), optional in-process logs /
   fuzz campaign (`T-504.1`–`T-504.2`), and full Supervisor sign-off (`T-505`) →
   **V1.0.0** (includes server, CLI, first SDK and gateways).
+  - **M5.1 — Search before 1.0.0 (`DEC-75` (3); `BL-25`):** the ranked full-text index
+    (BM25) and vector similarity (ANN), built through the index-module seam of `T-504` —
+    after it and before the gate (`T-505`), on the 0.9 line; tasks numbered when the
+    stage opens; the cut of `v0.9.0` closes it.
 - **M6 — Sharding and replication (planned, post-V1).** Replica sets per shard
   group; sibling segments for long vectors; graph / domain shards; horizontal,
   vertical and subtree-cut sharding. Opens only when scale targets demand it.
@@ -570,7 +579,7 @@ compliance time-travel (epoch reads + audit).
    wire as `T-430.29`, after `T-430.27` (the unique values and `none`) and before
    `M4.3`. Open, for the owner's confirmation: the unit of work of the SDK
    (`QUERYING.md` §2.1 — fetch, change, commit; `@Transactional` as an integration) and
-   the exact set of the first SDK's indices.
+   the exact set of the first SDK's indices — **confirmed by `DEC-75`.**
    `DEC-72` (2026-12-20, the owner's decisions on the SDK, on text search, and on the
    site's letter `10`): (1) *The first SDK targets the Spring framework* — the owner's
    words: "this is actually the target framework to work with": a starter, `@Transactional`,
@@ -603,6 +612,27 @@ compliance time-travel (epoch reads + audit).
     `M4.2.1` and read by the auditor before `T-431` opens; what was built since the third
     audit takes its place in its sets. `T-430.23` follows `T-430.21` directly. The cut of
     `v0.1.0-alpha.3` stays the owner's word and holds nothing back.
+   `DEC-74` (2026-12-24, the owner's decision on `SQ-105` — how a client reads a node's
+   path and alias by reference): the name and the path are enough, and the name is part
+   of the path. (1) *The path is `NODE_READ`'s*: its ACK carries the node's path, and the
+   name is the path's last segment. (2) *The alias is read by a command of its own* —
+   `ALIAS_OF {node}`, answered with the node's alias or none — and is stored nowhere
+   but the address book. (3) *A terminal of the tool* reads the two for the nodes an
+   answer shows, in either mode. The contract: `SPEC-02` §12 (entry 69);
+   implementation `T-430.25.2`.
+   `DEC-75` (2026-12-24, the owner's directions on the open confirmations and the
+   queue: "go ahead" — the minor decisions are the implementation's, the major are
+   deferred to the end of the batch and reported). (1) *The unit of work of the first
+   SDK* — fetch, change, commit; `@Transactional` as a first-class integration
+   (`engineering/QUERYING.md` §2.1, adopted by `DEC-72` (1)) — is confirmed.
+   (2) *The set of the first SDK's indices* is confirmed as `engineering/INDICES.md` §5:
+   the contracted four, the value, the ordered, the name and the trigram index
+   (`T-430.28`); the compound after the first SDK. (3) *The slot of search before
+   1.0.0* (`BL-25`: the ranked full-text index and vector similarity) is named: the stage
+   **`M5.1`**, after `T-504` (the index-module seam) and before `T-505` (the gate) — on
+   the 0.9 line, exactly before 1.0.0; its tasks are numbered when the stage opens, and
+   the cut of `v0.9.0` closes it. (4) *The cut of `v0.1.0-alpha.3`* is placed between
+   `T-430.29` and `T-430.30`, on the owner's word of this day.
 
 ## 11. Glossary
 

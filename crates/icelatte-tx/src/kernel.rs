@@ -2755,6 +2755,7 @@ impl Kernel {
             },
             Read::CursorClose { cursor } => Read::CursorClose { cursor: *cursor },
             Read::Blockers { node } => Read::Blockers { node: slot(node)? },
+            Read::AliasOf { node } => Read::AliasOf { node: slot(node)? },
             Read::History { node, range } => Read::History {
                 node: slot(node)?,
                 range: *range,
@@ -2779,6 +2780,7 @@ impl Kernel {
             Read::CursorFetch { .. } => ReadKind::CursorFetch,
             Read::CursorClose { .. } => ReadKind::CursorClose,
             Read::Blockers { .. } => ReadKind::Blockers,
+            Read::AliasOf { .. } => ReadKind::AliasOf,
             Read::History { .. } => ReadKind::History,
             Read::SchemaRead { .. } => ReadKind::SchemaRead,
         };
@@ -2860,6 +2862,7 @@ impl Kernel {
         let (name, named): (&str, Vec<Resource>) = match read {
             Read::NodeRead { node } => ("NODE_READ", vec![Resource::Node(*node)]),
             Read::Blockers { node } => ("BLOCKERS", vec![Resource::Node(*node)]),
+            Read::AliasOf { node } => ("ALIAS_OF", vec![Resource::Node(*node)]),
             Read::History { node, .. } => ("HISTORY", vec![Resource::Node(*node)]),
             Read::Snapshot { graph, subtree, .. } => (
                 "SNAPSHOT",
@@ -3093,6 +3096,34 @@ impl Kernel {
                     Ok(events) => Ok(ReadReply::History(events)),
                     Err(e) => Err(self.fatal(e)),
                 }
+            }
+            Read::AliasOf { node } => {
+                // DEC-74: the node's alias from the address book — one rule
+                // for a node that is not there, as every read's (§12.63).
+                if !self.state.arrays().is_alive(*node) {
+                    return Err(KernelError::new(
+                        codes::NOT_FOUND,
+                        "node must exist",
+                        format!("node {} not found", self.state.arrays().text_of(*node)),
+                    ));
+                }
+                let reference = self.state.reference_of(*node)?;
+                // An alias is written as a key and as nothing else: one that
+                // is not is a failure inside the kernel, never "no alias".
+                let alias = self
+                    .state
+                    .alias_of(&reference)
+                    .map(|alias| {
+                        Key::parse(alias).map_err(|_| {
+                            KernelError::new(
+                                codes::INTERNAL,
+                                "an alias is a key",
+                                format!("the alias `{alias}` of node {reference} is not a key"),
+                            )
+                        })
+                    })
+                    .transpose()?;
+                Ok(ReadReply::Alias(alias))
             }
             Read::SchemaRead { at_epoch } => {
                 // As of one epoch — the live one, or the one `at_epoch`

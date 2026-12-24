@@ -65,6 +65,9 @@ pub enum FrameType {
     SchemaTxn,
     /// The catalog's tables as a read (SPEC-02 §12.27).
     SchemaRead,
+    /// `ALIAS_OF {node}` — the node's alias, or that it has none (SPEC-02
+    /// §12, DEC-74).
+    AliasOf,
     // results 0x40–0x4F
     Ack,
     DataArrow,
@@ -132,6 +135,7 @@ impl FrameType {
             FrameType::SchemaPlan => 0x37,
             FrameType::SchemaTxn => 0x38,
             FrameType::SchemaRead => 0x39,
+            FrameType::AliasOf => 0x3A,
             FrameType::Ack => 0x40,
             FrameType::DataArrow => 0x41,
             FrameType::Event => 0x42,
@@ -190,6 +194,7 @@ impl FrameType {
             0x37 => FrameType::SchemaPlan,
             0x38 => FrameType::SchemaTxn,
             0x39 => FrameType::SchemaRead,
+            0x3A => FrameType::AliasOf,
             0x40 => FrameType::Ack,
             0x41 => FrameType::DataArrow,
             0x42 => FrameType::Event,

@@ -439,6 +439,78 @@ impl Session {
         known.unwrap_or_default()
     }
 
+    /// A node's alias (`ALIAS_OF`, DEC-74): `None` when it has none.
+    pub fn alias_of(&mut self, node: Address) -> Result<Option<String>, CliError> {
+        match &mut self.backend {
+            Backend::Embedded { kernel, .. } => {
+                match kernel.read_addressed(0, &host(), &Read::AliasOf { node })? {
+                    ReadReply::Alias(alias) => Ok(alias.map(|alias| alias.as_str().to_string())),
+                    other => Err(CliError::Internal(format!(
+                        "ALIAS_OF answered another kind: {other:?}"
+                    ))),
+                }
+            }
+            Backend::Client { client, .. } => {
+                let c = client
+                    .as_mut()
+                    .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
+                let alias =
+                    icelatte_client::read::alias_of(c, client_node(&node)).map_err(client_error)?;
+                Ok(alias)
+            }
+        }
+    }
+
+    /// The nodes of an answer as a terminal names them (TERMINAL-
+    /// PRESENTATION §9; DEC-74): by reference text, `@alias /path` where
+    /// they exist. The embedded mode asks the kernel; the client mode asks
+    /// the host for every node, pipelined.
+    pub fn labels(
+        &mut self,
+        nodes: &std::collections::BTreeSet<NodeRef>,
+    ) -> Result<std::collections::BTreeMap<String, String>, CliError> {
+        let nodes: Vec<NodeRef> = nodes.iter().copied().collect();
+        let labels = match &mut self.backend {
+            Backend::Embedded { kernel, .. } => nodes
+                .iter()
+                .map(|node| {
+                    (
+                        node.text(),
+                        [
+                            kernel.alias_of(node).map(|a| format!("@{a}")),
+                            kernel.path_of(node).ok(),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<String>>()
+                        .join(" "),
+                    )
+                })
+                .collect(),
+            Backend::Client { client, .. } => {
+                let c = client
+                    .as_mut()
+                    .ok_or_else(|| CliError::Internal("client session already closed".into()))?;
+                let labels = icelatte_client::read::labels_of(c, &nodes).map_err(client_error)?;
+                nodes
+                    .iter()
+                    .zip(labels)
+                    .map(|(node, (alias, path))| {
+                        (
+                            node.text(),
+                            [alias.map(|a| format!("@{a}")), Some(path)]
+                                .into_iter()
+                                .flatten()
+                                .collect::<Vec<String>>()
+                                .join(" "),
+                        )
+                    })
+                    .collect()
+            }
+        };
+        Ok(labels)
+    }
+
     /// What the prompt shows of the context: the base a relative path is
     /// read against, when one is named — its path (SPEC-02 §12.66).
     pub fn base_label(&self) -> String {
@@ -1097,6 +1169,7 @@ impl Session {
                 let node = |slot: u32| kernel.read_state(0).reference_of(NodeId(slot));
                 Ok(NodeRead {
                     node: node(view.node.node)?,
+                    path: view.path.clone(),
                     graph: view.graph.map(|k| k.as_str().to_string()),
                     type_key: view.node.type_key.map(|k| k.as_str().to_string()),
                     state: view.node.state_key.map(|k| k.as_str().to_string()),

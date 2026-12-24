@@ -74,8 +74,8 @@ other index resolves through them.
 
 | # | Index | Why not now |
 |---|---|---|
-| F1 | A word index — tokenized text, ranked retrieval (BM25) | **of the 1.0.0 scope** (`DEC-72`: the non-goal is amended — *v1* is the 1.0.0 scope, not `0.1`), built through the index-module seam after the first SDK and before the gate (`BL-25`); E4 serves substring and pattern meanwhile |
-| F2 | A vector-similarity index (ANN) | **of the 1.0.0 scope** (`DEC-72`, amended 2026-12-21: "vector search is one of the important features"), on the 0.9 line before the gate — not before the first SDK (`BL-25`) |
+| F1 | A word index — tokenized text, ranked retrieval (BM25) | **of the 1.0.0 scope** (`DEC-72`: the non-goal is amended — *v1* is the 1.0.0 scope, not `0.1`), built through the index-module seam after the first SDK and before the gate (`BL-25`; the stage `M5.1`, `DEC-75`); E4 serves substring and pattern meanwhile |
+| F2 | A vector-similarity index (ANN) | **of the 1.0.0 scope** (`DEC-72`, amended 2026-12-21: "vector search is one of the important features"), on the 0.9 line before the gate — not before the first SDK (`BL-25`; the stage `M5.1`, `DEC-75`) |
 | F3 | A geospatial index | nothing in the model is a point |
 | F4 | A graph-pattern index (paths as first-class matches) | the non-goal "no query planner": a path is resolved, never searched for by shape |
 

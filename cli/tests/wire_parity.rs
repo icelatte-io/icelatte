@@ -484,6 +484,7 @@ fn aligned_rows(pages: &[RecordBatch]) -> Vec<Json> {
 fn node_json(read: &icelatte_client::read::NodeRead) -> Json {
     json!({
         "node": read.node.text(),
+        "path": read.path,
         "graph": read.graph,
         "type": read.type_key,
         "state": read.state,

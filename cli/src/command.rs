@@ -22,7 +22,7 @@ pub enum Mode {
 
 /// Every verb a command line starts with — what the shell's completion
 /// offers first. Kept beside [`dispatch`], which names the same verbs.
-pub const VERBS: [&str; 27] = [
+pub const VERBS: [&str; 28] = [
     "create-node",
     "delete-node",
     "link",
@@ -43,6 +43,7 @@ pub const VERBS: [&str; 27] = [
     "cursor",
     "blockers",
     "history",
+    "alias-of",
     "watch",
     "schema",
     "checkpoint",
@@ -144,6 +145,7 @@ pub fn usage_of(verb: &str) -> Option<&'static str> {
         "txn" => {
             "txn begin | txn commit | txn rollback — the session's explicit transaction; a failing command in it aborts it"
         }
+        "alias-of" => "alias-of <address> — the node's alias, or that it has none",
         _ => return None,
     })
 }
@@ -290,7 +292,7 @@ pub fn dispatch(
         "create-node" | "delete-node" | "link" | "unlink" | "set-attr" | "append-rows"
         | "append-cells" | "action" | "rename-node" | "move-node" | "alias" | "grant"
         | "revoke" | "advance-time" => write::dispatch(session, verb, rest, out),
-        "snapshot" | "read-node" | "cursor" | "blockers" | "history" | "watch" => {
+        "snapshot" | "read-node" | "cursor" | "blockers" | "history" | "watch" | "alias-of" => {
             if mode == Mode::OneShot
                 && verb == "cursor"
                 && rest.first().is_some_and(|w| w == "open")

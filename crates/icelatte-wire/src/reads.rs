@@ -502,6 +502,11 @@ pub fn decode_read<N: icelatte_tx::kernel::NodeArg>(
             node: node(tlv, read_tags::NODE, "node", resolve)?
                 .ok_or_else(|| invalid("node is required", "NODE_READ names a node"))?,
         },
+        // DEC-74: the node's alias, or that it has none.
+        FrameType::AliasOf => Read::AliasOf {
+            node: node(tlv, read_tags::NODE, "node", resolve)?
+                .ok_or_else(|| invalid("node is required", "ALIAS_OF names a node"))?,
+        },
         FrameType::Blockers => Read::Blockers {
             node: node(tlv, read_tags::NODE, "node", resolve)?
                 .ok_or_else(|| invalid("node is required", "BLOCKERS names a node"))?,
@@ -682,9 +687,12 @@ pub type Naming<'a> = crate::arrow::Naming<'a>;
 pub fn node_read_payload(
     view: &NodeView,
     names: Naming,
+    path: &str,
 ) -> Result<Vec<u8>, crate::arrow::PayloadError> {
     let mut t = TlvMap::new();
     t.put(read_tags::NODE, names(view.node.node)?.0.to_vec());
+    // DEC-74: the node's path; its name is the last segment of it.
+    t.put_str(crate::handle::address_book::PATH, path);
     if let Some(graph) = &view.graph {
         t.put_str(read_tags::GRAPH, graph.as_str());
     }
@@ -737,6 +745,16 @@ pub fn node_read_payload(
     }
     t.put(node_tags::VECTORS, encode_list(&vectors));
     Ok(t.encode())
+}
+
+/// `ALIAS_OF`'s ACK (DEC-74): the node's alias, or no `alias` tag when it
+/// has none.
+pub fn alias_payload(alias: Option<&str>) -> Vec<u8> {
+    let mut t = TlvMap::new();
+    if let Some(alias) = alias {
+        t.put_str(crate::handle::address_book::ALIAS, alias);
+    }
+    t.encode()
 }
 
 /// BLOCKERS' ACK: one entry per blocker.
@@ -1366,6 +1384,7 @@ mod tests {
                 type_key: Some(Key::parse("task").expect("key")),
                 state_key: Some(Key::parse("open").expect("key")),
             },
+            path: "/pm/release/docs".into(),
             graph: Some(Key::parse("pm").expect("key")),
             scalars: vec![
                 (
@@ -1398,8 +1417,10 @@ mod tests {
                 slot,
             )))
         };
-        let t =
-            TlvMap::decode(&node_read_payload(&view, &names).expect("the payload")).expect("tlv");
+        let t = TlvMap::decode(
+            &node_read_payload(&view, &names, "/pm/release/docs").expect("the payload"),
+        )
+        .expect("tlv");
         // A node of a reply is its reference: 16 bytes (SPEC-02 §12.64 (b)).
         assert_eq!(
             t.get(read_tags::NODE),

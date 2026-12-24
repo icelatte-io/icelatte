@@ -599,5 +599,43 @@ fn on_a_terminal_a_node_has_its_path_and_its_alias_beside_its_reference() {
             shown.contains(&format!("\"node\":\"{reference}\"")) && !shown.contains("/pm/manual"),
             "{columns} columns, JSON: {shown}"
         );
+        // A read answered on a terminal (`DEC-74`): a record and a table
+        // carry the same beside the reference; the tool reads the path and
+        // the alias itself — the command asked for nothing of them.
+        let raw = on_terminal(&with(&["read-node", &reference]), columns, &[]);
+        let shown = lines(&raw).join("\n");
+        assert!(
+            shown.contains("@backlog")
+                && shown.contains(&format!("@backlog /pm/manual {reference}")),
+            "{columns} columns, a read on a terminal: {shown}"
+        );
+        let raw = on_terminal(&with(&["snapshot"]), columns, &[]);
+        let shown = lines(&raw).join("\n");
+        assert!(
+            shown.contains("@backlog"),
+            "{columns} columns, a table: {shown}"
+        );
+        if columns >= 100 {
+            assert!(
+                shown.contains(&format!("@backlog /pm/manual {reference}")),
+                "{columns} columns, a table on one line: {shown}"
+            );
+        }
+        let raw = on_terminal(
+            &with(&["--format", "json", "read-node", &reference]),
+            columns,
+            &[],
+        );
+        let shown = lines(&raw).join("\n");
+        assert!(
+            shown.contains(&format!("\"node\":\"{reference}\"")) && !shown.contains("@backlog"),
+            "{columns} columns, a read in JSON on a terminal: {shown}"
+        );
+        let raw = on_terminal(&with(&["--format", "json", "snapshot"]), columns, &[]);
+        let shown = lines(&raw).join("\n");
+        assert!(
+            !shown.contains("@backlog"),
+            "{columns} columns, JSON: {shown}"
+        );
     }
 }

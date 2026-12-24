@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 const KEY: &str = "demo";
 const PW: &str = "client-mode-s3cret";
@@ -1419,4 +1420,216 @@ fn the_names_the_aliases_the_paths_and_the_context_are_one_answer_in_both_modes(
         &["NOT_FOUND", "`backlog`"],
     );
     lab.stop();
+}
+
+/// The command on a pseudo-terminal of `columns` columns; what the terminal
+/// received, byte for byte.
+fn on_a_terminal(args: &[String], columns: usize) -> String {
+    let (pty, slave) = icelatte_tests::pty::Pty::open_with(columns, 24).expect("a terminal");
+    let mut argv = vec![env!("CARGO_BIN_EXE_icelatte-cli").to_string()];
+    argv.extend_from_slice(args);
+    let mut child = evidence::start(&argv, |command: &mut Command| {
+        command
+            .stdin(Stdio::from(slave.try_clone().expect("the terminal")))
+            .stdout(Stdio::from(slave.try_clone().expect("the terminal")))
+            .stderr(Stdio::from(slave.try_clone().expect("the terminal")))
+            .env("NO_COLOR", "1")
+            .env_remove("COLUMNS")
+            .spawn()
+    })
+    .expect("icelatte-cli on a terminal");
+    let by = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("ask the tool") {
+            break status;
+        }
+        if Instant::now() >= by {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the tool did not end; the terminal:\n{}", pty.raw());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let by = Instant::now() + Duration::from_secs(2);
+    while !pty.quiet(Duration::from_millis(150)) && Instant::now() < by {}
+    let raw = pty.raw();
+    assert_eq!(
+        child.settle_both(Some(status), &[], raw.as_bytes()),
+        evidence::handed(&[], raw.as_bytes()),
+        "the recorder kept the terminal's transcript"
+    );
+    assert!(
+        status.success(),
+        "the tool ended {status:?}; the terminal:\n{raw}"
+    );
+    raw
+}
+
+/// `DEC-74`: a node's path rides with `read-node`, by every form of address;
+/// its alias is read by a command of its own — an alias, none, a node that is
+/// not there. On a terminal a node's reference has its path and its alias
+/// beside it in every answer that shows one, and the tool reads them itself;
+/// a pipe and JSON Lines carry the reference alone. One answer in both modes.
+#[test]
+fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own() {
+    let _alone = alone();
+    let lab = DualLab::new("naming-read");
+    let schema_file = lab.write_file("naming-read.schema", TRACKER_SCHEMA);
+    lab.same_ok("text", &["schema", "apply", &schema_file]);
+    lab.same_ok(
+        "json",
+        &[
+            "create-node",
+            "--reference",
+            R0,
+            "--name",
+            "release",
+            "--graph",
+            "pm",
+            "--type",
+            "project",
+            "title=R",
+        ],
+    );
+    lab.same_ok(
+        "json",
+        &[
+            "create-node",
+            "--reference",
+            R1,
+            "--name",
+            "docs",
+            "--graph",
+            "pm",
+            "--type",
+            "task",
+            "--parent",
+            R0,
+            "title=D",
+        ],
+    );
+    lab.same_ok("json", &["alias", "backlog", R0]);
+    // A node with no cell, no edge and no child: a table names it by its row
+    // alone.
+    let bare = "00000000-0000-4000-8000-000000000003";
+    lab.same_ok(
+        "json",
+        &[
+            "create-node",
+            "--reference",
+            bare,
+            "--name",
+            "bare",
+            "--graph",
+            "pm",
+            "--type",
+            "subtask",
+            "--parent",
+            R1,
+        ],
+    );
+
+    // The path by every form of address: the name is its last segment.
+    for (address, path) in [
+        (R1, "/pm/release/docs"),
+        ("/pm/release/docs", "/pm/release/docs"),
+        (R0, "/pm/release"),
+        ("/pm/release", "/pm/release"),
+        ("@backlog", "/pm/release"),
+    ] {
+        let read = lab.same_ok("json", &["read-node", address]);
+        assert_eq!(json_lines(&read)[0]["path"], path, "{address}");
+    }
+    let text = lab.same_ok("text", &["read-node", "@backlog"]);
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with("path") && line.ends_with("/pm/release")),
+    );
+
+    // The alias: one, none — the same field, a null in JSON —, a node that
+    // is not there, an address that is not one, a missing node id.
+    let some = lab.same_ok("json", &["alias-of", "@backlog"]);
+    assert_eq!(
+        json_lines(&some)[0],
+        serde_json::json!({"alias": "backlog"})
+    );
+    let text = lab.same_ok("text", &["alias-of", R0]);
+    assert_eq!(text, "alias  backlog\n", "the alias alone: {text}");
+    let none = lab.same_ok("json", &["alias-of", R1]);
+    assert_eq!(json_lines(&none)[0], serde_json::json!({"alias": null}));
+    let text = lab.same_ok("text", &["alias-of", "/pm/release/docs"]);
+    assert_eq!(text, "alias  none\n", "no alias: {text}");
+    lab.same_err("text", 1, &["alias-of", "@nope"], &["NOT_FOUND", "`@nope`"]);
+    lab.same_err("text", 2, &["alias-of", "@not a key"], &["not an address"]);
+    lab.same_err("text", 2, &["alias-of"], &["missing node id"]);
+    lab.same_err(
+        "text",
+        2,
+        &["alias-of", R0, R1],
+        &["expected one node id, got 2"],
+    );
+
+    // A pipe shows the reference alone — a record, a table, in both modes.
+    let (piped, piped_client) = lab.both_ok("text", &["snapshot"]);
+    for piped in [&piped, &piped_client] {
+        assert!(
+            piped.contains(R0) && !piped.contains("@backlog") && !piped.contains("/pm/release"),
+            "nothing beside a reference in a pipe: {piped}"
+        );
+    }
+
+    // A terminal, in both modes: a record and a table.
+    let embedded = |extra: &[&str]| -> Vec<String> {
+        let mut args: Vec<String> = vec![
+            "--dir".into(),
+            lab.embedded_host.display().to_string(),
+            "--profile".into(),
+            "dev".into(),
+            "--db".into(),
+            KEY.into(),
+            "--subject".into(),
+            "alice".into(),
+        ];
+        args.extend(extra.iter().map(|w| w.to_string()));
+        args
+    };
+    let client = |extra: &[&str]| -> Vec<String> {
+        let mut args: Vec<String> = vec!["--connect".into(), lab.connect.clone()];
+        args.extend(extra.iter().map(|w| w.to_string()));
+        args
+    };
+    type Mode<'a> = &'a dyn Fn(&[&str]) -> Vec<String>;
+    let modes: [(&str, Mode<'_>); 2] = [("embedded", &embedded), ("client", &client)];
+    for (mode, args) in modes {
+        let shown = on_a_terminal(&args(&["read-node", "@backlog"]), 100);
+        let shown = shown
+            .lines()
+            .filter(|line| !line.contains(" INFO "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            shown.contains(&format!("@backlog /pm/release {R0}")),
+            "{mode} on a terminal, a record: {shown}"
+        );
+        let shown = on_a_terminal(&args(&["snapshot"]), 160);
+        let shown = shown
+            .lines()
+            .filter(|line| !line.contains(" INFO "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for beside in [
+            format!("@backlog /pm/release {R0}"),
+            format!("/pm/release/docs {R1}"),
+            format!("/pm/release/docs/bare {bare}"),
+        ] {
+            assert!(shown.contains(&beside), "a table on a terminal: {shown}");
+        }
+        // In JSON Lines on a terminal: the reference alone; the path is the
+        // record's own field, and nothing shows the alias unasked.
+        let shown = on_a_terminal(&args(&["--format", "json", "snapshot"]), 100);
+        assert!(
+            shown.contains(&format!("\"node\":\"{R0}\"")) && !shown.contains("@backlog"),
+            "JSON on a terminal: {shown}"
+        );
+    }
 }

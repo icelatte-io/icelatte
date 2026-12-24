@@ -19,8 +19,8 @@ This page is generated from the exposition itself.
 | `icelatte_ops_committed` | counter | `op`: `create_node`, `delete_node`, `link`, `unlink`, `attr_set`, `cells_append`, `row_append`, `action`, `rename_node`, `move_node`, `set_alias`, `schema_txn`, `grant`, `revoke`, `advance_time`, `txn_begin`, `txn_commit`, `txn_rollback` | Operations committed to the journal, by kind. |
 | `icelatte_ops_refused` | counter | `op`: `create_node`, `delete_node`, `link`, `unlink`, `attr_set`, `cells_append`, `row_append`, `action`, `rename_node`, `move_node`, `set_alias`, `schema_txn`, `grant`, `revoke`, `advance_time`, `txn_begin`, `txn_commit`, `txn_rollback` | Operations refused, by kind. |
 | `icelatte_ops_rolled_back` | counter | `op`: `create_node`, `delete_node`, `link`, `unlink`, `attr_set`, `cells_append`, `row_append`, `action`, `rename_node`, `move_node`, `set_alias`, `schema_txn`, `grant`, `revoke`, `advance_time`, `txn_begin`, `txn_commit`, `txn_rollback` | Operations rolled back with their explicit txn, by kind. |
-| `icelatte_reads_served` | counter | `read`: `snapshot`, `node_read`, `cursor_open`, `cursor_fetch`, `cursor_close`, `blockers`, `history`, `schema_read` | Reads answered, by kind. |
-| `icelatte_reads_refused` | counter | `read`: `snapshot`, `node_read`, `cursor_open`, `cursor_fetch`, `cursor_close`, `blockers`, `history`, `schema_read` | Reads refused, by kind. |
+| `icelatte_reads_served` | counter | `read`: `snapshot`, `node_read`, `cursor_open`, `cursor_fetch`, `cursor_close`, `blockers`, `history`, `schema_read`, `alias_of` | Reads answered, by kind. |
+| `icelatte_reads_refused` | counter | `read`: `snapshot`, `node_read`, `cursor_open`, `cursor_fetch`, `cursor_close`, `blockers`, `history`, `schema_read`, `alias_of` | Reads refused, by kind. |
 | `icelatte_units_committed_total` | counter | — | Journal units committed since open. |
 | `icelatte_records_committed_total` | counter | — | Records in the committed units since open. |
 | `icelatte_journal_bytes_appended_total` | counter | — | Journal bytes appended since open. |
