@@ -356,6 +356,12 @@
    `82bc776` is red on two tests that race a clock — `wpt_5_8` shuts the Host
    down before it has dropped the session, and `t424` starts a node 40 ms
    after its creation on a loaded runner: `T-430.25.3`, before `T-430.26`.
+   `T-430.25.2` pushed (`1ee2590`). `T-430.25.3` — the two races — in review
+   (`8e0fac8`): the context's test waits for the host's end of both connections
+   to close before the shutdown; the clock's test has budgets of a second and
+   more (`1_000 ms`, `1_500 ms`) and waits for the two timers `stale_node` arms
+   to elapse before its idle window; `stress.sh 2` green (1141, 1141); test
+   code alone. **Next: `T-430.26` — the sentence.**
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
