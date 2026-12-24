@@ -5,6 +5,13 @@
 //! words as they are — so a script and a shell spell a command the same way
 //! once the words are given.
 //!
+//! A string is one word in single quotes, and it keeps them (SPEC-02 §12.67
+//! (6); DEC-70 (6)): `'…'` from its first character to its last is a
+//! string token — [`is_string`] —, `''` inside it is a quote, and the
+//! sentence reads it as a value whatever it says ([`string`]). Double
+//! quotes group and escape, and leave nothing. A schema file reads its
+//! words plain ([`split_plain`]).
+//!
 //! The grammar is code-owned: this module is its only implementation, and
 //! `tests/grammar_golden.rs` pins it.
 
@@ -97,6 +104,48 @@ pub fn split_line(line_no: usize, text: &str) -> Result<Vec<String>, SyntaxError
                         Some((_, plain)) => word.push(plain),
                     }
                 }
+                if matches!(chars.peek(), Some((_, ',' | '(' | ')'))) {
+                    words.push(std::mem::take(&mut word));
+                    in_word = false;
+                }
+            }
+            '\'' if !in_word => {
+                // A string token: it opens where the word begins and keeps
+                // its quotes; `''` inside is a quote (SPEC-02 §12.67 (6)).
+                in_word = true;
+                word.push('\'');
+                loop {
+                    match chars.next() {
+                        None => {
+                            return Err(SyntaxError::UnterminatedQuote {
+                                line: line_no,
+                                column,
+                                quote: '\'',
+                            });
+                        }
+                        Some((_, '\'')) => match chars.peek() {
+                            Some((_, '\'')) => {
+                                chars.next();
+                                word.push('\'');
+                            }
+                            _ => break,
+                        },
+                        Some((_, plain)) => word.push(plain),
+                    }
+                }
+                // A comma or a bracket after a string is not the string's:
+                // the word ends there (SPEC-02 §12.67 (5)).
+                if matches!(chars.peek(), Some((_, ',' | '(' | ')'))) {
+                    word.push('\'');
+                    words.push(std::mem::take(&mut word));
+                    in_word = false;
+                } else if chars.peek().is_some_and(|(_, next)| !next.is_whitespace()) {
+                    // A character follows the string: the quotes grouped a
+                    // bare word, and the word goes on without them.
+                    word.remove(0);
+                } else {
+                    word.push('\'');
+                }
             }
             '\'' => {
                 in_word = true;
@@ -132,7 +181,23 @@ pub fn split_line(line_no: usize, text: &str) -> Result<Vec<String>, SyntaxError
     Ok(words)
 }
 
-/// Every non-empty, non-comment line of a script, tokenized, with its number.
+/// Whether a word is a string token: one single-quoted string, from its
+/// first character to its last.
+pub fn is_string(word: &str) -> bool {
+    word.len() >= 2 && word.starts_with('\'') && word.ends_with('\'')
+}
+
+/// The text of a string token — its quotes off, every `'` inside a quote —;
+/// any other word is itself.
+pub fn string(word: &str) -> std::borrow::Cow<'_, str> {
+    if is_string(word) {
+        std::borrow::Cow::Owned(word[1..word.len() - 1].to_string())
+    } else {
+        std::borrow::Cow::Borrowed(word)
+    }
+}
+
+/// Every non-empty, non-comment line of a text, tokenized, with its number.
 pub fn split_script(text: &str) -> Result<Vec<(usize, Vec<String>)>, SyntaxError> {
     let mut out = Vec::new();
     for (offset, line) in text.lines().enumerate() {
@@ -142,4 +207,21 @@ pub fn split_script(text: &str) -> Result<Vec<(usize, Vec<String>)>, SyntaxError
         }
     }
     Ok(out)
+}
+
+/// As [`split_script`], a string token read plain: its quotes off — the
+/// words of a file's grammar, a schema file's, which knows no sentence.
+pub fn split_plain(text: &str) -> Result<Vec<(usize, Vec<String>)>, SyntaxError> {
+    Ok(split_script(text)?
+        .into_iter()
+        .map(|(number, words)| {
+            (
+                number,
+                words
+                    .into_iter()
+                    .map(|word| string(&word).into_owned())
+                    .collect(),
+            )
+        })
+        .collect())
 }

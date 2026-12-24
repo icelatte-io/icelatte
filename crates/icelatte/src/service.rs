@@ -999,7 +999,7 @@ fn connection_lines(standing: &Standing, mode: Mode) -> Vec<String> {
         lines.push(format!("export ICELATTE_URL={url}"));
     }
     lines.push(format!(
-        "the password   the one given to the install — `icelatte-cli user passwd {}` changes it",
+        "the password   the one given to the install — `icelatte-cli set password for user {}` changes it",
         standing
             .subject
             .clone()
@@ -2088,7 +2088,7 @@ Restart=on-failure
                 "config         /home/me/.config/icelatte/config.toml",
                 "socket         /run/user/1000/icelatte/icelatte.sock",
                 "connect        icelatte://admin@/demo?host=/run/user/1000/icelatte/icelatte.sock",
-                "the password   the one given to the install — `icelatte-cli user passwd admin` changes it",
+                "the password   the one given to the install — `icelatte-cli set password for user admin` changes it",
                 "logs           journalctl --user -u icelatte.service -f",
                 "stop | start   systemctl --user stop | start icelatte.service",
                 "uninstall      icelatte service uninstall --user — the configuration and the data stay",
@@ -2115,7 +2115,7 @@ Restart=on-failure
                 "certificate     the configuration's auth.tls_cert_file",
                 "connect        icelatte://admin@127.0.0.1:7432/demo?tls=require",
                 "export ICELATTE_URL=icelatte://admin@127.0.0.1:7432/demo?tls=require",
-                "the password   the one given to the install — `icelatte-cli user passwd admin` changes it",
+                "the password   the one given to the install — `icelatte-cli set password for user admin` changes it",
                 "logs           journalctl -u icelatte.service -f",
                 "stop | start   systemctl stop | start icelatte.service",
                 "uninstall      icelatte service uninstall --system — the configuration and the data stay",

@@ -362,6 +362,19 @@
    more (`1_000 ms`, `1_500 ms`) and waits for the two timers `stale_node` arms
    to elapse before its idle window; `stress.sh 2` green (1141, 1141); test
    code alone. **Next: `T-430.26` — the sentence.**
+   **2026-12-24, the night — `T-430.26` — the sentence — in review:** one table
+   (`cli/src/sentence.rs`) of 58 sentences reads a one-shot command, a script line and
+   the shell's line; a sentence compiles to the frames of today (`cli/src/compile.rs`);
+   `help <command>`, the usage of a refusal and Tab's offers come from the table; the
+   pages, the guides, the tutorials, `examples/` and the tool's tests are rewritten
+   once; the workspace 1148 green; 34 of 34 mutants killed; `docs/grammar.json`
+   holds two-word commands and the new `introducer` list; `DEC-76` (`reconcile schema`'s
+   two slots of a plan); `SQ-106` (the published reserved list is not the table's
+   introducers alone), `SQ-107` (`in state` with several states against a one-state
+   selector) are the owner's; the site told by the letter `15`; the `M4.4` bullet of the
+   manifest corrected to `M4.2.1`/`M4.2.2`. **Next: `T-430.27` — unique values, `none`,
+   and the refusal that names the holders**, then `T-430.28`, `T-430.29`, the cut of
+   `v0.1.0-alpha.3`, `T-430.30`.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the

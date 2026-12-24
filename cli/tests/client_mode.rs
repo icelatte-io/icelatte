@@ -44,7 +44,6 @@ const R0: &str = "00000000-0000-4000-8000-000000000000";
 const R1: &str = "00000000-0000-4000-8000-000000000001";
 const R2: &str = "00000000-0000-4000-8000-000000000002";
 /// The node `1` as a cursor's scope names it: `node:<address>`.
-const NODE_R1: &str = "node:00000000-0000-4000-8000-000000000001";
 /// A reference no node was ever given.
 const R_MISSING: &str = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 
@@ -417,73 +416,80 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
 
     // 1. SGT-17.1, SGT-17.2, SGT-17.3 — fresh dump & shipped bundles in both modes.
     let mut bundles_lab = DualLab::new("bundles");
-    bundles_lab.same_ok("text", &["schema", "dump"]);
-    bundles_lab.same_ok("json", &["schema", "dump"]);
-    bundles_lab.same_ok("text", &["schema", "bundle", "list"]);
-    bundles_lab.same_ok("json", &["schema", "bundle", "list"]);
-    let installed = bundles_lab.same_ok("json", &["schema", "bundle", "install", "process-mgmt"]);
+    bundles_lab.same_ok("text", &["dump", "schema"]);
+    bundles_lab.same_ok("json", &["dump", "schema"]);
+    bundles_lab.same_ok("text", &["list", "bundles"]);
+    bundles_lab.same_ok("json", &["list", "bundles"]);
+    let installed = bundles_lab.same_ok("json", &["install", "bundle", "process-mgmt"]);
     assert_eq!(json_lines(&installed)[0]["installed"], true);
-    let again = bundles_lab.same_ok("json", &["schema", "bundle", "install", "process-mgmt"]);
+    let again = bundles_lab.same_ok("json", &["install", "bundle", "process-mgmt"]);
     assert_eq!(json_lines(&again)[0]["installed"], false);
     assert_eq!(json_lines(&again)[0]["applied"], 0);
-    bundles_lab.same_ok("text", &["schema", "bundle", "list"]);
-    bundles_lab.same_ok("json", &["schema", "dump"]);
+    bundles_lab.same_ok("text", &["list", "bundles"]);
+    bundles_lab.same_ok("json", &["dump", "schema"]);
     let g_file = bundles_lab.write_file("g.schema", "graph create pm \"PM\"\n");
-    bundles_lab.same_ok("json", &["schema", "apply", &g_file]);
+    bundles_lab.same_ok("json", &["apply", "schema", &g_file]);
     bundles_lab.same_ok(
         "text",
         &[
-            "create-node",
-            "--reference",
-            R0,
-            "--graph",
-            "pm",
-            "--type",
+            "create",
+            "node",
+            "n1",
+            "of",
+            "type",
             "task",
-            "task_title=Alpha",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            R0,
+            "set",
+            "task_title",
+            "Alpha",
         ],
     );
-    bundles_lab.same_ok("text", &["action", R0, "task_start"]);
+    bundles_lab.same_ok("text", &["fire", "task_start", "on", R0]);
     bundles_lab.stop();
 
     // 2. Full data, schema, read, cursor, ops, watch and script parity.
     let mut lab = DualLab::new("parity");
     let schema_file = lab.write_file("tracker.schema", TRACKER_SCHEMA);
     // SGT-16.3: dry-run plan (valid), then apply, then plan with rejection.
-    lab.same_ok("text", &["schema", "plan", &schema_file]);
-    lab.same_ok("json", &["schema", "plan", &schema_file]);
+    lab.same_ok("text", &["plan", "schema", &schema_file]);
+    lab.same_ok("json", &["plan", "schema", &schema_file]);
     // The plan worded, through both modes (T-428): every op new.
     for format in ["text", "json"] {
-        lab.same_ok(
-            format,
-            &["schema", "plan", &schema_file, "--format", "verbose"],
-        );
+        lab.same_ok(format, &["plan", "schema", &schema_file, "in", "verbose"]);
     }
-    lab.same_ok("text", &["schema", "plan", &schema_file, "--explain"]);
-    lab.same_ok("text", &["schema", "apply", &schema_file]);
-    lab.same_ok("text", &["schema", "dump"]);
-    lab.same_ok("json", &["schema", "dump"]);
+    lab.same_ok("text", &["plan", "schema", &schema_file, "with", "explain"]);
+    lab.same_ok("text", &["apply", "schema", &schema_file]);
+    lab.same_ok("text", &["dump", "schema"]);
+    lab.same_ok("json", &["dump", "schema"]);
     // The same plan once everything is there: refused alike through both
     // modes, and worded alike — and the advisor over the live catalog.
     lab.same_err(
         "text",
         1,
-        &["schema", "plan", &schema_file, "--format", "verbose"],
+        &["plan", "schema", &schema_file, "in", "verbose"],
         &["would be rejected"],
     );
     lab.same_err(
         "text",
         1,
-        &["schema", "plan", &schema_file, "--explain"],
+        &["plan", "schema", &schema_file, "with", "explain"],
         &["would be rejected"],
     );
-    lab.same_ok("text", &["schema", "advise"]);
-    lab.same_ok("json", &["schema", "advise"]);
+    lab.same_ok("text", &["advise", "schema"]);
+    lab.same_ok("json", &["advise", "schema"]);
     // A spec read as desired state (T-429, DEC-62): the applied schema is in
     // sync through both modes; a grown spec compiles the same ops and lands
     // at the same epoch; an edit no op makes, and an operation, are refused alike.
-    lab.same_ok("text", &["schema", "reconcile", &schema_file]);
-    lab.same_ok("json", &["schema", "reconcile", &schema_file, "--apply"]);
+    lab.same_ok("text", &["reconcile", "schema", &schema_file]);
+    lab.same_ok(
+        "json",
+        &["reconcile", "schema", &schema_file, "with", "apply"],
+    );
     let grown = lab.write_file(
         "grown.spec",
         &format!(
@@ -494,12 +500,9 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
             )
         ),
     );
-    lab.same_ok(
-        "text",
-        &["schema", "reconcile", &grown, "--format", "verbose"],
-    );
-    lab.same_ok("json", &["schema", "reconcile", &grown, "--apply"]);
-    lab.same_ok("text", &["schema", "reconcile", &grown]);
+    lab.same_ok("text", &["reconcile", "schema", &grown]);
+    lab.same_ok("json", &["reconcile", "schema", &grown, "with", "apply"]);
+    lab.same_ok("text", &["reconcile", "schema", &grown]);
     let incompatible = lab.write_file(
         "incompatible.spec",
         &TRACKER_SCHEMA.replace("attr create amount i64", "attr create amount f64"),
@@ -507,7 +510,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     lab.same_err(
         "text",
         1,
-        &["schema", "reconcile", &incompatible, "--apply"],
+        &["reconcile", "schema", &incompatible, "with", "apply"],
         &["incompatible edit(s); nothing was compiled, nothing was committed"],
     );
     let operation = lab.write_file(
@@ -517,7 +520,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     lab.same_err(
         "text",
         2,
-        &["schema", "reconcile", &operation],
+        &["reconcile", "schema", &operation],
         &["line 2: `graph drop` is an operation, not a declaration"],
     );
 
@@ -528,7 +531,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     lab.same_err(
         "json",
         1,
-        &["schema", "plan", &bad_plan],
+        &["plan", "schema", &bad_plan],
         &["1 of 2 op(s) would be rejected"],
     );
 
@@ -536,63 +539,86 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     lab.same_ok(
         "json",
         &[
-            "create-node",
-            "--reference",
-            R0,
-            "--graph",
-            "pm",
-            "--type",
+            "create",
+            "node",
+            "n2",
+            "of",
+            "type",
             "project",
-            "title=Root",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            R0,
+            "set",
+            "title",
+            "Root",
         ],
     );
     lab.same_ok(
         "text",
         &[
-            "create-node",
-            "--reference",
-            R1,
-            "--graph",
-            "pm",
-            "--type",
+            "create",
+            "node",
+            "n3",
+            "of",
+            "type",
             "task",
-            "--parent",
+            "under",
             R0,
-            "prio=high",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            R1,
+            "set",
+            "prio",
+            "high",
         ],
     );
     lab.same_ok(
         "json",
         &[
-            "create-node",
-            "--reference",
-            R2,
-            "--graph",
-            "pm",
-            "--type",
+            "create",
+            "node",
+            "n4",
+            "of",
+            "type",
             "task",
-            "--parent",
+            "under",
             R0,
-            "title=Second",
-            "amount=20",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            R2,
+            "set",
+            "title",
+            "Second",
+            ",",
+            "amount",
+            "20",
         ],
     );
     // WPT-7.4: unmet requirement -> blockers -> set-attr -> action with payload!
     lab.same_err(
         "text",
         1,
-        &["action", R1, "start"],
+        &["fire", "start", "on", R1],
         &["REQUIREMENTS_UNMET", "has_title"],
     );
-    lab.same_ok("text", &["blockers", R1]);
-    lab.same_ok("json", &["blockers", R1]);
+    lab.same_ok("text", &["blockers", "of", R1]);
+    lab.same_ok("json", &["blockers", "of", R1]);
     // T-430.16 (DEC-69): a node that is not there is `NOT_FOUND` by name in
     // both modes — `history` as `read-node` and `blockers` already were.
     // A reference no node was ever given: `NOT_FOUND`, naming it (DEC-70 (1)).
     for args in [
-        ["history", R_MISSING],
-        ["blockers", R_MISSING],
-        ["read-node", R_MISSING],
+        ["history", "of", R_MISSING],
+        ["blockers", "of", R_MISSING],
+        ["read", "node", R_MISSING],
     ] {
         lab.same_err(
             "text",
@@ -607,63 +633,106 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
             &["NOT_FOUND", "no node has the reference"],
         );
     }
-    lab.same_ok("text", &["set-attr", R1, "title", "First"]);
-    lab.same_ok("json", &["set-attr", R1, "amount", "15"]);
+    lab.same_ok("text", &["set", "node", R1, "title", "First"]);
+    lab.same_ok("json", &["set", "node", R1, "amount", "15"]);
     // Valid record payload crosses the wire (tag 0x0052) and succeeds identically!
     // Below, after shutdown, we inspect the served database's journal to prove
     // the exact RecordValue payload landed on disk (not silently dropped to None).
     lab.same_ok(
         "json",
         &[
-            "action",
-            R1,
+            "fire",
             "start",
-            "--payload",
-            "{ author = \"alice\", score = 99 }",
+            "on",
+            R1,
+            "with",
+            "'{ author = \"alice\", score = 99 }'",
         ],
     );
     lab.same_ok(
         "json",
         &[
-            "append-rows",
+            "append",
+            "rows",
+            "to",
             R1,
-            "--set",
+            "in",
             "task_table",
-            "--rows",
-            "log=10,reading=1.5;skip=1,log=30,reading=3.5",
+            "rows",
+            "(",
+            "(",
+            "log",
+            "10",
+            ",",
+            "reading",
+            "1.5",
+            ")",
+            ",",
+            "(",
+            "1",
+            ",",
+            "log",
+            "30",
+            ",",
+            "reading",
+            "3.5",
+            ")",
+            ")",
         ],
     );
-    lab.same_ok("text", &["append-cells", R1, "log", "40", "10=50"]);
+    lab.same_ok(
+        "text",
+        &["append", "cells", "to", R1, "log", "values", "(", "40", ")"],
+    );
+    lab.same_ok(
+        "text",
+        &[
+            "append", "cells", "to", R1, "log", "for", "keys", "(", "10", ")", "values", "(", "50",
+            ")",
+        ],
+    );
     lab.same_ok(
         "json",
         &[
             "link",
             R0,
+            "to",
             R1,
-            "--kind",
+            "as",
             "guard",
-            "--guard",
-            "running,auto_done,predicate=has_title",
+            "with",
+            "guard",
+            "running",
+            ",",
+            "auto_done",
+            "with",
+            "predicate",
+            "has_title",
         ],
     );
-    let edge_out = lab.same_ok("json", &["link", R1, R2, "--kind", "and"]);
+    let edge_out = lab.same_ok("json", &["link", R1, "to", R2, "as", "and"]);
     let edge_id = json_lines(&edge_out)[0]["edge"].as_u64().expect("edge id");
-    lab.same_ok("text", &["unlink", &edge_id.to_string()]);
+    lab.same_ok("text", &["unlink", "edge", &edge_id.to_string()]);
 
     // Action with spawn effect (node 2 spawns subtask 3).
-    lab.same_ok("text", &["action", R2, "spawn_sub"]);
-    lab.same_json_ignoring_lsns(&["read-node", R1]);
+    lab.same_ok("text", &["fire", "spawn_sub", "on", R2]);
+    lab.same_json_ignoring_lsns(&["read", "node", R1]);
 
     // WPT-8.2: checkpoint -> mutate -> time-travel snapshot at checkpoint epoch!
     let (cp_emb, cp_cli) = lab.same_json_ignoring_lsns(&["checkpoint"]);
     let cp_lsn_emb = cp_emb[0]["created_lsn"].as_u64().expect("emb cp lsn");
     let cp_lsn_cli = cp_cli[0]["created_lsn"].as_u64().expect("cli cp lsn");
-    lab.same_ok("text", &["set-attr", R0, "title", "RootAfterCheckpoint"]);
+    lab.same_ok("text", &["set", "node", R0, "title", "RootAfterCheckpoint"]);
 
     // Time-travel at each database's own checkpoint epoch returns identical graph state.
-    let (c1, o1, e1) =
-        lab.run_embedded("json", &["snapshot", "--at-epoch", &cp_lsn_emb.to_string()]);
-    let (c2, o2, e2) = lab.run_client("json", &["snapshot", "--at-epoch", &cp_lsn_cli.to_string()]);
+    let (c1, o1, e1) = lab.run_embedded(
+        "json",
+        &["snapshot", "at", "epoch", &cp_lsn_emb.to_string()],
+    );
+    let (c2, o2, e2) = lab.run_client(
+        "json",
+        &["snapshot", "at", "epoch", &cp_lsn_cli.to_string()],
+    );
     assert_eq!(c1, 0, "{e1}");
     assert_eq!(c2, 0, "{e2}");
     let strip_snap = |text: &str| -> Vec<Json> {
@@ -685,71 +754,132 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     );
 
     lab.same_json_ignoring_lsns(&["snapshot"]);
-    lab.same_json_ignoring_lsns(&["snapshot", "--graph", "pm"]);
-    lab.same_json_ignoring_lsns(&["snapshot", "--subtree", R1]);
+    lab.same_json_ignoring_lsns(&["snapshot", "in", "graph", "pm"]);
+    lab.same_json_ignoring_lsns(&["snapshot", "under", R1]);
+
+    // The second task gets cells of the same key type, so that a scope is
+    // seen to name the nodes it reads.
+    lab.same_ok(
+        "json",
+        &[
+            "append",
+            "rows",
+            "to",
+            R2,
+            "in",
+            "task_table",
+            "rows",
+            "(",
+            "(",
+            "log",
+            "5",
+            ")",
+            ")",
+        ],
+    );
 
     // Cursors: column, kernels, filters, selectors, shared_key aligned!
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "log"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "log", "--k-min", "1", "--k-max", "10"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "log", "--v-min", "20", "--v-max", "45"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "log", "--kernel", "latest"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "log", "--kernel", "top:2:greatest"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "log", "--kernel", "agg:sum"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "log", "--kernel", "agg:count"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--state", "task,running"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--type", "task"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--set", "task_meta"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--attr-presence", "title"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--subtree", R0]);
-    lab.same_json_ignoring_lsns(&["cursor", "--attr", "title", "--graph", "pm"]);
-    lab.same_json_ignoring_lsns(&["cursor", "--key-type", "ordinal"]);
+    lab.same_json_ignoring_lsns(&["cursor", "of", "column", "log"]);
+    lab.same_json_ignoring_lsns(&["cursor", "of", "column", "log", "from", "1", "to", "10"]);
+    lab.same_json_ignoring_lsns(&[
+        "cursor", "of", "column", "log", "on", "value", "from", "20", "on", "value", "to", "45",
+    ]);
+    lab.same_json_ignoring_lsns(&["cursor", "of", "column", "log", "with", "kernel", "latest"]);
+    lab.same_json_ignoring_lsns(&[
+        "cursor", "of", "column", "log", "with", "kernel", "top", "2", "greatest",
+    ]);
     lab.same_json_ignoring_lsns(&[
         "cursor",
-        "--key-type",
-        "ordinal",
-        "--attrs",
-        "log,reading",
-        "--scope",
-        NODE_R1,
-        "--where",
-        "log=10..40",
+        "of",
+        "column",
+        "log",
+        "with",
+        "kernel",
+        "aggregate",
+        "sum",
+    ]);
+    lab.same_json_ignoring_lsns(&[
+        "cursor",
+        "of",
+        "column",
+        "log",
+        "with",
+        "kernel",
+        "aggregate",
+        "count",
+    ]);
+    lab.same_json_ignoring_lsns(&[
+        "cursor", "of", "column", "title", "of", "type", "task", "in", "state", "running",
+    ]);
+    lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "of", "type", "task"]);
+    lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "in", "set", "task_meta"]);
+    lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "with", "attr", "title"]);
+    lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "under", R0]);
+    lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "in", "graph", "pm"]);
+    lab.same_json_ignoring_lsns(&["cursor", "of", "key", "type", "ordinal"]);
+    lab.same_json_ignoring_lsns(&[
+        "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "of", R1,
+        "where", "log", "from", "10", "to", "40",
     ]);
 
+    // A selector is the frames' own: the rows are the nodes it names and no
+    // others — `R1` is `running`, `R2` still `open`.
+    let running = lab
+        .same_json_ignoring_lsns(&[
+            "cursor", "of", "column", "title", "of", "type", "task", "in", "state", "running",
+        ])
+        .0;
+    let tasks = lab
+        .same_json_ignoring_lsns(&["cursor", "of", "column", "title", "of", "type", "task"])
+        .0;
+    assert!(
+        !tasks.is_empty() && running.len() < tasks.len(),
+        "`in state running` names the tasks in `running` alone: {} of {}",
+        running.len(),
+        tasks.len()
+    );
+    let of_one = lab
+        .same_json_ignoring_lsns(&[
+            "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "of", R1,
+        ])
+        .0;
+    assert!(
+        !of_one.is_empty() && of_one.iter().all(|row| row["node"] == R1),
+        "`of <address>` reads one node: {of_one:?}"
+    );
+    let under = lab
+        .same_json_ignoring_lsns(&[
+            "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "under", R0,
+        ])
+        .0;
+    assert!(
+        under.len() > of_one.len()
+            && under.iter().any(|row| row["node"] == R1)
+            && under.iter().any(|row| row["node"] == R2),
+        "`under <address>` reads the subtree: {} rows, one node's {}",
+        under.len(),
+        of_one.len()
+    );
+
     // History, ops (reindex, advance-time, status), grant & revoke.
-    lab.same_json_ignoring_lsns(&["history", R1]);
+    lab.same_json_ignoring_lsns(&["history", "of", R1]);
     let (r1, r2) = lab.both_ok("json", &["reindex"]);
     assert_eq!(json_lines(&r1)[0]["views"], json_lines(&r2)[0]["views"]);
     assert!(json_lines(&r2)[0]["rebuilds"].as_u64().unwrap_or(0) >= 1);
-    lab.same_ok("json", &["advance-time", "50000"]);
+    lab.same_ok("json", &["advance", "time", "to", "50000"]);
     lab.same_ok(
         "json",
-        &[
-            "grant",
-            "--role",
-            "viewer",
-            "--subject",
-            "bob",
-            "--target",
-            "graph:pm",
-        ],
+        &["grant", "viewer", "to", "bob", "on", "graph", "pm"],
     );
     lab.same_ok(
         "json",
-        &[
-            "revoke",
-            "--role",
-            "viewer",
-            "--subject",
-            "bob",
-            "--target",
-            "graph:pm",
-        ],
+        &["revoke", "viewer", "from", "bob", "on", "graph", "pm"],
     );
     lab.same_json_ignoring_lsns(&["status"]);
 
     // WPT-7.3: delete without cascade refused, then cascade deletes subtree.
-    lab.same_err("text", 1, &["delete-node", R2], &["HAS_DEPENDENTS"]);
-    lab.same_ok("json", &["delete-node", R2, "--cascade"]);
+    lab.same_err("text", 1, &["delete", "node", R2], &["HAS_DEPENDENTS"]);
+    lab.same_ok("json", &["delete", "node", R2, "with", "cascade"]);
 
     // Script: schema apply + immediate write using the newly added attribute
     // in the SAME wire session (proves catalog cache refreshes after SchemaTxn),
@@ -761,19 +891,18 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     let script_ok = lab.write_file(
         "session.script",
         &format!(
-            "\
-schema apply {extra_schema}
-set-attr {R1} tag freshly-added
-txn begin
-set-attr {R1} title TxnTitle
-append-cells {R1} log 20=200
-txn commit
-txn begin
-set-attr {R1} title RolledBack
-txn rollback
-watch --kinds attr,struct
+            r#"apply schema {extra_schema}
+set node {R1} tag freshly-added
+begin txn
+set node {R1} title TxnTitle
+append cells to {R1} log for keys ( 20 ) values ( 200 )
+commit txn
+begin txn
+set node {R1} title RolledBack
+rollback txn
+watch kinds attr , struct
 status
-"
+"#
         ),
     );
     lab.same_json_ignoring_lsns(&["script", &script_ok]);
@@ -782,7 +911,7 @@ status
     // is refused cleanly (never silently filtering by `--attr`).
     let (code, _, err) = lab.run_client(
         "text",
-        &["cursor", "--attr", "title", "--attr-presence", "amount"],
+        &["cursor", "of", "column", "title", "with", "attr", "amount"],
     );
     assert_eq!(code, 2, "{err}");
     assert!(
@@ -794,13 +923,12 @@ status
     // server instance so cursor id starts at 1 in both modes.
     let cursor_script = lab.write_file(
         "cursor.script",
-        "\
-cursor open --attr log
-cursor fetch 1 --rows 2
-cursor fetch 1 --rows 2
-cursor fetch 1 --rows 2
-cursor close 1
-",
+        r#"open cursor of column log
+fetch cursor 1 rows 2
+fetch cursor 1 rows 2
+fetch cursor 1 rows 2
+close cursor 1
+"#,
     );
     // Restart listener on `served` so cursor id counter resets to 1, matching
     // embedded open.
@@ -816,12 +944,11 @@ cursor close 1
     let script_fail = lab.write_file(
         "fail.script",
         &format!(
-            "\
-txn begin
-set-attr {R1} title BeforeFail
-delete-node {R0}
-set-attr {R1} title NeverRuns
-"
+            r#"begin txn
+set node {R1} title BeforeFail
+delete node {R0}
+set node {R1} title NeverRuns
+"#
         ),
     );
     lab.same_err(
@@ -836,28 +963,35 @@ set-attr {R1} title NeverRuns
     //    columns, alignment included) MUST BE IDENTICAL!
     let cp_arg = cp_lsn_cli.to_string();
     let read_suite: Vec<Vec<&str>> = vec![
-        vec!["schema", "dump"],
+        vec!["dump", "schema"],
         vec!["snapshot"],
-        vec!["snapshot", "--at-epoch", &cp_arg],
-        vec!["snapshot", "--graph", "pm"],
-        vec!["snapshot", "--subtree", R1],
-        vec!["read-node", R1],
-        vec!["blockers", R1],
-        vec!["history", R1],
-        vec!["cursor", "--attr", "log"],
-        vec!["cursor", "--attr", "log", "--kernel", "latest"],
-        vec!["cursor", "--attr", "log", "--kernel", "top:2:greatest"],
-        vec!["cursor", "--attr", "log", "--kernel", "agg:sum"],
-        vec!["cursor", "--attr", "title", "--state", "task,running"],
-        vec!["cursor", "--key-type", "ordinal"],
+        vec!["snapshot", "at", "epoch", &cp_arg],
+        vec!["snapshot", "in", "graph", "pm"],
+        vec!["snapshot", "under", R1],
+        vec!["read", "node", R1],
+        vec!["blockers", "of", R1],
+        vec!["history", "of", R1],
+        vec!["cursor", "of", "column", "log"],
+        vec!["cursor", "of", "column", "log", "with", "kernel", "latest"],
+        vec![
+            "cursor", "of", "column", "log", "with", "kernel", "top", "2", "greatest",
+        ],
         vec![
             "cursor",
-            "--key-type",
-            "ordinal",
-            "--attrs",
-            "log,reading",
-            "--scope",
-            NODE_R1,
+            "of",
+            "column",
+            "log",
+            "with",
+            "kernel",
+            "aggregate",
+            "sum",
+        ],
+        vec![
+            "cursor", "of", "column", "title", "of", "type", "task", "in", "state", "running",
+        ],
+        vec!["cursor", "of", "key", "type", "ordinal"],
+        vec![
+            "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "of", R1,
         ],
     ];
     let mut captured = Vec::new();
@@ -968,12 +1102,12 @@ fn database_lifecycle_over_the_wire_and_served_field_asymmetry() {
     let (code, wire_list, err) = run_cli(
         &[("ICELATTE_PASSWORD", PW)],
         &[
-            "--connect".into(),
-            admin_conn.clone(),
             "--format".into(),
             "json".into(),
-            "database".into(),
+            "--connect".into(),
+            admin_conn.clone(),
             "list".into(),
+            "databases".into(),
         ],
     );
     assert_eq!(code, 0, "{err}");
@@ -986,12 +1120,12 @@ fn database_lifecycle_over_the_wire_and_served_field_asymmetry() {
     let (code, create_json, err) = run_cli(
         &[("ICELATTE_PASSWORD", PW)],
         &[
-            "--connect".into(),
-            admin_conn.clone(),
             "--format".into(),
             "json".into(),
-            "database".into(),
+            "--connect".into(),
+            admin_conn.clone(),
             "create".into(),
+            "database".into(),
             "gamma".into(),
         ],
     );
@@ -1006,8 +1140,8 @@ fn database_lifecycle_over_the_wire_and_served_field_asymmetry() {
         &[
             "--connect".into(),
             admin_conn.clone(),
-            "database".into(),
             "create".into(),
+            "database".into(),
             "delta".into(),
         ],
     );
@@ -1036,12 +1170,13 @@ fn database_lifecycle_over_the_wire_and_served_field_asymmetry() {
     let (code, db_status, err) = run_cli(
         &[("ICELATTE_PASSWORD", PW)],
         &[
-            "--connect".into(),
-            admin_conn.clone(),
             "--format".into(),
             "json".into(),
-            "database".into(),
+            "--connect".into(),
+            admin_conn.clone(),
             "status".into(),
+            "of".into(),
+            "database".into(),
             "gamma".into(),
         ],
     );
@@ -1057,8 +1192,8 @@ fn database_lifecycle_over_the_wire_and_served_field_asymmetry() {
         &[
             "--connect".into(),
             admin_conn.clone(),
-            "database".into(),
             "drop".into(),
+            "database".into(),
             "demo".into(),
         ],
     );
@@ -1071,8 +1206,8 @@ fn database_lifecycle_over_the_wire_and_served_field_asymmetry() {
         &[
             "--connect".into(),
             bob_conn,
-            "database".into(),
             "create".into(),
+            "database".into(),
             "nope".into(),
         ],
     );
@@ -1083,12 +1218,12 @@ fn database_lifecycle_over_the_wire_and_served_field_asymmetry() {
     let (code, dropped, err) = run_cli(
         &[("ICELATTE_PASSWORD", PW)],
         &[
-            "--connect".into(),
-            admin_conn.clone(),
             "--format".into(),
             "json".into(),
-            "database".into(),
+            "--connect".into(),
+            admin_conn.clone(),
             "drop".into(),
+            "database".into(),
             "gamma".into(),
         ],
     );
@@ -1250,40 +1385,50 @@ fn the_names_the_aliases_the_paths_and_the_context_are_one_answer_in_both_modes(
     let r3 = "00000000-0000-4000-8000-000000000003";
     let mut lab = DualLab::new("naming");
     let schema_file = lab.write_file("naming.schema", TRACKER_SCHEMA);
-    lab.same_ok("text", &["schema", "apply", &schema_file]);
+    lab.same_ok("text", &["apply", "schema", &schema_file]);
 
     // A named creation answers the reference.
     let created = lab.same_ok(
         "json",
         &[
-            "create-node",
-            "--reference",
-            R0,
-            "--name",
+            "create",
+            "node",
             "release",
-            "--graph",
-            "pm",
-            "--type",
+            "of",
+            "type",
             "project",
-            "title=R",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            R0,
+            "set",
+            "title",
+            "R",
         ],
     );
     assert_eq!(json_lines(&created)[0]["node"], R0);
     lab.same_ok(
         "json",
         &[
-            "create-node",
-            "--reference",
-            R1,
-            "--name",
+            "create",
+            "node",
             "docs",
-            "--graph",
-            "pm",
-            "--type",
+            "of",
+            "type",
             "task",
-            "--parent",
+            "under",
             R0,
-            "title=D",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            R1,
+            "set",
+            "title",
+            "D",
         ],
     );
     // A name the group holds: refused, the holder named.
@@ -1291,35 +1436,43 @@ fn the_names_the_aliases_the_paths_and_the_context_are_one_answer_in_both_modes(
         "text",
         1,
         &[
-            "create-node",
-            "--reference",
-            r3,
-            "--name",
+            "create",
+            "node",
             "docs",
-            "--graph",
-            "pm",
-            "--type",
+            "of",
+            "type",
             "task",
-            "--parent",
+            "under",
             R0,
-            "title=x",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            r3,
+            "set",
+            "title",
+            "x",
         ],
         &["ALREADY_EXISTS", R1],
     );
     // A rename by path answers the path it has now.
-    let renamed = lab.same_ok("json", &["rename-node", "/pm/release/docs", "guide"]);
+    let renamed = lab.same_ok(
+        "json",
+        &["rename", "node", "/pm/release/docs", "to", "guide"],
+    );
     assert_eq!(json_lines(&renamed)[0]["node"], R1);
     assert_eq!(json_lines(&renamed)[0]["path"], "/pm/release/guide");
     lab.same_err(
         "text",
         1,
-        &["rename-node", R1, "under"],
+        &["rename", "node", R1, "to", "under"],
         &["INVALID_KEY", "reserved"],
     );
 
     // An alias, and the node read by it.
     lab.same_ok("json", &["alias", "backlog", "/pm/release/guide"]);
-    let by_alias = lab.same_json_ignoring_lsns(&["read-node", "@backlog"]);
+    let by_alias = lab.same_json_ignoring_lsns(&["read", "node", "@backlog"]);
     assert_eq!(by_alias.0[0]["node"], R1);
     lab.same_err(
         "text",
@@ -1335,11 +1488,14 @@ fn the_names_the_aliases_the_paths_and_the_context_are_one_answer_in_both_modes(
         "text",
         2,
         &["context", "root", "/pm/release"],
-        &["inside a script or shell only"],
+        &["exists inside a script or a shell only"],
     );
     let script = lab.write_file(
         "context.lcli",
-        "context root /pm/release\nread-node guide\ncontext\n",
+        r#"context root /pm/release
+read node guide
+context
+"#,
     );
     let (embedded, client) = lab.both_ok("json", &["script", &script]);
     let entry = serde_json::json!({"key": "root", "value": "/pm/release"});
@@ -1354,7 +1510,9 @@ fn the_names_the_aliases_the_paths_and_the_context_are_one_answer_in_both_modes(
     assert_eq!(client, embedded, "one answer in both modes");
     let relative = lab.write_file(
         "relative.lcli",
-        "context root /pm/release\nread-node guide\n",
+        r#"context root /pm/release
+read node guide
+"#,
     );
     let (embedded, client) = lab.both_ok("json", &["script", &relative]);
     let rows = json_lines(&embedded);
@@ -1383,34 +1541,44 @@ fn the_names_the_aliases_the_paths_and_the_context_are_one_answer_in_both_modes(
     lab.same_err(
         "text",
         1,
-        &["read-node", "@nope"],
+        &["read", "node", "@nope"],
         &["NOT_FOUND", "`@nope`"],
     );
     lab.same_err(
         "text",
         1,
-        &["read-node", "/pm/release/none"],
+        &["read", "node", "/pm/release/none"],
         &["NOT_FOUND"],
     );
-    lab.same_err("text", 2, &["read-node", "@not a key"], &["not an address"]);
+    lab.same_err(
+        "text",
+        2,
+        &["read", "node", "@not a key"],
+        &["not an address"],
+    );
 
     // A move by the alias; the alias removed; removing it again.
     lab.same_ok(
         "json",
         &[
-            "create-node",
-            "--reference",
-            r3,
-            "--name",
+            "create",
+            "node",
             "other",
-            "--graph",
-            "pm",
-            "--type",
+            "of",
+            "type",
             "project",
-            "title=O",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            r3,
+            "set",
+            "title",
+            "O",
         ],
     );
-    let moved = lab.same_ok("json", &["move-node", "@backlog", "--parent", "/pm/other"]);
+    let moved = lab.same_ok("json", &["move", "node", "@backlog", "under", "/pm/other"]);
     assert_eq!(json_lines(&moved)[0]["path"], "/pm/other/guide");
     lab.same_ok("json", &["alias", "backlog", "none"]);
     lab.same_err(
@@ -1475,37 +1643,47 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
     let _alone = alone();
     let lab = DualLab::new("naming-read");
     let schema_file = lab.write_file("naming-read.schema", TRACKER_SCHEMA);
-    lab.same_ok("text", &["schema", "apply", &schema_file]);
+    lab.same_ok("text", &["apply", "schema", &schema_file]);
     lab.same_ok(
         "json",
         &[
-            "create-node",
-            "--reference",
-            R0,
-            "--name",
+            "create",
+            "node",
             "release",
-            "--graph",
-            "pm",
-            "--type",
+            "of",
+            "type",
             "project",
-            "title=R",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            R0,
+            "set",
+            "title",
+            "R",
         ],
     );
     lab.same_ok(
         "json",
         &[
-            "create-node",
-            "--reference",
-            R1,
-            "--name",
+            "create",
+            "node",
             "docs",
-            "--graph",
-            "pm",
-            "--type",
+            "of",
+            "type",
             "task",
-            "--parent",
+            "under",
             R0,
-            "title=D",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            R1,
+            "set",
+            "title",
+            "D",
         ],
     );
     lab.same_ok("json", &["alias", "backlog", R0]);
@@ -1515,17 +1693,20 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
     lab.same_ok(
         "json",
         &[
-            "create-node",
-            "--reference",
-            bare,
-            "--name",
+            "create",
+            "node",
             "bare",
-            "--graph",
-            "pm",
-            "--type",
+            "of",
+            "type",
             "subtask",
-            "--parent",
+            "under",
             R1,
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            bare,
         ],
     );
 
@@ -1537,10 +1718,10 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
         ("/pm/release", "/pm/release"),
         ("@backlog", "/pm/release"),
     ] {
-        let read = lab.same_ok("json", &["read-node", address]);
+        let read = lab.same_ok("json", &["read", "node", address]);
         assert_eq!(json_lines(&read)[0]["path"], path, "{address}");
     }
-    let text = lab.same_ok("text", &["read-node", "@backlog"]);
+    let text = lab.same_ok("text", &["read", "node", "@backlog"]);
     assert!(
         text.lines()
             .any(|line| line.starts_with("path") && line.ends_with("/pm/release")),
@@ -1548,26 +1729,31 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
 
     // The alias: one, none — the same field, a null in JSON —, a node that
     // is not there, an address that is not one, a missing node id.
-    let some = lab.same_ok("json", &["alias-of", "@backlog"]);
+    let some = lab.same_ok("json", &["alias", "of", "@backlog"]);
     assert_eq!(
         json_lines(&some)[0],
         serde_json::json!({"alias": "backlog"})
     );
-    let text = lab.same_ok("text", &["alias-of", R0]);
+    let text = lab.same_ok("text", &["alias", "of", R0]);
     assert_eq!(text, "alias  backlog\n", "the alias alone: {text}");
-    let none = lab.same_ok("json", &["alias-of", R1]);
+    let none = lab.same_ok("json", &["alias", "of", R1]);
     assert_eq!(json_lines(&none)[0], serde_json::json!({"alias": null}));
-    let text = lab.same_ok("text", &["alias-of", "/pm/release/docs"]);
+    let text = lab.same_ok("text", &["alias", "of", "/pm/release/docs"]);
     assert_eq!(text, "alias  none\n", "no alias: {text}");
-    lab.same_err("text", 1, &["alias-of", "@nope"], &["NOT_FOUND", "`@nope`"]);
-    lab.same_err("text", 2, &["alias-of", "@not a key"], &["not an address"]);
-    lab.same_err("text", 2, &["alias-of"], &["missing node id"]);
+    lab.same_err(
+        "text",
+        1,
+        &["alias", "of", "@nope"],
+        &["NOT_FOUND", "`@nope`"],
+    );
     lab.same_err(
         "text",
         2,
-        &["alias-of", R0, R1],
-        &["expected one node id, got 2"],
+        &["alias", "of", "@not a key"],
+        &["not an address"],
     );
+    lab.same_err("text", 2, &["alias", "of"], &["<address> is missing"]);
+    lab.same_err("text", 2, &["alias", "of", R0, R1], &["unknown here"]);
 
     // A pipe shows the reference alone — a record, a table, in both modes.
     let (piped, piped_client) = lab.both_ok("text", &["snapshot"]);
@@ -1601,7 +1787,7 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
     type Mode<'a> = &'a dyn Fn(&[&str]) -> Vec<String>;
     let modes: [(&str, Mode<'_>); 2] = [("embedded", &embedded), ("client", &client)];
     for (mode, args) in modes {
-        let shown = on_a_terminal(&args(&["read-node", "@backlog"]), 100);
+        let shown = on_a_terminal(&args(&["read", "node", "@backlog"]), 100);
         let shown = shown
             .lines()
             .filter(|line| !line.contains(" INFO "))

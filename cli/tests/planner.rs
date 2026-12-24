@@ -68,7 +68,7 @@ fn fresh_host(label: &str) -> icelatte_tests::scratch::Scratch {
         HOSTS.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(host.path()).expect("mkdir");
-    let (code, _, err) = run(host.path(), &["database", "create", "pm"]);
+    let (code, _, err) = run(host.path(), &["create", "database", "pm"]);
     assert_eq!(code, 0, "create db: {err}");
     host
 }
@@ -131,15 +131,15 @@ fn through_a_pipe_a_plan_is_the_compact_table_it_was() {
             .map(|at| format!("{at}   true             \n"))
             .collect::<String>()
     );
-    for extra in [&[] as &[&str], &["--format", "compact"]] {
-        let mut args = vec!["schema", "plan", file.as_str()];
+    for extra in [&[] as &[&str], &["in", "compact"]] {
+        let mut args = vec!["plan", "schema", file.as_str()];
         args.extend(extra.iter().copied());
         let (code, out, err) = run(host.path(), &args);
         assert_eq!(code, 0, "{err}");
         assert_eq!(out, table, "compact, with nothing else");
     }
     // JSON through a pipe is the table's records, as before.
-    let (code, out, err) = run(host.path(), &["--format", "json", "schema", "plan", &file]);
+    let (code, out, err) = run(host.path(), &["--format", "json", "plan", "schema", &file]);
     assert_eq!(code, 0, "{err}");
     let rows = json_lines(&out);
     assert_eq!(rows.len(), 8, "{out}");
@@ -154,9 +154,7 @@ fn through_a_pipe_a_plan_is_the_compact_table_it_was() {
     // The worded plan is one flag away, in JSON as in text.
     let (code, out, err) = run(
         host.path(),
-        &[
-            "--format", "json", "schema", "plan", &file, "--format", "verbose",
-        ],
+        &["--format", "json", "plan", "schema", &file, "in", "verbose"],
     );
     assert_eq!(code, 0, "{err}");
     let rows = json_lines(&out);
@@ -173,10 +171,7 @@ fn a_verbose_plan_words_each_op_its_uses_the_net_effect_and_the_advisories() {
     let _g = alone();
     let host = fresh_host("verbose");
     let file = write(host.path(), "linted.lschema", LINTED);
-    let (code, out, err) = run(
-        host.path(),
-        &["schema", "plan", &file, "--format", "verbose"],
-    );
+    let (code, out, err) = run(host.path(), &["plan", "schema", &file, "in", "verbose"]);
     assert_eq!(code, 0, "{err}");
     assert!(
         out.starts_with("op  what") && out.contains("verdict"),
@@ -221,7 +216,7 @@ fn the_explanation_is_worded_from_the_verdicts() {
     let _g = alone();
     let host = fresh_host("explain");
     let file = write(host.path(), "linted.lschema", LINTED);
-    let (code, prose, err) = run(host.path(), &["schema", "plan", &file, "--explain"]);
+    let (code, prose, err) = run(host.path(), &["plan", "schema", &file, "with", "explain"]);
     assert_eq!(code, 0, "{err}");
     assert!(
         prose.starts_with(
@@ -252,7 +247,9 @@ fn the_explanation_is_worded_from_the_verdicts() {
     // The same narrations in JSON: an agent reads what a person reads.
     let (code, out, err) = run(
         host.path(),
-        &["--format", "json", "schema", "plan", &file, "--explain"],
+        &[
+            "--format", "json", "plan", "schema", &file, "with", "explain",
+        ],
     );
     assert_eq!(code, 0, "{err}");
     let rows = json_lines(&out);
@@ -324,10 +321,7 @@ set create meta scalar title prio
 graph create pm \"Once more\"
 ",
     );
-    let (code, out, err) = run(
-        host.path(),
-        &["schema", "plan", &file, "--format", "verbose"],
-    );
+    let (code, out, err) = run(host.path(), &["plan", "schema", &file, "in", "verbose"]);
     assert_eq!(code, 1, "a refused plan exits 1: {err}");
     assert!(
         err.contains("2 of 5 op(s) would be rejected; nothing was committed"),
@@ -356,7 +350,7 @@ graph create pm \"Once more\"
     assert!(out.contains("3 of 5 op(s) accepted"), "{out}");
     // The compact table of the same plan is as it was: the text of each
     // refusal, nothing worded.
-    let (code, out, err) = run(host.path(), &["schema", "plan", &file]);
+    let (code, out, err) = run(host.path(), &["plan", "schema", &file]);
     assert_eq!(code, 1, "{err}");
     assert!(out.starts_with("op  accepted  error"), "{out}");
     assert!(
@@ -369,7 +363,7 @@ graph create pm \"Once more\"
     );
     assert!(!out.contains("the way out"), "{out}");
     // `--explain` says of each op what the verdict is.
-    let (code, prose, _) = run(host.path(), &["schema", "plan", &file, "--explain"]);
+    let (code, prose, _) = run(host.path(), &["plan", "schema", &file, "with", "explain"]);
     assert_eq!(code, 1);
     assert!(
         prose.contains(
@@ -406,7 +400,7 @@ attr create amount i64
 rule create by_amount attr_cmp(amount,gte,10)
 ",
     );
-    let (code, out, err) = run(host.path(), &["schema", "plan", &file, "--explain"]);
+    let (code, out, err) = run(host.path(), &["plan", "schema", &file, "with", "explain"]);
     assert_eq!(code, 1, "{err}");
     assert!(
         out.contains(
@@ -428,7 +422,7 @@ attr create amount i64 --monotonicity increasing
 rule create by_amount attr_cmp(amount,gte,10)
 ",
     );
-    let (code, out, err) = run(host.path(), &["schema", "plan", &file, "--explain"]);
+    let (code, out, err) = run(host.path(), &["plan", "schema", &file, "with", "explain"]);
     assert_eq!(code, 0, "{err}");
     assert!(
         out.contains(
@@ -462,8 +456,8 @@ fn a_plan_read_on_a_terminal_is_verbose_unless_a_script_says_otherwise() {
             "dev",
             "--db",
             "pm",
-            "schema",
             "plan",
+            "schema",
             &file,
         ]
         .iter()
@@ -493,7 +487,7 @@ fn a_plan_read_on_a_terminal_is_verbose_unless_a_script_says_otherwise() {
         "verbose for a person, a card per op: {screen}"
     );
 
-    argv.extend(["--format".to_string(), "compact".to_string()]);
+    argv.extend(["in".to_string(), "compact".to_string()]);
     let (pty, slave) = Pty::open().expect("a terminal");
     let child = evidence::start(&argv, |cmd: &mut Command| {
         let opened = slave.try_clone().expect("the terminal again");
@@ -520,16 +514,16 @@ fn the_adviser_lints_the_live_catalog_and_never_blocks_an_apply() {
     let _g = alone();
     let host = fresh_host("advise");
     // Nothing to say of an empty catalog.
-    let (code, out, err) = run(host.path(), &["schema", "advise"]);
+    let (code, out, err) = run(host.path(), &["advise", "schema"]);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("no advisories"), "{out}");
 
     let file = write(host.path(), "linted.lschema", LINTED);
-    let (code, out, err) = run(host.path(), &["schema", "apply", &file]);
+    let (code, out, err) = run(host.path(), &["apply", "schema", &file]);
     assert_eq!(code, 0, "advisories never block an apply: {err}");
     assert!(out.contains("schema_epoch  1"), "{out}");
 
-    let (code, out, err) = run(host.path(), &["schema", "advise"]);
+    let (code, out, err) = run(host.path(), &["advise", "schema"]);
     assert_eq!(code, 0, "{err}");
     assert!(
         out.starts_with("advisory") && out.contains("severity"),
@@ -555,7 +549,7 @@ fn the_adviser_lints_the_live_catalog_and_never_blocks_an_apply() {
         "{out}"
     );
 
-    let (code, out, err) = run(host.path(), &["--format", "json", "schema", "advise"]);
+    let (code, out, err) = run(host.path(), &["--format", "json", "advise", "schema"]);
     assert_eq!(code, 0, "{err}");
     let rows = json_lines(&out);
     assert_eq!(rows.len(), 7, "{out}");
@@ -575,9 +569,7 @@ fn the_adviser_lints_the_live_catalog_and_never_blocks_an_apply() {
     let host = fresh_host("advise-before");
     let (code, out, err) = run(
         host.path(),
-        &[
-            "--format", "json", "schema", "plan", &file, "--format", "verbose",
-        ],
+        &["--format", "json", "plan", "schema", &file, "in", "verbose"],
     );
     assert_eq!(code, 0, "{err}");
     let before: Vec<Json> = json_lines(&out)
@@ -585,9 +577,9 @@ fn the_adviser_lints_the_live_catalog_and_never_blocks_an_apply() {
         .filter(|row| row["kind"] == "advisory")
         .collect();
     assert_eq!(before.len(), 7, "{out}");
-    let (code, _, err) = run(host.path(), &["schema", "apply", &file]);
+    let (code, _, err) = run(host.path(), &["apply", "schema", &file]);
     assert_eq!(code, 0, "{err}");
-    let (code, out, err) = run(host.path(), &["--format", "json", "schema", "advise"]);
+    let (code, out, err) = run(host.path(), &["--format", "json", "advise", "schema"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(
         before,
@@ -603,14 +595,11 @@ fn the_adviser_lints_the_live_catalog_and_never_blocks_an_apply() {
         "refused.lschema",
         "graph create pm \"Project management\"\ngraph create pm \"Twice\"\nattr create notes string\n",
     );
-    let (code, out, err) = run(
-        host.path(),
-        &["schema", "plan", &refused, "--format", "verbose"],
-    );
+    let (code, out, err) = run(host.path(), &["plan", "schema", &refused, "in", "verbose"]);
     assert_eq!(code, 1, "{err}");
     assert!(out.contains("2 of 3 op(s) accepted"), "{out}");
     assert!(out.contains("ADV-ATTR-ORPHAN"), "{out}");
-    let (code, out, err) = run(host.path(), &["schema", "advise"]);
+    let (code, out, err) = run(host.path(), &["advise", "schema"]);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("no advisories"), "nothing was applied: {out}");
 }
@@ -620,22 +609,22 @@ fn two_outputs_are_refused_by_name() {
     let _g = alone();
     let host = fresh_host("usage");
     let file = write(host.path(), "clean.lschema", CLEAN);
-    let (code, _, err) = run(host.path(), &["schema", "plan", &file, "--format", "terse"]);
+    let (code, _, err) = run(host.path(), &["plan", "schema", &file, "in", "terse"]);
     assert_eq!(code, 2, "{err}");
     assert!(
-        err.contains("`--format terse` is not a shape of a plan; it takes compact or verbose"),
+        err.contains("`in compact | verbose`: `terse` is not one of: compact | verbose"),
         "{err}"
     );
     let (code, _, err) = run(
         host.path(),
-        &["schema", "plan", &file, "--format", "compact", "--explain"],
+        &["plan", "schema", &file, "with", "explain", "in", "compact"],
     );
     assert_eq!(code, 2, "{err}");
     assert!(
-        err.contains("`--explain` and `--format compact` ask for two outputs: one of them"),
+        err.contains("`with explain` and `in compact` ask for two outputs: one of them"),
         "{err}"
     );
-    let (code, _, err) = run(host.path(), &["schema", "advise", "now"]);
+    let (code, _, err) = run(host.path(), &["advise", "schema", "now"]);
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("unexpected argument `now`"), "{err}");
+    assert!(err.contains("`now`: unknown here"), "{err}");
 }

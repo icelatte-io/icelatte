@@ -12,11 +12,11 @@ The schema of a database is data in that database. Graphs, key types, attributes
 
 ## Schema transactions
 
-A schema file is one operation per line. `schema plan <file>` is the dry run: every operation is checked, alone and against the live database, and nothing is written. `schema apply <file>` commits the file as **one transaction** — every operation applies, or none does.
+A schema file is one operation per line. `plan schema <file>` is the dry run: every operation is checked, alone and against the live database, and nothing is written. `apply schema <file>` commits the file as **one transaction** — every operation applies, or none does.
 
 ```sh
-icelatte-cli schema plan schema.txt
-icelatte-cli schema apply schema.txt
+icelatte-cli plan schema schema.txt
+icelatte-cli apply schema schema.txt
 ```
 
 A plan answers with one line per operation and its verdict; a rejection names the rule that refused it and, where live data is involved, the path to that data:
@@ -73,8 +73,8 @@ A rule that becomes stricter binds future writes only. History is never re-valid
 
 ## Reading the schema
 
-- `icelatte-cli schema dump` prints the catalog, section by section, with each attribute's type, whether it is required, its monotonicity and whether it is deprecated.
-- `schema bundle list` names the schema bundles that ship with the product, and `schema bundle install <name>` installs one, idempotently: `process-mgmt`, `state-driver` and `analytics`.
+- `icelatte-cli dump schema` prints the catalog, section by section, with each attribute's type, whether it is required, its monotonicity and whether it is deprecated.
+- `list bundles` names the schema bundles that ship with the product, and `install bundle <name>` installs one, idempotently: `process-mgmt`, `state-driver` and `analytics`.
 - `schema_epoch`, shown by `status`, counts the schema transactions a database has committed.
 
 ## Next

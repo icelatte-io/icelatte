@@ -54,16 +54,16 @@ trap cleanup EXIT
 compose up -d --wait >/dev/null || fail "the stack did not come up from $IMAGE"
 client status >/dev/null || fail "the tool does not connect from the client container"
 # The guide's schema and tour, given to the client container on its standard input.
-client schema apply /dev/stdin < "$ROOT/examples/quickstart/schema.txt" >/dev/null
+client apply schema /dev/stdin < "$ROOT/examples/quickstart/schema.txt" >/dev/null
 client script - < "$ROOT/examples/quickstart/tour.txt" >/dev/null
 # The tour's second project, by the reference it was given.
 SECOND=00000000-0000-4000-8000-000000000002
-before="$(client read-node "$SECOND")"
+before="$(client read node "$SECOND")"
 
 # Taken down and brought up again over the same volumes: the same node.
 compose down >/dev/null
 compose up -d --wait >/dev/null
-after="$(client read-node "$SECOND")"
+after="$(client read node "$SECOND")"
 [ "$before" = "$after" ] || fail "what the stack was told did not survive down and up: before '$before', after '$after'"
 echo "$after" | sed -n '1,4p'
 echo "check-compose.sh: $IMAGE — the stack comes up, the tool connects, and the data survives down and up"

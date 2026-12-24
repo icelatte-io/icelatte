@@ -153,10 +153,10 @@ fn the_dir_flag_takes_the_configuration_beside_the_data() {
         &[
             "--dir",
             data.to_str().expect("utf8"),
-            "user",
-            "create",
-            "bob",
             "--password-stdin",
+            "create",
+            "user",
+            "bob",
         ],
         "bob's password\n",
     );

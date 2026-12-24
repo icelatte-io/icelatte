@@ -28,26 +28,26 @@ transition add fail --model task_flow --from running --to failed --actor human
 node-type create project "Project" --model task_flow --key-type ordinal --set task_meta
 ```
 
-`schema plan` is the dry run — every operation is checked and nothing is written; `schema apply` commits the file as one transaction, or applies nothing:
+`plan schema` is the dry run — every operation is checked and nothing is written; `apply schema` commits the file as one transaction, or applies nothing:
 
 ```sh
-icelatte-cli schema plan schema.txt
-icelatte-cli schema apply schema.txt
+icelatte-cli plan schema schema.txt
+icelatte-cli apply schema schema.txt
 ```
 
 A rejected operation is refused with its reason — an operation that would make a state unreachable, a reference to nothing, a transition that moves backwards — and a plan that rejects anything applies nothing.
 
 ## 2. Write, and act
 
-Nodes are created under a graph and a node type, with their attributes; an attribute is written with `set-attr`; and a node's state moves only by an action on a transition. There is no command that writes a state.
+Nodes are created under a graph and a node type, with their attributes; an attribute is written with `set node`; and a node's state moves only by `fire` on a transition. There is no command that writes a state.
 
-Every node has a *reference* — a UUID in the layout of version 4, drawn by the kernel at the creation — and every command that names a node takes it. A creation answers with the reference it drew, or takes one with `--reference`; the commands here give their nodes references so that the lines after them can name them.
+Every node has a *reference* — a UUID in the layout of version 4, drawn by the kernel at the creation — and every command that names a node takes it, or a path, or an alias. A creation answers with the reference it drew, or takes one `with reference`. A command is a sentence: a verb and its slots, every slot introduced by a word — `of type`, `in graph`, `set` — in a fixed order; a value is one token, and a string is written in single quotes. The commands here give their nodes names and references of their own, so that the lines below can name them again.
 
 ```sh
-icelatte-cli create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type project title="First project"
-icelatte-cli create-node --reference 00000000-0000-4000-8000-000000000002 --graph pm --type project title="Second project"
-icelatte-cli set-attr 00000000-0000-4000-8000-000000000002 amount 10
-icelatte-cli action 00000000-0000-4000-8000-000000000002 start
+icelatte-cli create node first of type project in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'First project'
+icelatte-cli create node second of type project in graph pm with reference 00000000-0000-4000-8000-000000000002 set title 'Second project'
+icelatte-cli set node /pm/second amount 10
+icelatte-cli fire start on /pm/second
 ```
 
 ```text
@@ -67,15 +67,11 @@ The action's answer names the node, the state it left and the state it reached, 
 ## 3. Read, and read the past
 
 ```sh
-icelatte-cli read-node 00000000-0000-4000-8000-000000000002   # the node: its state and its scalar attributes
-icelatte-cli snapshot --graph pm     # every node, edge and cell of a graph, as of one epoch
-icelatte-cli history 00000000-0000-4000-8000-000000000002           # what the journal holds for the node
-icelatte-cli blockers 00000000-0000-4000-8000-000000000002          # what holds the node back
-icelatte-cli cursor --attr title     # every cell of one attribute
-```
-
-```sh
-icelatte-cli history 00000000-0000-4000-8000-000000000002
+icelatte-cli read node /pm/second                 # the node: its state and its scalar attributes
+icelatte-cli snapshot in graph pm                   # every node, edge and cell of a graph, as of one epoch
+icelatte-cli history of /pm/second                  # what the journal holds for the node
+icelatte-cli blockers of /pm/second                 # what holds the node back
+icelatte-cli cursor of column title                 # every cell of one attribute
 ```
 
 ```text
@@ -87,15 +83,15 @@ lsn  kind        detail                           author
 ```
 
 ```sh
-icelatte-cli blockers 00000000-0000-4000-8000-000000000002
+icelatte-cli blockers of /pm/second
 ```
 
-`blockers` prints what holds a node back — a requirement that does not hold, a guard that waits for its source; for a node nothing holds back it prints nothing.
+`blockers of` prints what holds a node back — a requirement that does not hold, a guard that waits for its source; for a node nothing holds back it prints nothing.
 
-**Time travel.** `snapshot --at-epoch <lsn>` reads a graph as of the last committed transaction at or before that log sequence number. Read at an epoch before the action, the second project is still `open`:
+**Time travel.** `snapshot … at epoch <lsn>` reads a graph as of the last committed transaction at or before that log sequence number. Read at an epoch before the action, the second project is still `open`:
 
 ```sh
-icelatte-cli --format json snapshot --graph pm --at-epoch 30
+icelatte-cli --format json snapshot in graph pm at epoch 30
 ```
 
 ```text
@@ -108,7 +104,7 @@ icelatte-cli --format json snapshot --graph pm --at-epoch 30
 The **oldest readable epoch is the last checkpoint's**. A checkpoint is taken explicitly (`icelatte-cli checkpoint`) or when the journal has grown past `storage.checkpoint_journal_bytes` since the last one; an epoch before it is refused, and the message names the oldest readable epoch:
 
 ```sh
-icelatte-cli snapshot --graph pm --at-epoch 30
+icelatte-cli snapshot in graph pm at epoch 30
 ```
 
 ```text
@@ -119,10 +115,10 @@ Without a checkpoint, every epoch of the journal is readable.
 
 ## 4. Transactions and streaming scripts
 
-A script runs many commands in one session, one per line. `txn begin`, `txn commit` and `txn rollback` group commands into one transaction: either all of it commits, or nothing does. A script read from a file is checked whole before its first line runs; `script -` reads standard input *as lines arrive*, answering each line before the next is read — a producer sees replies before it closes its input:
+A script runs many commands in one session, one per line. `begin txn`, `commit txn` and `rollback txn` group commands into one transaction: either all of it commits, or nothing does. A script read from a file is checked whole before its first line runs; `script -` reads standard input *as lines arrive*, answering each line before the next is read — a producer sees replies before it closes its input:
 
 ```sh
-printf 'txn begin\ncreate-node --graph pm --type project title="Streamed atomic"\ntxn commit\n' \
+printf 'begin txn\ncreate node streamed of type project in graph pm set title "Streamed atomic"\ncommit txn\n' \
   | icelatte-cli --format json script -
 ```
 
@@ -140,9 +136,9 @@ A line that fails stops the script, names the file and the line, and rolls back 
 
 `icelatte-cli shell` holds one session open — over the connection, or on a data directory — until `.quit` or end of input. On a terminal it prompts; the dot-commands `.help`, `.format`, `.watches` and `.quit` belong to the shell, and every command of the tool works in it. Three things need the session a shell holds:
 
-- **A live watch.** `watch sub` subscribes; events committed by any session, this one included, print as they happen while the shell is idle. `watch unsub <id>` stops it.
-- **A transaction across lines.** `txn begin` on one line, commands on the next, `txn rollback` or `txn commit` later. A refused command returns to the prompt and does not end the session.
-- **A cursor paged by hand.** `cursor open` prints an id; `cursor fetch <id> --rows n` returns a page at a time; `cursor close <id>` releases it.
+- **A live watch.** `watch` subscribes; events committed by any session, this one included, print as they happen while the shell is idle. `end watch <id>` stops it.
+- **A transaction across lines.** `begin txn` on one line, commands on the next, `rollback txn` or `commit txn` later. A refused command returns to the prompt and does not end the session.
+- **A cursor paged by hand.** `open cursor …` prints an id; `fetch cursor <id> rows <n>` returns a page at a time; `close cursor <id>` releases it.
 
 A session on the database of the quickstart (its output, with prompts omitted):
 
@@ -151,21 +147,21 @@ icelatte-cli shell
 ```
 
 ```text
-watch sub --kinds state
+watch kinds state
 watch_id       1
 current_epoch  46
 subscribed     true
-create-node --reference 00000000-0000-4000-8000-000000000003 --graph pm --type project title="Third project"
+create node third of type project in graph pm with reference 00000000-0000-4000-8000-000000000003 set title 'Third project'
 node  00000000-0000-4000-8000-000000000003
-txn begin
+begin txn
 txn  open
 [watch 1] lsn=51 kind=state node=00000000-0000-4000-8000-000000000003
-set-attr 00000000-0000-4000-8000-000000000003 title Renamed
+set node 00000000-0000-4000-8000-000000000003 title Renamed
 node  00000000-0000-4000-8000-000000000003
 set   true
-txn rollback
+rollback txn
 txn  rolled_back
-read-node 00000000-0000-4000-8000-000000000003
+read node 00000000-0000-4000-8000-000000000003
 node    00000000-0000-4000-8000-000000000003
 graph   pm
 type    project
@@ -175,19 +171,19 @@ parent
 scalars:
 attr   value
 title  "Third project"
-cursor open --attr title
+open cursor of column title
 cursor  1
-cursor fetch 1 --rows 2
+fetch cursor 1 rows 2
 node                                  k  lsn  value
 00000000-0000-4000-8000-000000000001  0  19   "First project"
 00000000-0000-4000-8000-000000000002  0  24   "Second project"
-cursor fetch 1 --rows 2
+fetch cursor 1 rows 2
 node                                  k  lsn  value
 00000000-0000-4000-8000-000000000003  0  49   "Third project"
-cursor close 1
+close cursor 1
 cursor  1
 closed  true
-watch unsub 1
+end watch 1
 watch_id      1
 unsubscribed  true
 .quit
@@ -200,7 +196,7 @@ The rolled-back transaction left the third project's title as it was.
 `--format json` before the command prints one JSON object per record on standard output; diagnostics and logs stay on standard error. Text and JSON carry the same fields.
 
 ```sh
-icelatte-cli --format json read-node 00000000-0000-4000-8000-000000000002
+icelatte-cli --format json read node 00000000-0000-4000-8000-000000000002
 ```
 
 ```text
@@ -212,10 +208,10 @@ icelatte-cli --format json read-node 00000000-0000-4000-8000-000000000002
 A session that holds the `administer` right on its database manages the Host's databases over the same connection:
 
 ```sh
-icelatte-cli database create analytics_db     # born owned by its creator, served at once
-icelatte-cli database list
-icelatte-cli database status analytics_db
-icelatte-cli database drop analytics_db       # refused while a session is open on it
+icelatte-cli create database analytics_db     # born owned by its creator, served at once
+icelatte-cli list databases
+icelatte-cli status of database analytics_db
+icelatte-cli drop database analytics_db       # refused while a session is open on it
 ```
 
 A connection string names its database (`/demo` in the URL, `dbname=` in the keyword form), so a second database is a second connection.
@@ -225,9 +221,9 @@ A connection string names its database (`/demo` in the URL, `dbname=` in the key
 Some commands work on the Host's files rather than over a connection, and need the embedded mode — a configuration or a data directory:
 
 ```sh
-icelatte-cli --dir ./my-host user create alice              # a subject and its password verifier
-icelatte-cli --dir ./my-host user list
-icelatte-cli --dir ./my-host database export demo --to ./backup     # a consistent backup
+icelatte-cli --dir ./my-host create user alice # a subject and its password verifier
+icelatte-cli --dir ./my-host list users
+icelatte-cli --dir ./my-host export database demo to ./backup
 icelatte-cli --dir ./my-host --db demo verify                        # replay identity: two fresh copies digest the same
 ```
 

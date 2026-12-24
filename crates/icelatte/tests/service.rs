@@ -472,7 +472,7 @@ fn the_dry_run_says_every_step_and_writes_nothing() {
         "tcp            127.0.0.1:7432   STARTTLS at origin".to_string(),
         "connect        icelatte://operator@127.0.0.1:7432/ops?tls=require".to_string(),
         "export ICELATTE_URL=icelatte://operator@127.0.0.1:7432/ops?tls=require".to_string(),
-        "the password   the one given to the install — `icelatte-cli user passwd operator` changes it"
+        "the password   the one given to the install — `icelatte-cli set password for user operator` changes it"
             .to_string(),
         "logs           journalctl --user -u icelatte.service -f".to_string(),
         "at every boot  `loginctl enable-linger` — a user's service runs once it lingers"
@@ -743,8 +743,8 @@ fn an_installed_unit_is_answered_uninstalled_and_the_host_stays() {
         bases.data_dir().display().to_string(),
         "--profile".to_string(),
         "dev".to_string(),
-        "database".to_string(),
         "create".to_string(),
+        "database".to_string(),
         "ops".to_string(),
     ];
     let (code, _, err) = run(
@@ -813,7 +813,7 @@ fn an_installed_unit_is_answered_uninstalled_and_the_host_stays() {
         format!("config         {}", bases.config_file().display()),
         format!("socket         {}", bases.socket().display()),
         format!("connect        {url}"),
-        "the password   the one given to the install — `icelatte-cli user passwd admin` changes it"
+        "the password   the one given to the install — `icelatte-cli set password for user admin` changes it"
             .to_string(),
         "uninstall      icelatte service uninstall --user — the configuration and the data stay"
             .to_string(),

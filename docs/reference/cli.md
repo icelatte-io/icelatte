@@ -102,7 +102,7 @@ icelatte-cli --config host.toml --db <key> status
 ```
 
 `examples/audit-log.toml` ships as an annotated example: the system layout's
-`dev` profile with its log written as JSON to a file — the form `audit export`
+`dev` profile with its log written as JSON to a file — the form `export audit`
 reads. The log file of a rotated destination is `<log_dest>.<date>`. Before
 the tool ends it writes its log out (`icelatte::logging::flush`): a one-shot
 command's last lines reach the file.
@@ -146,7 +146,7 @@ The string is read before any command. Its keys are `host`, `port`, `dbname`,
 **Client mode.** With `--connect` or `ICELATTE_URL`, the tool
 connects to a running `icelatte serve` through `icelatte-client` and runs
 every data, schema, cursor, watch, operator and lifecycle verb over the wire
-with the same text and JSON shapes (`database create` reports `served: "at
+with the same text and JSON shapes (`create database` reports `served: "at
 once"`, where embedded mode reports `"when the Host next starts"`).
 Credentials resolve from `user` + `--password-file` /
 `ICELATTE_PASSWORD_FILE` / `ICELATTE_PASSWORD` / a single tty prompt
@@ -154,21 +154,24 @@ Credentials resolve from `user` + `--password-file` /
 (`client_cert`), or UDS peer credentials (`uds_peer` when no `user` is named
 on a Unix socket). Embedded-only flags (`--dir`, `--host`, `--profile`,
 `--config`, `--secrets`, `--subject`) and file-only verbs (`verify`,
-`user *`, `audit *`, `database export|import|rebuild-from-snapshot`) are
+`create user`, `set password for user`, `drop user`, `list users`, `export audit`, `verify audit`, `export database`, `import database` and `rebuild database`) are
 refused with exit 2 naming the reason.
 
 ## Commands
 
 ### Databases
 
-| Command | Does |
+| Sentence | Does |
 |---|---|
-| `database create <key>` | creates `<host>/<key>/` and registers it with the next id |
-| `database list` | the registry: `key`, `database_id`, `path`, `present` |
-| `database status <key>` | the registry entry and the database's MANIFEST, without opening it |
-| `database drop <key>` | unregisters, then removes the directory — a registered key whose directory is gone unregisters |
-| `database export <key> --to <dir>` | the backup: one checkpoint, then the database's live file set — into a directory that must be empty or absent (below) |
-| `database import <key> --from <dir>` | a restore from an export: verified, copied, opened, replayed twice, registered (below) |
+| `create database <key>` | creates `<host>/<key>/` and registers it with the next id |
+| `list databases` | the registry: `key`, `database_id`, `path`, `present` |
+| `status of database <key>` | the registry entry and the database's MANIFEST, without opening it; `status` alone is the open database's live facts |
+| `drop database <key>` | unregisters, then removes the directory — a registered key whose directory is gone unregisters |
+| `export database <key> to <dir>` | the backup: one checkpoint, then the database's live file set — into a directory that must be empty or absent (below) |
+| `import database <key> from <dir>` | a restore from an export: verified, copied, opened, replayed twice, registered (below) |
+| `rebuild database <key> from snapshot [with confirm]` | the operator's override when the journal is corrupt: recovers the last good snapshot and its parts, moves the journal segments from the checkpoint's rotation on intact to `journal/quarantine/`, and reports the LSNs lost — every txn committed after that snapshot. Refuses without `with confirm`; refuses when the snapshot's own parts are damaged or the damage is before the snapshot |
+
+`create database`, `list databases`, `status of database` and `drop database` work over a connection too; the three that read or write the files work on the Host only.
 
 Refused by name: an unknown key (the message lists what is registered), a
 key outside the grammar (exit 2), an unregistered directory in the way,
@@ -176,11 +179,11 @@ key outside the grammar (exit 2), an unregistered directory in the way,
 `databases.toml`.
 
 **Over the wire.** The same four
-verbs are frames of the operator block — `DATABASE_LIST`, `DATABASE_STATUS`,
+sentences are frames of the operator block — `DATABASE_LIST`, `DATABASE_STATUS`,
 `DATABASE_CREATE`, `DATABASE_DROP` — asked by a session that holds
 `administer` at its database (`icelatte-client`: `Session::database_list`,
 `database_status`, `database_create`, `database_drop`), and refused with
-these verbs' own words, each under its code. Two things differ on purpose. A
+these sentences' own words, each under its code. Two things differ on purpose. A
 database created **over the wire is born owned**: the Host grants the role
 `owner` (every scope) to the creating session's subject, where the embedded
 tool's create makes no grant — the tool is the trusted host itself and
@@ -191,7 +194,7 @@ refused for an open writer, as before.
 
 ### Backup and restore
 
-`database export <key> --to <dir>` is the backup. It takes one checkpoint —
+`export database <key> to <dir>` is the backup. It takes one checkpoint —
 so everything committed is in the snapshot and the parts — and then copies
 the database's live file set into `<dir>`: the `MANIFEST`, the snapshot it
 names and its machine-facts sidecar, every part the `MANIFEST` lists, and
@@ -204,7 +207,7 @@ writer: it is refused if a Host or another CLI holds it, and a destination
 that holds anything is refused before the checkpoint — an export never
 overwrites.
 
-`database import <key> --from <dir>` is the restore. The export is verified
+`import database <key> from <dir>` is the restore. The export is verified
 whole — `EXPORT`, every file's length and CRC32C, nothing it does not list —
 then copied under `<key>`, opened once and found to
 be what `EXPORT` says, and **only then registered**: a registered database
@@ -214,7 +217,7 @@ and requires the same digest (what `verify` does), answering with that
 is the source database's own — compare it with the source's `verify`.
 
 The restored database keeps the export's **own** `database_id` — it is the
-database that id was issued to; a following `database create` takes the next
+database that id was issued to; a following `create database` takes the next
 id. Refused by name, with nothing copied or registered: an export that does
 not verify (the file and what differs is named), a key registered with
 another database's id, an id another key holds, and a key whose directory is
@@ -231,8 +234,8 @@ whole `EXPORT` is not an export, whatever else it holds.
 
 | Command | Does |
 |---|---|
-| `audit export --log <file>… --to <file>` | the `security` channel's events of the Host's JSON log as one export; `--log` is repeatable — a rotated log's files oldest first |
-| `audit verify <file>` | an export read back: the count, the digest, the form of every line, the bounds — `verified: true`, or exit 1 naming what failed |
+| `export audit from <file> {, <file>} to <file>` | the `security` channel's events of the Host's JSON log as one export; several files are a rotated log's, oldest first |
+| `verify audit <file>` | an export read back: the count, the digest, the form of every line, the bounds — `verified: true`, or exit 1 naming what failed |
 
 Neither needs a Host, a database or a config: an export is a file made from
 files, and nothing it does is itself an audit event. The log is the Host's
@@ -246,34 +249,33 @@ An export is JSON Lines. The first line is its header — `channel`,
 line per event: the log line's `timestamp`, `level`, `event` and the event's
 named fields, with their keys sorted and no whitespace (never `target`: the
 header names the channel; never `message`: a consumer filters on `event`).
-`digest` is `sha256:<hex>` over the record lines in order. `--to` must not
-exist: an export never overwrites.
+`digest` is `sha256:<hex>` over the record lines in order. The file `to <file>`
+names must not exist: an export never overwrites.
 
 The no-secrets law holds structurally: an event with a field named as a
 secret is refused — at the export and at the verify alike — by event and
 field; it is never carried and never silently dropped.
 
-### Ops
+### Ops, time and rights
 
-| Command | Does |
+| Sentence | Does |
 |---|---|
 | `checkpoint` | the explicit checkpoint: generation, snapshot, parts, cells |
 | `reindex` | rebuilds the secondary-index views on request |
-| `advance-time <to_us>` | moves journal time: absolute µs, forward only — `NOT_MONOTONE` at or before now; the reply lists the deadlines that fired. The Host moves time on its own in `serve`; this verb moves it by hand |
+| `advance time to <µs>` | moves journal time: absolute µs, forward only — `NOT_MONOTONE` at or before now; the reply lists the deadlines that fired. The Host moves time on its own in `serve`; this sentence moves it by hand |
 | `status` | the open database's live facts: epochs, journal time (`logical_us`), last LSN, journal bytes since the checkpoint, automatic checkpoints, index hits |
-| `verify` | replay identity: two fresh copies are opened and must digest the same |
-| `grant` / `revoke` `--target` | `database`, `graph:<key>` or `node:<address>` — a grant covers its target and everything below it. The CLI runs as the trusted library-mode host: it is never checked itself; the grants it writes bind wire sessions |
-| `rebuild-from-snapshot <key> --yes` | the operator's override when the journal is corrupt: recovers the last good snapshot and its parts, moves the journal segments from the checkpoint's rotation on intact to `journal/quarantine/`, and reports the LSNs lost — every txn committed after that snapshot. Refuses without `--yes`; refuses when the snapshot's own parts are damaged or the damage is before the snapshot |
+| `verify` | replay identity: two fresh copies are opened and must digest the same — on the Host, on its files |
+| `grant <role> to <subject> on <target>` · `revoke <role> from <subject> on <target>` | `<target>` is `database`, `graph <key>` or a node's address — a grant covers its target and everything below it. The embedded tool runs as the trusted library-mode host: it is never checked itself; the grants it writes bind wire sessions |
 
-`verify` opens copies under the system temp dir, never the live directory as
-a writer. Its `state` tag is the same for any two databases that hold the same
+`verify` opens copies under the system temp dir, never the live directory as a
+writer. Its `state` tag is the same for any two databases that hold the same
 state — the restart / replay identity check.
 
 ### Naming a node
 
-A node is named by its *reference*: a UUID in the layout of version 4 (RFC 9562), written in the text form of five groups, `8-4-4-4-12` hexadecimal digits. The kernel draws one at every creation and the reply prints it; a creation may bring one of its own with `--reference <uuid>`, and one a node already holds is refused `ALREADY_EXISTS`, naming the holder. A reference never changes, and every command that names a node takes it; in a value a reference is written `node:<reference>`.
+A node is named by its *reference*: a UUID in the layout of version 4 (RFC 9562), written in the text form of five groups, `8-4-4-4-12` hexadecimal digits. The kernel draws one at every creation and the reply prints it; a creation may bring one of its own `with reference <uuid>`, and one a node already holds is refused `ALREADY_EXISTS`, naming the holder. A reference never changes, and every command that names a node takes it; in a value a reference is written `node:<reference>`.
 
-Every node also has a **name**: a key, unique among the children of one parent (for a root, among the roots of its graph). It is given at the creation with `--name <key>`; a creation that gives none is named `n` and the reference's 32 hexadecimal digits. `rename-node <address> <name>` changes it — and with it the path of every node below; no stored value changes. A **path** is derived from the names and stored nowhere: `/<graph>/<root>/…/<name>`. An **alias** is a key, unique in the database, that names exactly one node; a node has at most one. `alias <alias> <address>` sets it or moves it; `alias <alias> none` removes it. Both are read back by the reference: `read-node <address>` answers with the node's path — its name is the last segment of it — and `alias-of <address>` with its alias, or that it has none.
+Every node also has a **name**: a key, unique among the children of one parent (for a root, among the roots of its graph). It is the `<name>` of `create node`; a name and an alias may be none of the reserved words below. `rename node <address> to <name>` changes it — and with it the path of every node below; no stored value changes. A **path** is derived from the names and stored nowhere: `/<graph>/<root>/…/<name>`. An **alias** is a key, unique in the database, that names exactly one node; a node has at most one. `alias <alias> <address>` sets it or moves it; `alias <alias> none` removes it; `move node <address> under <address>` moves a node, with everything below it, under another parent — checked as a creation under that parent is. The path and the alias are read back by the reference: `read node <address>` answers with the node's path — its name is the last segment of it — and `alias of <address>` with its alias, or that it has none.
 
 An *address* is what a command names a node by:
 
@@ -288,62 +290,58 @@ The session context is read and changed by `context` alone — in a script and i
 
 ### Writes
 
-| Command | Shape |
+| Sentence | Does |
 |---|---|
-| `create-node` | `--graph <g> --type <t> [--parent <address>] [--reference <uuid>] [--name <key>] [attr=value …]` — the reply names the node by the reference it drew, or the one given |
-| `delete-node` | `<address> [--cascade]` |
-| `rename-node` | `<address> <name>` — the node's name changes; the reply carries the path it has now |
-| `move-node` | `<address> --parent <address>` — the node, with everything below it, under another parent; checked as a creation under that parent is |
-| `alias` | `<alias> <address>` · `alias <alias> none` — an alias names one node; `none` removes it |
-| `context` | in a script and in the shell: `context` · `context <key> <value>` · `context <key>` — the session's context, read whole, one entry, or set |
-| `link` | `<src> <dst> --kind and\|or\|kofn\|guard\|inhibit\|xor\|mirror\|weighted [--aux <n>] [--guard <sigma>,<tau>[,lag=<ms>][,predicate=<key>]]` — a guard's source state first, its transition second; `lag` counts from the moment its condition holds (the source reaching that state, or the link when it already holds) and starts over if the condition stops holding; `predicate` is the **key of a rule** declared in the schema, a named rule evaluated on the source |
-| `unlink` | `<edge id>` |
-| `set-attr` | `<address> <attr> <value>` |
-| `append-rows` | `<address> --set <table_set> --rows "<cells>[;<cells>…]"` — cells `,`-separated `attr=value`; a row may open with `skip=<n>` |
-| `append-cells` | `<address> <attr> [k=]value …` — a bare value takes the next `k` |
-| `action` | `<address> <transition> [--actor human\|agent] [--payload <record>]` |
-| `grant` / `revoke` | `--role <r> --subject <s> --target graph:<key>\|node:<address>` |
+| `create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]` | a node under a parent, or a root of a graph. Without `under` the node is a root and `in graph` is required; with it `in graph` defaults to the parent's. An assignment is `<scalar> <value>` or a vector's `<vector> for keys ( <k> {, <k>} ) values ( <value> {, <value>} )`. The reply names the node by the reference it drew, or the one given; `with alias` and a vector's cells are two more frames, answered in their turn |
+| `set node <address> <scalar> <value> {, <scalar> <value>}` | a scalar, an enum or a record cell — one write a pair, one reply a pair; a `node_ref`'s value is an address, or `none` |
+| `rename node <address> to <name>` | the node's name changes, and with it the path of every node below it; the reply carries the path it has now |
+| `move node <address> under <address>` | the node, with everything below it, under another parent |
+| `delete node <address> [with cascade]` | a node; with `with cascade`, what lies below it too |
+| `alias <alias> <address>` · `alias <alias> none` | an alias names one node; `none` removes it |
+| `link <address> to <address> as <kind> [with aux <n>] [with guard <sigma>, <tau>] [with lag <ms>] [with predicate <key>]` | `<kind>` is one of `and`, `or`, `kofn`, `guard`, `inhibit`, `xor`, `mirror`, `weighted`. A guard's source state is `sigma`, its transition `tau`; `with lag` counts from the moment its condition holds (the source reaching that state, or the link when it already holds) and starts over if the condition stops holding; `with predicate` is the **key of a rule** declared in the schema, a named rule evaluated on the source |
+| `unlink edge <edge_id>` | removes the dependency edge by its id |
+| `append cells to <address> <vector> [for keys ( <k> {, <k>} )] values ( <value> {, <value>} )` | cells of one vector attribute, as many values as keys; without `for keys` the cells take the next keys |
+| `append rows to <address> in <table_set> rows ( <row> {, <row>} )` | rows of a table set; `<row>` is `( [<n> {,}] <scalar> <value> {, <scalar> <value>} )` — a row that opens with a bare number skips that many keys before its first cell |
+| `fire <transition> on <address> [as human \| agent] [with <value>]` | fires a transition: the state moves only so. The payload is written by the literal grammar of the transition's record, as one token in single quotes |
 
 A reply is a record: the created node's reference, the edge id, the first `k` and the
-count of a row append, an action's `from`/`to`/spawned/cancelled.
+count of a row append, a transition's `from`/`to`/spawned/cancelled.
 
 A guard's predicate is **a rule's key, never a predicate call**. A predicate
 is schema, never a call on a command line: it is declared once in a
 schema file — `rule create amount_gte_5 attr_cmp(amount,gte,5)` — applied
-with `schema apply`, and the link names its key:
+with `apply schema`, and the link names its key:
 
 ```text
-icelatte-cli … link 1 2 --kind guard --guard failed,auto_settle,predicate=amount_gte_5,lag=5000
+icelatte-cli … link /pm/a to /pm/b as guard with guard failed, auto_settle with lag 5000 with predicate amount_gte_5
 ```
 
-`--guard` separates its parts with commas, so a call written there is cut by
-them; the refusal names the call and the line that declares it.
+A call written where the key goes — `with predicate 'attr_cmp(amount,gte,5)'` —
+is a usage error that names the call, the rule that declares it and the way
+out.
 
 ### Reads and watches
 
-| Command | Shape |
+| Sentence | Does |
 |---|---|
-| `snapshot` | `[--graph <g>] [--subtree <address>] [--at-epoch <lsn>]` — nodes, edges and the cells at `k = 0` as of one epoch; a vector's row says how many cells it holds (below); `--at-epoch` reads back to the last checkpoint (below) |
-| `read-node` | `<address>` — the node, by reference and by path; its scalars, a head/tail preview of every vector |
-| `alias-of` | `<address>` — the node's alias, or `none` (`null` in JSON Lines) when it has none |
-| `cursor` | `--attr <a>` (one column) or `--key-type <kt>` (key-aligned) — one-shot: opens, drains, closes. With `--attr`, `--kernel latest` (the cell with the greatest key per node), `--kernel top:<k>:<greatest\|least>` (the last / first `k` cells per node) or `--kernel agg:<sum\|avg\|min\|max\|count\|first\|latest>` (one value per node over its cells) folds each node's cells instead of listing them; `sum`/`avg` need a numeric attribute, `avg` never a decimal; a sum that does not fit is refused `LIMIT_EXCEEDED` |
-| `blockers` | `<address>` — kind, transition, detail |
-| `history` | `<address> [--from <lsn>] [--to <lsn>]` — lsn, kind, detail, author |
-| `watch` | `[--since <lsn>] [--kinds state,attr,struct,action,enabled] [--subtree <address>]` |
+| `snapshot [in graph <graph>] [under <address>] [at epoch <lsn>]` | nodes, edges and the cells at `k = 0` as of one epoch; a vector's row says how many cells it holds (below); `at epoch` reads back to the last checkpoint (below) |
+| `read node <address>` | the node, by reference and by path; its scalars, a head/tail preview of every vector |
+| `alias of <address>` | the node's alias, or `none` (`null` in JSON Lines) when it has none |
+| `blockers of <address>` | kind, transition, detail — what holds the node back |
+| `history of <address> [from <lsn>] [to <lsn>]` | lsn, kind, detail, author — what moved the node |
+| `cursor of column <attr> [of type <type>] [in state <state>] [under <address>] [in graph <graph>] [with attr <attr>] [in set <set>] [from <k>] [to <k>] [on value from <v>] [on value to <v>] [with kernel …] [limit <n>]` | one attribute's cells, node by node — one-shot: opens, drains, closes. One selector at a time, `of type` and `in state <state>` together being the `by_state` one; a key range `from <k> [to <k>]`; a value range needs `on value from <v>` and `on value to <v>` together |
+| `cursor of key type <key_type> [showing <attr> {, <attr>}] [of <address> \| under <address>] [where <attr> from <min> to <max> {, …}] [limit <n>]` | every attribute of a key type together, key by key — `of` one node, `under` a subtree, neither for every node of the key type |
+| `watch [since <lsn>] [kinds <kind> {, <kind>}] [under <address>]` | the events since an LSN: in a script and a one-shot command, a drain of the retained buffer that ends; in the shell, a subscription that stays open. The kinds are `state`, `attr`, `struct`, `action`, `enabled` and `timer` |
+| `open cursor …` · `fetch cursor <cursor_id> [rows <n>] [bytes <n>]` · `close cursor <cursor_id>` | in a script and in the shell: a cursor by id, fetched a page at a time |
 
-A one-shot `cursor` takes `--max-rows <n>`, one selector (`--all` by default,
-`--subtree`, `--graph`, `--type`, `--state <type>,<state>`,
-`--attr-presence`, `--set`), a key range (`--k-min`, `--k-max`) and a value
-range (`--v-min` and `--v-max` together, on a column cursor). The
-key-aligned cursor takes `--attrs a,b`, `--scope all|node:<address>|subtree:<address>`
-and any number of `--where <attr>=<min>..<max>`. Every cursor is ONE
-ascending `(node_id, k)` sequence over every graph.
-
-In a script, `cursor open <flags>` prints a cursor id, `cursor fetch <id>
-[--rows n] [--bytes n]` pages it, `cursor close <id>` closes it.
-
-`watch` in library mode drains the retained event buffer from an LSN; the
-long-running subscription is the client mode's (`shell`, `watch sub`).
+A kernel folds each node's cells of a column instead of listing them:
+`with kernel latest` is the cell with the greatest key per node, `with kernel
+top <n> greatest` and `top <n> least` the greatest or least `n` cells per node,
+and `with kernel aggregate <sum|avg|min|max|count|first|latest>` one value per
+node over its cells. `sum` and `avg` need a numeric attribute, `avg` never a
+decimal; a sum that does not fit is refused `LIMIT_EXCEEDED`. `limit <n>` caps
+the rows a one-shot cursor prints. Every cursor is ONE ascending `(node, k)`
+sequence over every graph.
 
 **A snapshot and a vector.** `snapshot` lists the cell at `k = 0` of every
 attribute a node holds. A scalar's row is `kind: scalar`. A vector's row is
@@ -359,10 +357,10 @@ vector  1     log    0  13   10 (the first cell of a vector of 4, k 0…3)
 vector  2     log         (a vector of 1 cell, k 2…2 — none at k = 0)
 ```
 
-`read-node <address>` shows each vector's count and its first and last cells;
-`cursor --attr <name>` lists every cell.
+`read node <address>` shows each vector's count and its first and last cells;
+`cursor of column <attr>` lists every cell.
 
-**Time travel's bound.** `--at-epoch <lsn>` answers the state as of the last
+**Time travel's bound.** `at epoch <lsn>` answers the state as of the last
 committed transaction at or before `lsn`. The **oldest readable epoch is the
 retained snapshot's**: the LSN of the last checkpoint (`created_lsn`) — an
 explicit `checkpoint`, or the automatic one `storage.checkpoint_journal_bytes`
@@ -374,23 +372,23 @@ Without a checkpoint, every epoch of the journal is readable.
 
 | Command | Does |
 |---|---|
-| `schema plan <file>` | the dry run: one verdict per planned op; exit 1 when any is rejected. On a terminal every op is worded — what it does, what it uses and where that is, the way out of every refusal, the net effect and the advisories — one card per op where the rows would not fit the terminal's width; through a pipe the compact table |
-| `schema plan <file> --explain` | a sentence per op, from the same verdicts: `Op 3 creates the enum … Accepted.` |
-| `schema plan <file> --format compact\|verbose` | one of the two outputs whatever the output is |
-| `schema apply <file>` | ONE schema txn — atomic: a rejected op applies nothing |
-| `schema advise` | the Schema Advisor over the live catalog: advisories with a stable id, a severity, the facts and the fix — a lint, never a gate |
-| `schema reconcile <spec> [--apply]` | the spec read as desired state: what is absent is created, what differs is altered where an operation alters it, an edit no operation makes refuses the whole spec, and what the catalog holds beyond the spec is kept and said. `in sync` when there is nothing to compile. With `--apply` the compiled operations commit as one schema txn |
-| `schema bundle install <name>` | a shipped bundle, idempotent |
-| `schema bundle list` | the shipped bundles and which are installed |
-| `schema dump` | the catalog, section by section |
+| `plan schema <file>` | the dry run: one verdict per planned op; exit 1 when any is rejected. On a terminal every op is worded — what it does, what it uses and where that is, the way out of every refusal, the net effect and the advisories — one card per op where the rows would not fit the terminal's width; through a pipe the compact table |
+| `plan schema <file> with explain` | a sentence per op, from the same verdicts: `Op 3 creates the enum … Accepted.` |
+| `plan schema <file> in compact\|verbose` | one of the two outputs whatever the output is |
+| `apply schema <file>` | ONE schema txn — atomic: a rejected op applies nothing |
+| `advise schema` | the Schema Advisor over the live catalog: advisories with a stable id, a severity, the facts and the fix — a lint, never a gate |
+| `reconcile schema <spec> [with apply]` | the spec read as desired state: what is absent is created, what differs is altered where an operation alters it, an edit no operation makes refuses the whole spec, and what the catalog holds beyond the spec is kept and said. `in sync` when there is nothing to compile. With `with apply` the compiled operations commit as one schema txn. The plan takes the same `with explain` and `in compact | verbose` as `plan schema` |
+| `install bundle <name>` | a shipped bundle, idempotent |
+| `list bundles` | the shipped bundles and which are installed |
+| `dump schema` | the catalog, section by section |
 
 **The way out of a refusal.** A worded plan names why the catalog refused an op and what resolves it: a set that names an undeclared attribute — *declare it on a line above: `attr create notes <type>`*; a rule that orders an attribute with no monotonicity — *declare the attribute with `--monotonicity increasing`*; something already there — *drop the line, or change it with an alter op*; something live still in use — *deprecate, drain, then remove*. A reference into the plan says where that is: `enum `prio` (op 3)`, `attribute `title` (live)`, or *declared by no line above*.
 
-**A spec instead of operations.** `schema apply` runs a list of operations; `schema reconcile` reads the same file as a declaration of what the catalog should hold, and compiles the difference. Two definitions are the same when every field the spec names reads the same: sets compare as sets, a record's fields in their order, and a field the spec does not name keeps the catalog's value (`attr create title string` says nothing of `required`). What the catalog holds beyond the spec — an object the spec does not name, an enum value or a set the spec leaves out — is kept and listed. An edit no operation makes in place (an attribute's type, a set's kind, a node type's parent) refuses the whole spec and names the way out: deprecate, drain, then remove. A spec holds declarations only; `drop`, `remove` and `deprecate` lines are refused at their line and belong to `schema apply`.
+**A spec instead of operations.** `apply schema` runs a list of operations; `reconcile schema` reads the same file as a declaration of what the catalog should hold, and compiles the difference. Two definitions are the same when every field the spec names reads the same: sets compare as sets, a record's fields in their order, and a field the spec does not name keeps the catalog's value (`attr create title string` says nothing of `required`). What the catalog holds beyond the spec — an object the spec does not name, an enum value or a set the spec leaves out — is kept and listed. An edit no operation makes in place (an attribute's type, a set's kind, a node type's parent) refuses the whole spec and names the way out: deprecate, drain, then remove. A spec holds declarations only; `drop`, `remove` and `deprecate` lines are refused at their line and belong to `schema apply`.
 
 ```sh
-./icelatte-cli schema reconcile examples/schema.txt            # the plan: what would change
-./icelatte-cli schema reconcile examples/schema.txt --apply    # one txn — or in sync, nothing committed
+./icelatte-cli reconcile schema examples/schema.txt            # the plan: what would change
+./icelatte-cli reconcile schema examples/schema.txt with apply    # one txn — or in sync, nothing committed
 ```
 
 **Advisories.** The advisor reads the catalog as the accepted ops would leave it, and answers in a fixed order; an advisory never blocks a plan or an apply. In JSON every one is a record with `id`, `severity`, `key`, `reason` and `fix`.
@@ -410,7 +408,7 @@ file resolve against the catalog **as the file builds it**: a predicate may
 name an attribute the line above declared. A file is read from `-` (stdin) or
 a path.
 
-The file is the CLI's own format: `schema plan` and `schema apply` compiles it locally
+The file is the CLI's own format: `plan schema` and `apply schema` compile it locally
 and shows a file's errors before anything is sent. The file itself never crosses a wire.
 
 ```text
@@ -477,7 +475,7 @@ Timing and actor rules on a transition:
   still in `--from` when `ms` elapse, the engine fires `<transition>` automatically with
   author `timer`.
 - Omitting `--actor` declares an engine-only transition, triggered only by a
-  `--kind guard` edge or by `--on-deadline`; invoking it directly is refused
+  guard edge (`link … as guard …`) or by `--on-deadline`; invoking it directly is refused
   `FORBIDDEN`.
 
 The scopes a
@@ -490,26 +488,28 @@ members) — and the commit names the same indices.
 
 ### Subjects
 
-| Command | Does |
+| Sentence | Does |
 |---|---|
-| `user create <name>` | a new subject; the password is asked for twice |
-| `user passwd <name>` | a new verifier — a fresh salt, the same subject |
-| `user drop <name> --db <key>` | removes the subject; refused while the named database holds a grant for it |
-| `user list` | the subjects |
+| `create user <name>` | a new subject; the password is asked for twice |
+| `set password for user <name>` | a new verifier — a fresh salt, the same subject |
+| `drop user <name> [of database <key>]` | removes the subject; refused while the named database — or `--db <key>` — holds a grant for it |
+| `list users` | the subjects |
 
-The password is read from the tty (echo off), or from stdin with
-`--password-stdin` (scripts, tests). It is never an argument. `user drop`
-needs `--db <key>`: the database whose grants are checked — REVOKE first.
+These work on the Host's files and need the embedded mode.
+
+The password is read from the tty (echo off), or from standard input when the
+leading flag `--password-stdin` is given (scripts, tests). It is never an
+argument. `drop user` checks the grants of `of database <key>`, or of `--db <key>` — revoke first.
 When `auth.verifier_path` comes from configuration, the secrets file must
-already exist; a missing file is refused by name on every `user` verb (and
+already exist; a missing file is refused by name on every one of these sentences (and
 on `icelatte serve`) rather than creating a second file beside a relocated
-configuration. Only `icelatte init` or `user create --secrets <file>`
+configuration. Only `icelatte init`, or `create user` with `--secrets <file>`,
 creates a new secrets file.
 
 **A subject's name is a key**: lowercase letters, digits
 and `_`, starting with a letter, up to 64 characters — the grammar of every
 key in a schema, applied to one more kind of name. It holds
-for every subject: the `user` verbs, the author `--subject` names, the
+for every subject: these four sentences, the author `--subject` names, the
 `--subject` of a grant, and the subject an identity map's entry resolves
 to. Another name is a usage error (exit 2) before any file is touched; a
 secrets file or an identity map that holds one is refused by name; a grant
@@ -542,8 +542,8 @@ names the file and the line, rolls back any open explicit transaction, and the
 exit status is the command's; what committed before it stands and its output
 has already been printed.
 
-Script-only commands: `txn begin | txn commit | txn rollback` (one process is one session; a failing command inside the txn aborts it,
-nothing applied) and `cursor open | fetch | close`.
+Script and shell sentences: `begin txn`, `commit txn` and `rollback txn` (one process is one session; a failing command inside the txn aborts it,
+nothing applied), `open cursor`, `fetch cursor`, `close cursor`, and `context`.
 
 ### Interactive shell
 
@@ -553,18 +553,18 @@ it open until `.quit`, `.exit`, or EOF (Ctrl-D). On a terminal the line is
 edited — the arrows, Home and End, Backspace and Delete, Ctrl-W / Ctrl-U /
 Ctrl-K, Ctrl-A / Ctrl-E, Ctrl-L, Ctrl-C, Ctrl-D — with a history kept across
 sessions in `$XDG_STATE_HOME/icelatte/shell_history` (`~/.local/state/icelatte/shell_history`
-by default) and Tab completion for the verbs, the dot-commands and the keys of
+by default) and Tab completion for a verb, its introducers and the keys of
 the live catalog; a line ending in a backslash continues on the next line under
 `…> `. The prompt goes to stderr: `icelatte(<db>)> `, `icelatte(<db>) (txn)> `
 while an explicit transaction is open, `icelatte(<db>) (aborted)> ` while a
-failed one waits for `txn rollback` or `txn commit`. A watch event pushed
+failed one waits for `rollback txn` or `commit txn`. A watch event pushed
 while a line is being typed prints above the line. No external line-editing
 dependency is taken. When stdin is piped, nothing of this is written: no
 prompts, no editing, and stdout carries pure text or JSON Lines.
 
 - **Presentation:** on a terminal a table names its columns in bold over a
   rule; `--no-color` or `NO_COLOR` keeps the output plain there too.
-- **Dot-commands:** `.help` lists every shell command and session verb;
+- **Dot-commands:** `.help` lists the commands of the session;
   `.format [text|json]` shows or switches output format live;
   `.timing on|off` shows `Time: …` after each command (on a terminal);
   `.headers on|off` shows or hides the column names of the tables;
@@ -572,16 +572,16 @@ prompts, no editing, and stdout carries pure text or JSON Lines.
   by name when colour is off (`NO_COLOR`, `--no-color`, or stdout not a
   terminal); `.watches` lists
   active live watch subscriptions; `.quit` / `.exit` closes the session cleanly.
-- **Live watches (`watch sub | unsub | list`):** `watch sub [--since <lsn>]
-  [--kinds state,attr,struct,action,enabled,timer] [--subtree <address>]` subscribes
-  and stays open. In client mode, the shell polls the socket while idle,
+- **Live watches:** `watch [since <lsn>] [kinds state,attr,struct,action,enabled,timer]
+  [under <address>]` subscribes and stays open; `list watches` lists the
+  subscriptions. In client mode, the shell polls the socket while idle,
   printing server-pushed `EVENT` frames as they arrive (`[watch <id>] lsn=...`
   in text, `{"event":"watch",...}` in JSON), auto-renewing flow-control credit
   on `WATCH_PAUSED` notices, and answering server keepalive `PING`s. In
   embedded mode, live subscriptions emit events produced by the shell's own
-  writes immediately after each command. `watch unsub <id>` stops delivery.
-- **Transactions and cursors:** `txn begin | commit | rollback` span arbitrary
-  lines, and `cursor open | fetch | close` pages results page by page (printing
+  writes immediately after each command. `end watch <watch_id>` stops delivery.
+- **Transactions and cursors:** `begin txn`, `commit txn` and `rollback txn` span arbitrary
+  lines, and `open cursor`, `fetch cursor`, `close cursor` page results page by page (printing
   `(end of cursor)` in text mode when a cursor is exhausted).
 - **Error resilience:** syntax errors, usage errors, and server/kernel refusals
   print on stderr and return to the prompt without ending the session. A lost
@@ -598,13 +598,13 @@ i64, a decimal or a timestamp only once the attribute is known:
 | i64 | decimal |
 | f64 | float syntax |
 | decimal(p, s) | `12.34` — at most `s` fractional digits |
-| string | the word as written; `"…"` when it has spaces (the five escapes `\"` `\\` `\n` `\t` `\r`) |
+| string | the word as written; `'…'` when it has spaces (`''` a quote inside) |
 | bytes | `0x` + hex |
 | timestamp | RFC 3339 (`2026-12-24T00:00:00Z`, `…+01:00`) → microseconds |
 | duration | `1h30m` · `300ms` · `5s`; a bare integer is µs |
-| node_ref | `node:<reference>` |
+| node_ref | an address — a reference, `@<alias>`, a path — or `none` |
 | enum | the VALUE key, through the attribute's `EnumType` |
-| record | `{ f0 = 1, f1 = "x" }` — a TOML inline table; omitted fields are absent; quote the whole word when it has spaces |
+| record | `{ f0 = 1, f1 = "x" }` — a TOML inline table; omitted fields are absent; written in single quotes, one value |
 
 ## Output
 
@@ -612,7 +612,7 @@ Aligned text for humans; `--format json` for machines. Both carry the same
 fields; JSON keys are sorted. Data goes to stdout, diagnostics to stderr.
 
 ```sh
-icelatte-cli --dir /data/icelatte database list
+icelatte-cli --dir /data/icelatte list databases
 ```
 
 ```text
@@ -622,7 +622,7 @@ pm   1            pm    true
 ```
 
 ```sh
-icelatte-cli --dir /data/icelatte --format json database list
+icelatte-cli --dir /data/icelatte --format json list databases
 ```
 
 ```text
@@ -649,14 +649,27 @@ A key-aligned row carries each present cell as
 ## The textual grammar
 
 One grammar for a command line and for a script line: words separated by
-whitespace; `"…"` with the escapes `\"` `\\` `\n` `\t` `\r`; `'…'` literal;
-`#` starts a comment where a word would start; `--` ends the flags.
+whitespace; `"…"` groups a word, with the escapes `\"` `\\` `\n` `\t` `\r`; `'…'` is a
+string — one value whatever it says, with `''` a quote inside; `#` starts a
+comment where a word would start. A one-shot command's words are the shell's.
 
-Flags: `--name value`, `--name=value`, a switch `--name`. A flag the command
-does not define is an error that names it and lists what the command takes;
-nothing is silently ignored. A flag's value never starts with `--`. A
-repeatable flag (`--require`, `--actor`, `--effect`, `--set`, `--lock`,
-`--where`) may be given many times.
+A command is a sentence — a verb and its slots, every slot introduced by a
+word, in a fixed order; a slot that may be absent is omitted whole. The comma
+is the one separator, inside parentheses where a list is nested; an attribute
+list is pairs to the end of the line, so an attribute's key may be any word
+the grammar also uses as an introducer. A line that misses a value, carries an
+unknown word or repeats a slot is a usage error that names the slot.
+`help <command>` prints a sentence with its slots, an address, a value and one
+example.
+
+### The reserved words
+
+The introducers are reserved for the grammar, and this is the list. A node's
+name and an alias may be none of them (`INVALID_KEY`, naming the word);
+nothing else is bound by it — a type's key, a graph's key, a transition's and
+an attribute's may be any of them, for each follows its introducer.
+
+`alias` · `apply` · `as` · `at` · `attr` · `aux` · `bytes` · `cascade` · `confirm` · `database` · `epoch` · `explain` · `for` · `from` · `graph` · `guard` · `in` · `kernel` · `keys` · `kinds` · `lag` · `limit` · `none` · `of` · `on` · `predicate` · `reference` · `rows` · `set` · `showing` · `since` · `snapshot` · `state` · `to` · `type` · `under` · `value` · `values` · `where` · `with`
 
 ## The embedded mode trusts the operating-system user
 
@@ -668,7 +681,7 @@ user do to the directory, the tool does.
 - `--subject <name>` only names the author recorded in `ACTION` records — a
   label on the record, not a login. A write `--subject bob` needs no
   credentials; nothing is authenticated, and nothing is authorized.
-- `user create`, `user passwd`, `user drop` define **subjects of the server**,
+- `create user`, `set password for user`, `drop user` define **subjects of the server**,
   and `grant` / `revoke` the **rights of a network session**:
   both act on the sessions of `icelatte serve`, where every connection is
   authenticated by the policy table and every command is checked against the
@@ -749,8 +762,8 @@ socket        /run/icelatte/icelatte.sock
 ```text
 to start:   icelatte serve
 to connect: database `demo` as `admin`, by scram_sha_256 with its password, on the socket above
-a second subject: icelatte-cli user create <name>
-starter schemas:  icelatte-cli --db demo schema bundle list
+a second subject: icelatte-cli create user "<name>"
+starter schemas: icelatte-cli --db demo list bundles
 ```
 
 For a portable Host the last four lines name `--dir <dir>`:
@@ -758,8 +771,8 @@ For a portable Host the last four lines name `--dir <dir>`:
 ```text
 to start:   icelatte serve --dir /work/scratch
 to connect: database `demo` as `admin`, by scram_sha_256 with its password, on the socket above
-a second subject: icelatte-cli --dir /work/scratch user create <name>
-starter schemas:  icelatte-cli --dir /work/scratch --db demo schema bundle list
+a second subject: icelatte-cli --dir /work/scratch create user "<name>"
+starter schemas: icelatte-cli --dir /work/scratch --db demo list bundles
 ```
 
 - `--config-dir <dir>`, `--data-dir <dir>` and `--socket <path>` move a root
@@ -803,14 +816,14 @@ refuses a database a served Host holds (above). **It does not run as root.**
   directory and whether it came from `host.data_dir` or `--dir`.
 - A database created **over the wire** while the Host runs is served at
   once, on a kernel thread and a clock loop of its own. A database created
-  or imported with the embedded `database create` / `database import`
+  or imported with the embedded `create database` / `import database`
   reports `served: "when the Host next starts"` (in text and JSON); if a
   client connects to a registered database the running Host does not serve,
   the Host answers `NOT_FOUND` naming it (`registered, not served; restart
   the Host to serve it` — or `its directory is missing` when absent) and
   logs `host.database_unserved`.
 - The data directory must already be a Host's — `icelatte init`, or
-  `icelatte-cli --dir <dir> database create <key>`: a directory with files and
+  `icelatte-cli --dir <dir> create database <key>`: a directory with files and
   no registry is refused, never adopted. The auth files are
   `auth.policy_table_path`, `auth.verifier_path`, `auth.identity_map_path`,
   by the one rule for relative paths: relative to the

@@ -21,7 +21,7 @@ Host → database → graph → node
 | **Graph** | A namespace inside a database — a *graph schema* — with node types, state models, rules and indices of its own. |
 | **Node** | One thing tracked by the database: a project, a task, a server, an order. A node belongs to exactly one graph. |
 
-A Host is started with `icelatte serve`; a database is created with `icelatte-cli database create <key>` and named in the connection string.
+A Host is started with `icelatte serve`; a database is created with `icelatte-cli create database <key>` and named in the connection string.
 
 ## Two kinds of relation
 
@@ -30,7 +30,7 @@ A node stands in two different relations to other nodes, and they are never mixe
 - **Composition** — parent and children. Inside one graph the nodes form a forest: a node has at most one parent, and a child has the node type its parent's type declares for children. A project *contains* its tasks; an order *contains* its lines.
 - **Dependency** — a directed edge from one node to another that says how the target depends on the source. Dependency edges form a directed acyclic graph over the whole database and may cross graphs. An edge that would close a cycle is refused (`CYCLE`).
 
-A node with children, or with a live dependency edge, cannot be deleted (`HAS_DEPENDENTS`); `delete-node --cascade` removes a subtree together.
+A node with children, or with a live dependency edge, cannot be deleted (`HAS_DEPENDENTS`); `delete node <address> with cascade` removes a subtree together.
 
 ![The composition forest beside the dependency graph](../assets/composition-and-dependency.svg)
 
@@ -86,12 +86,12 @@ A **row** is the set of cells that several of a node's vectors hold *at the same
 Attributes are grouped into sets, and a node type holds sets, not single attributes:
 
 - a `scalar` set groups scalar attributes — the node's metadata;
-- a `table` set groups vector attributes — the target of a row append. `append-rows` writes one row to every member of the set, skipping the attributes a row leaves out.
+- a `table` set groups vector attributes — the target of a row append. `append rows` writes one row to every member of the set, skipping the attributes a row leaves out.
 
 ```text
 set create host_meta scalar hostname
 set create samples table cpu mem_mib
-append-rows 0 --set samples --rows "cpu=0.12,mem_mib=40;cpu=0.30,mem_mib=44"
+append rows to 0 in samples rows "(" "(" cpu 0.12 , mem_mib 40 ")" , "(" cpu 0.30 , mem_mib 44 ")" ")"
 ```
 
 A row may open with `skip=<n>`, which leaves `n` keys empty before it.

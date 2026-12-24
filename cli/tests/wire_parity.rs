@@ -82,36 +82,36 @@ role create operator read-subtree write-structure write-attribute invoke-action 
 /// creation supplies its reference (SPEC-02 §12.65), the same on both copies:
 /// creation 0 the project · 1 a · 2 b · 3 c · the spawned subtask's is derived
 /// from its parent's · creation 5 d.
-const WORK: &str = "create-node --reference 00000000-0000-4000-8000-000000000000 --graph pm --type project title=P
-create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=a
-create-node --reference 00000000-0000-4000-8000-000000000002 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=b
-create-node --reference 00000000-0000-4000-8000-000000000003 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=c
-set-attr 00000000-0000-4000-8000-000000000002 amount 5
-append-rows 00000000-0000-4000-8000-000000000002 --set task_table --rows \"log=100,reading=0.5;skip=1,log=101\"
-append-cells 00000000-0000-4000-8000-000000000001 log 1 2 3
-append-rows 00000000-0000-4000-8000-000000000003 --set task_table --rows \"skip=2,log=7\"
-action 00000000-0000-4000-8000-000000000002 start
-action 00000000-0000-4000-8000-000000000001 spawn_sub
-link 00000000-0000-4000-8000-000000000000 00000000-0000-4000-8000-000000000001 --kind xor
-link 00000000-0000-4000-8000-000000000000 00000000-0000-4000-8000-000000000002 --kind xor
-action 00000000-0000-4000-8000-000000000001 win
-advance-time 10000
-create-node --reference 00000000-0000-4000-8000-000000000005 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=d
-action 00000000-0000-4000-8000-000000000005 start
-advance-time 100000
+const WORK: &str = r#"create node n1 of type project in graph pm with reference 00000000-0000-4000-8000-000000000000 set title P
+create node n2 of type task under 00000000-0000-4000-8000-000000000000 in graph pm with reference 00000000-0000-4000-8000-000000000001 set title a
+create node n3 of type task under 00000000-0000-4000-8000-000000000000 in graph pm with reference 00000000-0000-4000-8000-000000000002 set title b
+create node n4 of type task under 00000000-0000-4000-8000-000000000000 in graph pm with reference 00000000-0000-4000-8000-000000000003 set title c
+set node 00000000-0000-4000-8000-000000000002 amount 5
+append rows to 00000000-0000-4000-8000-000000000002 in task_table rows ( ( log 100 , reading 0.5 ) , ( 1 , log 101 ) )
+append cells to 00000000-0000-4000-8000-000000000001 log values ( 1 , 2 , 3 )
+append rows to 00000000-0000-4000-8000-000000000003 in task_table rows ( ( 2 , log 7 ) )
+fire start on 00000000-0000-4000-8000-000000000002
+fire spawn_sub on 00000000-0000-4000-8000-000000000001
+link 00000000-0000-4000-8000-000000000000 to 00000000-0000-4000-8000-000000000001 as xor
+link 00000000-0000-4000-8000-000000000000 to 00000000-0000-4000-8000-000000000002 as xor
+fire win on 00000000-0000-4000-8000-000000000001
+advance time to 10000
+create node n5 of type task under 00000000-0000-4000-8000-000000000000 in graph pm with reference 00000000-0000-4000-8000-000000000005 set title d
+fire start on 00000000-0000-4000-8000-000000000005
+advance time to 100000
 reindex
 reindex
 status
 checkpoint
-";
+"#;
 
-const READS: &str = "cursor --attr log
-cursor --key-type ordinal --attrs log,reading
-cursor --attr title --state task,failed
+const READS: &str = r#"cursor of column log
+cursor of key type ordinal showing log , reading
+cursor of column title of type task in state failed
 status
-read-node 00000000-0000-4000-8000-000000000002
+read node 00000000-0000-4000-8000-000000000002
 snapshot
-";
+"#;
 
 // -- the tool -------------------------------------------------------------------
 
@@ -689,23 +689,15 @@ fn snapshot_json(snapshot: &Snapshot) -> (Json, Vec<Json>, Vec<Json>, Vec<Json>)
 fn every_field_the_tool_prints_is_what_the_wire_answers() {
     // Two copies of one database: the tool's, and the one that will be served.
     let tool = Lab::new("tool");
-    tool.ok(&["database", "create", KEY]);
+    tool.ok(&["create", "database", KEY]);
     let schema = tool.work.join("schema.txt");
     std::fs::write(&schema, SCHEMA).expect("the schema file");
-    tool.ok(&["schema", "apply", schema.to_str().expect("utf8")]);
+    tool.ok(&["apply", "schema", schema.to_str().expect("utf8")]);
     // The wire's subject holds every scope at the database — said by the
     // trusted tool, on both copies.
-    tool.ok(&[
-        "grant",
-        "--role",
-        "operator",
-        "--subject",
-        "alice",
-        "--target",
-        "database",
-    ]);
+    tool.ok(&["grant", "operator", "to", "alice", "on", "database"]);
     let wire_lab = Lab::new("wire");
-    wire_lab.ok(&["database", "create", KEY]);
+    wire_lab.ok(&["create", "database", KEY]);
     copy_over(&tool.database(), &wire_lab.database());
 
     // The tool's leg: one script, one open, on its copy.

@@ -61,10 +61,10 @@ impl Lab {
     /// A fresh database with the schema below.
     fn tracker(name: &str, key: &'static str) -> Self {
         let lab = Self::new(name, key);
-        let (code, _, stderr) = lab.cli(&["database", "create", key]);
+        let (code, _, stderr) = lab.cli(&["create", "database", key]);
         assert_eq!(code, 0, "database create: {stderr}");
         let file = lab.write("schema.txt", SCHEMA);
-        assert_eq!(lab.db(&["schema", "apply", &file]).0, 0);
+        assert_eq!(lab.db(&["apply", "schema", &file]).0, 0);
         lab
     }
 
@@ -136,26 +136,40 @@ impl Lab {
     /// by the references the tests give them.
     fn pair(&self) {
         self.ok(&[
-            "create-node",
-            "--reference",
-            &reference(0),
-            "--graph",
-            "pm",
-            "--type",
+            "create",
+            "node",
+            "n1",
+            "of",
+            "type",
             "project",
-            "title=P",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            &reference(0),
+            "set",
+            "title",
+            "P",
         ]);
         self.ok(&[
-            "create-node",
-            "--reference",
-            &reference(1),
-            "--graph",
-            "pm",
-            "--type",
+            "create",
+            "node",
+            "n2",
+            "of",
+            "type",
             "task",
-            "--parent",
+            "under",
             &reference(0),
-            "title=T",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            &reference(1),
+            "set",
+            "title",
+            "T",
         ]);
     }
 
@@ -273,19 +287,32 @@ fn f1_a_text_snapshot_says_how_many_cells_a_vector_holds() {
     let lab = Lab::tracker("f1-count", "pm");
     lab.pair();
     lab.ok(&[
-        "append-cells",
+        "append",
+        "cells",
+        "to",
         "00000000-0000-4000-8000-000000000001",
         "log",
+        "values",
+        "(",
         "10",
+        ",",
         "20",
+        ",",
         "30",
+        ",",
         "40",
+        ")",
     ]);
     lab.ok(&[
-        "append-cells",
+        "append",
+        "cells",
+        "to",
         "00000000-0000-4000-8000-000000000001",
         "note",
+        "values",
+        "(",
         "only",
+        ")",
     ]);
 
     let text = lab.ok(&["snapshot"]);
@@ -313,7 +340,7 @@ fn f1_a_text_snapshot_says_how_many_cells_a_vector_holds() {
     );
 
     // The row's LSN is the cell's own — the cursor's row for k = 0.
-    let cursor = lab.json(&["cursor", "--attr", "log"]);
+    let cursor = lab.json(&["cursor", "of", "column", "log"]);
     assert_eq!(cursor.len(), 4, "four cells: {cursor:?}");
     assert_eq!(cursor[0]["node"], reference(1));
     assert_eq!(cursor[0]["k"], 0);
@@ -335,7 +362,7 @@ fn f1_a_text_snapshot_says_how_many_cells_a_vector_holds() {
     }
 
     // The proof the audit used: the node's own preview says the same.
-    let node = &lab.json(&["read-node", "00000000-0000-4000-8000-000000000001"])[0];
+    let node = &lab.json(&["read", "node", "00000000-0000-4000-8000-000000000001"])[0];
     let log = node["vectors"]
         .as_array()
         .expect("vectors")
@@ -353,32 +380,61 @@ fn f1_b_a_vector_with_no_cell_at_k_zero_is_listed_with_its_cells() {
     let lab = Lab::tracker("f1-hole", "pm");
     lab.pair();
     lab.ok(&[
-        "create-node",
-        "--reference",
-        &reference(2),
-        "--graph",
-        "pm",
-        "--type",
+        "create",
+        "node",
+        "n3",
+        "of",
+        "type",
         "task",
-        "--parent",
+        "under",
         &reference(0),
-        "title=U",
+        "in",
+        "graph",
+        "pm",
+        "with",
+        "reference",
+        &reference(2),
+        "set",
+        "title",
+        "U",
     ]);
     lab.ok(&[
-        "append-cells",
+        "append",
+        "cells",
+        "to",
         "00000000-0000-4000-8000-000000000001",
         "log",
-        "5=1",
-        "9=2",
+        "for",
+        "keys",
+        "(",
+        "5",
+        ",",
+        "9",
+        ")",
+        "values",
+        "(",
+        "1",
+        ",",
+        "2",
+        ")",
     ]);
     // The documented way to leave a hole: a row append that opens with a skip.
     lab.ok(&[
-        "append-rows",
+        "append",
+        "rows",
+        "to",
         "00000000-0000-4000-8000-000000000002",
-        "--set",
+        "in",
         "task_table",
-        "--rows",
-        "skip=2,log=7",
+        "rows",
+        "(",
+        "(",
+        "2",
+        ",",
+        "log",
+        "7",
+        ")",
+        ")",
     ]);
 
     let text = lab.ok(&["snapshot"]);
@@ -413,7 +469,7 @@ fn f1_b_a_vector_with_no_cell_at_k_zero_is_listed_with_its_cells() {
         ]
     );
     // The cursor is the whole of it: three cells, none at k = 0.
-    let cursor = lab.json(&["cursor", "--attr", "log"]);
+    let cursor = lab.json(&["cursor", "of", "column", "log"]);
     let keys: Vec<&Json> = cursor.iter().map(|row| &row["k"]).collect();
     assert_eq!(keys, vec![&Json::from(5), &Json::from(9), &Json::from(2)]);
 }
@@ -424,37 +480,61 @@ fn f1_c_the_count_is_as_of_the_epoch_read_and_inside_the_scope_asked() {
     let lab = Lab::tracker("f1-epoch", "pm");
     lab.pair();
     lab.ok(&[
-        "create-node",
-        "--reference",
-        &reference(2),
-        "--graph",
-        "pm",
-        "--type",
+        "create",
+        "node",
+        "n4",
+        "of",
+        "type",
         "task",
-        "--parent",
+        "under",
         &reference(0),
-        "title=U",
+        "in",
+        "graph",
+        "pm",
+        "with",
+        "reference",
+        &reference(2),
+        "set",
+        "title",
+        "U",
     ]);
     lab.ok(&[
-        "append-cells",
+        "append",
+        "cells",
+        "to",
         "00000000-0000-4000-8000-000000000001",
         "log",
+        "values",
+        "(",
         "1",
+        ",",
         "2",
+        ")",
     ]);
     let two_cells = lab.last_lsn();
     lab.ok(&[
-        "append-cells",
+        "append",
+        "cells",
+        "to",
         "00000000-0000-4000-8000-000000000001",
         "log",
+        "values",
+        "(",
         "3",
+        ",",
         "4",
+        ")",
     ]);
     lab.ok(&[
-        "append-cells",
+        "append",
+        "cells",
+        "to",
         "00000000-0000-4000-8000-000000000002",
         "log",
+        "values",
+        "(",
         "9",
+        ")",
     ]);
 
     let now = lab.rows_of("log", &[]);
@@ -468,7 +548,7 @@ fn f1_c_the_count_is_as_of_the_epoch_read_and_inside_the_scope_asked() {
         ),
         (Some(4), Some(3), Some(1))
     );
-    let at = lab.rows_of("log", &["--at-epoch", &two_cells.to_string()]);
+    let at = lab.rows_of("log", &["at", "epoch", &two_cells.to_string()]);
     assert_eq!(at.len(), 1, "as of that epoch: node 1 alone: {at:?}");
     assert_eq!(
         (
@@ -480,10 +560,7 @@ fn f1_c_the_count_is_as_of_the_epoch_read_and_inside_the_scope_asked() {
         (Some(reference(1).as_str()), Some(1), Some(2), Some(1))
     );
     assert_eq!(at[0]["lsn"], now[0]["lsn"], "the same cell, the same LSN");
-    let scope = lab.rows_of(
-        "log",
-        &["--subtree", "00000000-0000-4000-8000-000000000002"],
-    );
+    let scope = lab.rows_of("log", &["under", "00000000-0000-4000-8000-000000000002"]);
     assert_eq!(scope.len(), 1, "node 2 alone: {scope:?}");
     assert_eq!(
         (scope[0]["node"].as_str(), scope[0]["count"].as_u64()),
@@ -509,7 +586,7 @@ fn f2_the_shipped_example_configuration_loads_and_reaches_the_audit_channel() {
         .find(|line| line.starts_with("log_dest = "))
         .expect("the example names its log file");
     let lab = Lab::new("f2-example", "pm");
-    assert_eq!(lab.cli(&["database", "create", "pm"]).0, 0);
+    assert_eq!(lab.cli(&["create", "database", "pm"]).0, 0);
     let log = lab.work.join("icelatte.log");
     let config = lab.write(
         "audit-log.toml",
@@ -558,10 +635,10 @@ fn f2_the_shipped_example_configuration_loads_and_reaches_the_audit_channel() {
             lab.w(),
             &own(vec![
                 config.clone(),
-                "user".into(),
-                "create".into(),
-                format!("subject{i}"),
                 "--password-stdin".into(),
+                "create".into(),
+                "user".into(),
+                format!("subject{i}"),
             ]),
             "s3cret pw\n",
         );
@@ -589,12 +666,12 @@ fn f2_the_shipped_example_configuration_loads_and_reaches_the_audit_channel() {
         lab.w(),
         &[
             "--format".to_string(),
-            "json".into(),
-            "audit".into(),
-            "export".into(),
-            "--log".into(),
+            "json".to_string(),
+            "export".to_string(),
+            "audit".to_string(),
+            "from".to_string(),
             rotated().to_str().expect("utf8").to_string(),
-            "--to".into(),
+            "to".to_string(),
             export.to_str().expect("utf8").to_string(),
         ],
         "",
@@ -629,7 +706,7 @@ fn f2_the_shipped_example_configuration_loads_and_reaches_the_audit_channel() {
 #[test]
 fn f2_the_tool_takes_the_file_config_show_prints() {
     let lab = Lab::new("f2-show", "pm");
-    assert_eq!(lab.cli(&["database", "create", "pm"]).0, 0);
+    assert_eq!(lab.cli(&["create", "database", "pm"]).0, 0);
     for profile in ["dev", "server"] {
         let shown = icelatte::config::profiles::show_profile(profile).expect("the profile");
         let config = lab.write(&format!("{profile}.toml"), &shown);
@@ -687,43 +764,45 @@ fn f2_the_help_names_the_way_to_a_config_file() {
 
 // -- F3: a guard's predicate is a rule's key -----------------------------------
 
-/// F3 (ED-75, R4): passing a predicate call where a rule key is expected
-/// is refused as usage, and the refusal names the way out: declare the
-/// rule once in a schema file with `rule create`, then name its key. Nothing
-/// is linked.
+/// F3 (ED-75, R4): a predicate call where a rule's key goes is refused as
+/// usage, and the refusal names the way out: declare the rule once in a
+/// schema file with `rule create`, then name its key. Nothing is linked.
 #[test]
 fn f3_a_predicate_call_on_the_guard_flag_is_refused_with_the_way_out() {
     let lab = Lab::tracker("f3-call", "pm");
     lab.pair();
-    for spec in [
-        "failed,auto_settle,predicate=attr_cmp(amount,gte,5)",
-        "failed,auto_settle,predicate=attr_cmp(amount,gte,5),lag=5000",
-        "lag=5000,predicate=attr_cmp(amount,gte,5)",
-        "predicate=cell_count_gte(log,3),failed,auto_settle",
-    ] {
-        let stderr = lab.fails(
-            2,
-            &[
+    for call in ["attr_cmp(amount,gte,5)", "cell_count_gte(log,3)"] {
+        for tail in [
+            vec!["with", "predicate"],
+            vec!["with", "lag", "5000", "with", "predicate"],
+        ] {
+            // A value is one token: the call is written as a string.
+            let mut args: Vec<String> = [
                 "link",
                 "00000000-0000-4000-8000-000000000000",
+                "to",
                 "00000000-0000-4000-8000-000000000001",
-                "--kind",
+                "as",
                 "guard",
-                "--guard",
-                spec,
-            ],
-        );
-        let call = if spec.contains("cell_count_gte") {
-            "cell_count_gte(log,3)"
-        } else {
-            "attr_cmp(amount,gte,5)"
-        };
-        assert!(
-            stderr.contains(&format!("a rule's key, not a predicate call: `{call}`."))
-                && stderr.contains(&format!("`rule create <key> {call}` — applied"))
-                && stderr.contains("predicate=<key>]"),
-            "{spec}: {stderr}"
-        );
+                "with",
+                "guard",
+                "failed",
+                ",",
+                "auto_settle",
+            ]
+            .iter()
+            .map(|word| word.to_string())
+            .collect();
+            args.extend(tail.iter().map(|word| word.to_string()));
+            args.push(format!("'{call}'"));
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let stderr = lab.fails(2, &args);
+            assert!(
+                stderr.contains(&format!("a rule's key, not a predicate call: `{call}`."))
+                    && stderr.contains(&format!("`rule create <key> {call}` — applied")),
+                "{tail:?} {call}: {stderr}"
+            );
+        }
     }
     let edges = lab
         .json(&["snapshot"])
@@ -733,13 +812,15 @@ fn f3_a_predicate_call_on_the_guard_flag_is_refused_with_the_way_out() {
     assert_eq!(edges, 0, "nothing was linked");
 }
 
-/// F3: `--help` calls the predicate a rule's key.
+/// F3: `help link` calls the predicate a rule's key.
 #[test]
 fn f3_b_the_help_calls_the_predicate_a_rule_key() {
     let lab = Lab::new("f3-help", "pm");
-    let (_, help, _) = lab.cli(&["--help"]);
+    let (_, help, _) = lab.cli(&["help", "link"]);
     assert!(
-        help.contains("predicate=<key>") && help.contains("a rule's key"),
+        help.contains("with predicate <key>")
+            && help.contains("the key of a rule the guard waits on")
+            && !help.contains("--guard"),
         "{help}"
     );
     assert!(
@@ -755,43 +836,72 @@ fn f3_c_a_rule_declared_in_the_schema_file_links_by_key() {
     let lab = Lab::tracker("f3-key", "pm");
     lab.pair();
     lab.ok(&[
-        "create-node",
-        "--reference",
-        &reference(2),
-        "--graph",
-        "pm",
-        "--type",
+        "create",
+        "node",
+        "n5",
+        "of",
+        "type",
         "task",
-        "--parent",
+        "under",
         &reference(0),
-        "title=U",
+        "in",
+        "graph",
+        "pm",
+        "with",
+        "reference",
+        &reference(2),
+        "set",
+        "title",
+        "U",
     ]);
     let linked = &lab.json(&[
         "link",
         "00000000-0000-4000-8000-000000000001",
+        "to",
         "00000000-0000-4000-8000-000000000002",
-        "--kind",
+        "as",
         "guard",
-        "--guard",
-        "failed,auto_settle,predicate=amount_gte_5,lag=5000",
+        "with",
+        "guard",
+        "failed",
+        ",",
+        "auto_settle",
+        "with",
+        "lag",
+        "5000",
+        "with",
+        "predicate",
+        "amount_gte_5",
     ])[0];
     assert_eq!(linked["edge"], 0, "{linked}");
     let file = lab.write("more.txt", "rule create has_log cell_count_gte(log,1)\n");
-    assert_eq!(lab.db(&["schema", "apply", &file]).0, 0);
+    assert_eq!(lab.db(&["apply", "schema", &file]).0, 0);
     lab.ok(&[
-        "append-cells",
+        "append",
+        "cells",
+        "to",
         "00000000-0000-4000-8000-000000000001",
         "log",
+        "values",
+        "(",
         "7",
+        ")",
     ]);
     let linked = &lab.json(&[
         "link",
         "00000000-0000-4000-8000-000000000000",
+        "to",
         "00000000-0000-4000-8000-000000000002",
-        "--kind",
+        "as",
         "guard",
-        "--guard",
-        "open,auto_settle,predicate=has_log",
+        "with",
+        "guard",
+        "open",
+        ",",
+        "auto_settle",
+        "with",
+        "predicate",
+        "has_log",
     ])[0];
     assert_eq!(linked["edge"], 1, "{linked}");
     assert_eq!(
@@ -834,10 +944,10 @@ fn f4_the_help_says_the_embedded_mode_trusts_the_operating_system_user() {
         &lab.argv(&[
             "--secrets",
             secrets.to_str().expect("utf8"),
-            "user",
-            "create",
-            "bob",
             "--password-stdin",
+            "create",
+            "user",
+            "bob",
         ]),
         "bobs password\n",
     );
@@ -847,12 +957,13 @@ fn f4_the_help_says_the_embedded_mode_trusts_the_operating_system_user() {
     lab.ok(&[
         "--subject",
         "bob",
-        "action",
-        "00000000-0000-4000-8000-000000000000",
+        "fire",
         "start",
+        "on",
+        "00000000-0000-4000-8000-000000000000",
     ]);
-    lab.ok(&["action", "00000000-0000-4000-8000-000000000000", "fail"]);
-    let history = lab.json(&["history", "00000000-0000-4000-8000-000000000000"]);
+    lab.ok(&["fire", "fail", "on", "00000000-0000-4000-8000-000000000000"]);
+    let history = lab.json(&["history", "of", "00000000-0000-4000-8000-000000000000"]);
     let by_bob: Vec<&Json> = history.iter().filter(|e| e["author"] == "bob").collect();
     assert_eq!(by_bob.len(), 1, "{history:?}");
     assert_eq!(by_bob[0]["kind"], "action");
@@ -902,18 +1013,26 @@ fn f4_the_reference_and_the_guide_state_the_trust() {
 fn f6_time_travel_reaches_back_to_the_last_checkpoint_only() {
     let lab = Lab::tracker("f6-bound", "pm");
     lab.ok(&[
-        "create-node",
-        "--reference",
-        "00000000-0000-4000-8000-000000000000",
-        "--graph",
-        "pm",
-        "--type",
+        "create",
+        "node",
+        "n6",
+        "of",
+        "type",
         "project",
-        "title=P",
+        "in",
+        "graph",
+        "pm",
+        "with",
+        "reference",
+        "00000000-0000-4000-8000-000000000000",
+        "set",
+        "title",
+        "P",
     ]);
     let first = lab.last_lsn();
     lab.ok(&[
-        "set-attr",
+        "set",
+        "node",
         "00000000-0000-4000-8000-000000000000",
         "amount",
         "5",
@@ -926,7 +1045,8 @@ fn f6_time_travel_reaches_back_to_the_last_checkpoint_only() {
             "--format",
             "json",
             "snapshot",
-            "--at-epoch",
+            "at",
+            "epoch",
             &epoch.to_string(),
         ]);
         if code == 0 {
@@ -959,7 +1079,8 @@ fn f6_time_travel_reaches_back_to_the_last_checkpoint_only() {
     }
     // Later writes do not move the bound: the checkpoint's epoch still reads.
     lab.ok(&[
-        "set-attr",
+        "set",
+        "node",
         "00000000-0000-4000-8000-000000000000",
         "amount",
         "6",
@@ -1002,7 +1123,8 @@ fn f7_a_refusal_names_its_code_once() {
     let lab = Lab::tracker("f7-once", "pm");
     lab.pair();
     lab.ok(&[
-        "set-attr",
+        "set",
+        "node",
         "00000000-0000-4000-8000-000000000000",
         "amount",
         "50",
@@ -1010,8 +1132,9 @@ fn f7_a_refusal_names_its_code_once() {
     lab.ok(&[
         "link",
         "00000000-0000-4000-8000-000000000000",
+        "to",
         "00000000-0000-4000-8000-000000000001",
-        "--kind",
+        "as",
         "and",
     ]);
     lab.ok(&["checkpoint"]);
@@ -1019,7 +1142,8 @@ fn f7_a_refusal_names_its_code_once() {
         (
             "NOT_MONOTONE",
             &[
-                "set-attr",
+                "set",
+                "node",
                 "00000000-0000-4000-8000-000000000000",
                 "amount",
                 "5",
@@ -1029,16 +1153,23 @@ fn f7_a_refusal_names_its_code_once() {
         (
             "CONTAINMENT",
             &[
-                "create-node",
-                "--reference",
-                &reference(9),
-                "--graph",
-                "pm",
-                "--type",
+                "create",
+                "node",
+                "n7",
+                "of",
+                "type",
                 "task",
-                "--parent",
+                "under",
                 "00000000-0000-4000-8000-000000000001",
-                "title=X",
+                "in",
+                "graph",
+                "pm",
+                "with",
+                "reference",
+                &reference(9),
+                "set",
+                "title",
+                "X",
             ],
             "requires parent type `project`".to_string(),
         ),
@@ -1047,22 +1178,34 @@ fn f7_a_refusal_names_its_code_once() {
             &[
                 "link",
                 "00000000-0000-4000-8000-000000000000",
+                "to",
                 "00000000-0000-4000-8000-000000000001",
-                "--kind",
+                "as",
                 "guard",
-                "--guard",
-                "failed,auto_settle,predicate=nope",
+                "with",
+                "guard",
+                "failed",
+                ",",
+                "auto_settle",
+                "with",
+                "predicate",
+                "nope",
             ],
             "GUARD reference `predicate=nope` unresolved".to_string(),
         ),
         (
             "ORDER_CONFLICT",
-            &["action", "00000000-0000-4000-8000-000000000000", "complete"],
+            &[
+                "fire",
+                "complete",
+                "on",
+                "00000000-0000-4000-8000-000000000000",
+            ],
             "node is in `open`".to_string(),
         ),
         (
             "NOT_FOUND",
-            &["read-node", &reference(63)],
+            &["read", "node", &reference(63)],
             format!("no node has the reference {}", reference(63)),
         ),
         (
@@ -1070,8 +1213,9 @@ fn f7_a_refusal_names_its_code_once() {
             &[
                 "link",
                 "00000000-0000-4000-8000-000000000001",
+                "to",
                 "00000000-0000-4000-8000-000000000000",
-                "--kind",
+                "as",
                 "mirror",
             ],
             "closes a dependency cycle".to_string(),
@@ -1079,7 +1223,8 @@ fn f7_a_refusal_names_its_code_once() {
         (
             "NOT_APPENDABLE",
             &[
-                "set-attr",
+                "set",
+                "node",
                 "00000000-0000-4000-8000-000000000001",
                 "log",
                 "5",
@@ -1088,12 +1233,12 @@ fn f7_a_refusal_names_its_code_once() {
         ),
         (
             "INVALID_KEY",
-            &["snapshot", "--at-epoch", "999"],
+            &["snapshot", "at", "epoch", "999"],
             "beyond the current epoch".to_string(),
         ),
         (
             "NOT_FOUND",
-            &["snapshot", "--at-epoch", "1"],
+            &["snapshot", "at", "epoch", "1"],
             "predates the retained snapshot".to_string(),
         ),
     ];
@@ -1135,27 +1280,39 @@ node-type create task \"Task\" --model flow --key-type ordinal --set meta
 ";
 
     let lab = Lab::new("t423-timers", "pm");
-    let (code, _, stderr) = lab.cli(&["database", "create", "pm"]);
+    let (code, _, stderr) = lab.cli(&["create", "database", "pm"]);
     assert_eq!(code, 0, "database create: {stderr}");
     let schema = lab.write("timer-schema.txt", TIMER_SCHEMA);
-    lab.ok(&["schema", "apply", &schema]);
+    lab.ok(&["apply", "schema", &schema]);
 
     // Node 0 stays in `open` so `kickoff`'s 1000 ms deadline will fire `overdue`.
     lab.ok(&[
-        "create-node",
-        "--reference",
-        "00000000-0000-4000-8000-000000000000",
-        "--graph",
-        "pm",
-        "--type",
+        "create",
+        "node",
+        "n8",
+        "of",
+        "type",
         "task",
-        "title=DeadlineTask",
+        "in",
+        "graph",
+        "pm",
+        "with",
+        "reference",
+        "00000000-0000-4000-8000-000000000000",
+        "set",
+        "title",
+        "DeadlineTask",
     ]);
 
     // 1. Engine-only transition invoked by human names guard/timer triggers.
     let err = lab.fails(
         1,
-        &["action", "00000000-0000-4000-8000-000000000000", "overdue"],
+        &[
+            "fire",
+            "overdue",
+            "on",
+            "00000000-0000-4000-8000-000000000000",
+        ],
     );
     assert!(
         err.contains("FORBIDDEN")
@@ -1166,16 +1323,16 @@ node-type create task \"Task\" --model flow --key-type ordinal --set meta
     );
 
     // 2. Deadline does not fire early (500 ms < 1000 ms), then auto-fires at 1500 ms.
-    let early = lab.json(&["advance-time", "500000"]);
+    let early = lab.json(&["advance", "time", "to", "500000"]);
     assert_eq!(early[0]["fired"], 0, "{early:?}");
-    let n0 = lab.json(&["read-node", "00000000-0000-4000-8000-000000000000"]);
+    let n0 = lab.json(&["read", "node", "00000000-0000-4000-8000-000000000000"]);
     assert_eq!(n0[0]["state"], "open", "{n0:?}");
 
-    let expired = lab.json(&["advance-time", "1500000"]);
+    let expired = lab.json(&["advance", "time", "to", "1500000"]);
     assert_eq!(expired[0]["fired"], 1, "{expired:?}");
-    let n0 = lab.json(&["read-node", "00000000-0000-4000-8000-000000000000"]);
+    let n0 = lab.json(&["read", "node", "00000000-0000-4000-8000-000000000000"]);
     assert_eq!(n0[0]["state"], "failed", "deadline fired overdue: {n0:?}");
-    let hist0 = lab.json(&["history", "00000000-0000-4000-8000-000000000000"]);
+    let hist0 = lab.json(&["history", "of", "00000000-0000-4000-8000-000000000000"]);
     assert!(
         hist0.iter().any(|row| row["author"] == "timer"),
         "timer authored the deadline firing in history: {hist0:?}"
@@ -1184,24 +1341,37 @@ node-type create task \"Task\" --model flow --key-type ordinal --set meta
     // 3. Create node 1 at t = 1500 ms and move it into `running` immediately
     //    (cancelling its `kickoff` deadline) to exercise `--lag 500` and actor hints.
     lab.ok(&[
-        "create-node",
-        "--reference",
-        "00000000-0000-4000-8000-000000000001",
-        "--graph",
-        "pm",
-        "--type",
+        "create",
+        "node",
+        "n9",
+        "of",
+        "type",
         "task",
-        "title=LagTask",
+        "in",
+        "graph",
+        "pm",
+        "with",
+        "reference",
+        "00000000-0000-4000-8000-000000000001",
+        "set",
+        "title",
+        "LagTask",
     ]);
-    lab.ok(&["action", "00000000-0000-4000-8000-000000000001", "start"]);
+    lab.ok(&[
+        "fire",
+        "start",
+        "on",
+        "00000000-0000-4000-8000-000000000001",
+    ]);
 
     // Actor mismatch on non-empty actor transition names allowed actors.
     let err = lab.fails(
         1,
         &[
-            "action",
-            "00000000-0000-4000-8000-000000000001",
+            "fire",
             "agent_finish",
+            "on",
+            "00000000-0000-4000-8000-000000000001",
         ],
     );
     assert!(
@@ -1214,14 +1384,15 @@ node-type create task \"Task\" --model flow --key-type ordinal --set meta
     let err = lab.fails(
         1,
         &[
-            "action",
-            "00000000-0000-4000-8000-000000000001",
+            "fire",
             "cool_finish",
+            "on",
+            "00000000-0000-4000-8000-000000000001",
         ],
     );
     assert!(err.contains("lag 500 ms not elapsed"), "{err}");
 
-    let blockers = lab.json(&["blockers", "00000000-0000-4000-8000-000000000001"]);
+    let blockers = lab.json(&["blockers", "of", "00000000-0000-4000-8000-000000000001"]);
     assert!(
         blockers
             .iter()
@@ -1229,35 +1400,37 @@ node-type create task \"Task\" --model flow --key-type ordinal --set meta
         "blockers reports lag_pending: {blockers:?}"
     );
 
-    lab.ok(&["advance-time", "1700000"]);
+    lab.ok(&["advance", "time", "to", "1700000"]);
     let err = lab.fails(
         1,
         &[
-            "action",
-            "00000000-0000-4000-8000-000000000001",
+            "fire",
             "cool_finish",
+            "on",
+            "00000000-0000-4000-8000-000000000001",
         ],
     );
     assert!(err.contains("lag 500 ms not elapsed"), "{err}");
 
     // Advancing past the 500 ms lag (t = 2100 ms) does NOT auto-fire `--lag`:
     // node 1 stays in `running` until explicitly invoked, then succeeds.
-    let past_lag = lab.json(&["advance-time", "2100000"]);
+    let past_lag = lab.json(&["advance", "time", "to", "2100000"]);
     assert_eq!(
         past_lag[0]["fired"], 0,
         "bare lag never auto-fires: {past_lag:?}"
     );
-    let n1 = lab.json(&["read-node", "00000000-0000-4000-8000-000000000001"]);
+    let n1 = lab.json(&["read", "node", "00000000-0000-4000-8000-000000000001"]);
     assert_eq!(
         n1[0]["state"], "running",
         "still running until invoked: {n1:?}"
     );
 
     lab.ok(&[
-        "action",
-        "00000000-0000-4000-8000-000000000001",
+        "fire",
         "cool_finish",
+        "on",
+        "00000000-0000-4000-8000-000000000001",
     ]);
-    let n1 = lab.json(&["read-node", "00000000-0000-4000-8000-000000000001"]);
+    let n1 = lab.json(&["read", "node", "00000000-0000-4000-8000-000000000001"]);
     assert_eq!(n1[0]["state"], "done", "invokable once lag elapsed: {n1:?}");
 }

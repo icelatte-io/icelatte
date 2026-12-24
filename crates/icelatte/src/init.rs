@@ -491,10 +491,10 @@ impl Initialized {
         ));
         lines.push(match portable {
             true => format!(
-                "a second subject: icelatte-cli --dir {} user create <name>",
+                "a second subject: icelatte-cli --dir {} create user <name>",
                 show(&self.roots.data_dir)
             ),
-            false => "a second subject: icelatte-cli user create <name>".to_string(),
+            false => "a second subject: icelatte-cli create user <name>".to_string(),
         });
         lines.push(match portable {
             true => format!(

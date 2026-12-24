@@ -1,2 +1,2 @@
-create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task title="A task nobody starts"
-read-node 00000000-0000-4000-8000-000000000001
+create node unstated of type task in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'A task nobody starts'
+read node /pm/unstated

@@ -1,10 +1,11 @@
-# A first database in one session. After `schema apply schema.txt`:
+# A first database in one session. After `apply schema schema.txt`:
 #   icelatte-cli --connect "<url>" script tour.txt
-# The projects are named by the references they were given — a UUID in
-# version 4's layout: `00000000-0000-4000-8000-000000000001` the first, `00000000-0000-4000-8000-000000000002` the second.
-create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type project title="First project"
-create-node --reference 00000000-0000-4000-8000-000000000002 --graph pm --type project title="Second project"
-set-attr 00000000-0000-4000-8000-000000000002 amount 10
-action 00000000-0000-4000-8000-000000000002 start
-read-node 00000000-0000-4000-8000-000000000002
-history 00000000-0000-4000-8000-000000000002
+# The projects are named — `first` and `second` — and a node is named again
+# by its path, `/<graph>/<name>` for a root of a graph. A creation may give
+# its reference too — a UUID in version 4's layout.
+create node first of type project in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'First project'
+create node second of type project in graph pm with reference 00000000-0000-4000-8000-000000000002 set title 'Second project'
+set node /pm/second amount 10
+fire start on /pm/second
+read node /pm/second
+history of /pm/second

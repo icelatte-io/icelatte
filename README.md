@@ -73,17 +73,17 @@ The two files are in a checkout, under `examples/quickstart/`; the
 
 ```sh
 export ICELATTE_URL="icelatte://admin@127.0.0.1:7432/demo?tls=verify_full&tls_ca=./my-host/tls/server-cert.pem"
-icelatte-cli schema apply examples/quickstart/schema.txt
+icelatte-cli apply schema examples/quickstart/schema.txt
 ```
 
 Create two projects, start one, and read it back:
 
 ```sh
 icelatte-cli script examples/quickstart/tour.txt
-icelatte-cli read-node 00000000-0000-4000-8000-000000000002
+icelatte-cli read node 00000000-0000-4000-8000-000000000002
 ```
 
-A node is named by its reference — the UUID its creation answers with, or the one it was given with `--reference`.
+A node is named by its reference — the UUID its creation answers with, or the one it was given `with reference`.
 
 ```text
 node    00000000-0000-4000-8000-000000000002

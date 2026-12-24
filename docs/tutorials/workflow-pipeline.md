@@ -46,47 +46,48 @@ Three things in it do the work:
 Apply it to a fresh database:
 
 ```sh
-icelatte-cli database create workflow
+icelatte-cli create database workflow
 icelatte-cli --connect "icelatte://admin@127.0.0.1:7432/workflow?tls=verify_full&tls_ca=./my-host/tls/server-cert.pem" \
-    schema apply examples/workflow/schema.txt
+    apply schema examples/workflow/schema.txt
 ```
 
 Below, `icelatte-cli` stands for the connection to `workflow`.
 
 ## A project and its tasks
 
-`examples/workflow/tasks.txt` is the whole first part as one script — create a project and two tasks under it, activate the project, link a guard from every task, and read what holds the project back. A node is named by its *reference* — a UUID in the layout of version 4, drawn at the creation or given with `--reference`; the script gives each of its nodes one, so that its lines can name it:
+`examples/workflow/tasks.txt` is the whole first part as one script — create a project and two tasks under it, activate the project, link a guard from every task, and read what holds the project back. A node is named by its *reference* — a UUID in the layout of version 4, drawn at the creation or given `with reference` — and by its name, unique among its siblings; a path, `/<graph>/<root>/…/<name>`, reaches it again. The script gives each of its nodes a name and a reference, so that its lines can name it either way:
 
 <!-- include: examples/workflow/tasks.txt -->
 ```icelatte-script
-# A node is named by its reference — a UUID in version 4's layout — and the
-# lines below name the nodes they made: the release `00000000-0000-4000-8000-000000000001`, its tasks
-# `00000000-0000-4000-8000-000000000002` and `00000000-0000-4000-8000-000000000003`. A creation that is given no reference draws one.
-create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type project title="Release 1.0"
-create-node --reference 00000000-0000-4000-8000-000000000002 --graph pm --type task --parent 00000000-0000-4000-8000-000000000001 title="Write the docs"
-create-node --reference 00000000-0000-4000-8000-000000000003 --graph pm --type task --parent 00000000-0000-4000-8000-000000000001 title="Cut the release"
-action 00000000-0000-4000-8000-000000000001 activate
-link 00000000-0000-4000-8000-000000000002 00000000-0000-4000-8000-000000000001 --kind guard --guard done,settle
-link 00000000-0000-4000-8000-000000000003 00000000-0000-4000-8000-000000000001 --kind guard --guard done,settle
-blockers 00000000-0000-4000-8000-000000000001
-action 00000000-0000-4000-8000-000000000002 start
-action 00000000-0000-4000-8000-000000000002 complete
-blockers 00000000-0000-4000-8000-000000000001
-action 00000000-0000-4000-8000-000000000003 start
-action 00000000-0000-4000-8000-000000000003 complete
-read-node 00000000-0000-4000-8000-000000000001
-history 00000000-0000-4000-8000-000000000001
+# A node is named by its reference — a UUID in version 4's layout — and by
+# its name, unique among its siblings; a path, `/<graph>/<root>/…/<name>`,
+# reaches it again. The release is `00000000-0000-4000-8000-000000000001`,
+# its tasks `00000000-0000-4000-8000-000000000002` and `00000000-0000-4000-8000-000000000003`.
+create node release of type project in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'Release 1.0'
+create node docs of type task under /pm/release with reference 00000000-0000-4000-8000-000000000002 set title 'Write the docs'
+create node cut of type task under /pm/release with reference 00000000-0000-4000-8000-000000000003 set title 'Cut the release'
+fire activate on /pm/release
+link /pm/release/docs to /pm/release as guard with guard done, settle
+link /pm/release/cut to /pm/release as guard with guard done, settle
+blockers of /pm/release
+fire start on /pm/release/docs
+fire complete on /pm/release/docs
+blockers of /pm/release
+fire start on /pm/release/cut
+fire complete on /pm/release/cut
+read node /pm/release
+history of /pm/release
 ```
 
 ```sh
-icelatte-cli schema apply examples/workflow/schema.txt   # once, as above
+icelatte-cli apply schema examples/workflow/schema.txt   # once, as above
 icelatte-cli script examples/workflow/tasks.txt
 ```
 
-The guards are the lines that matter. `link 00000000-0000-4000-8000-000000000002 00000000-0000-4000-8000-000000000001 --kind guard --guard done,settle` says: *when the first task — the node 00000000-0000-4000-8000-000000000002 — is in `done`, fire `settle` on the project, the node 00000000-0000-4000-8000-000000000001.* The same goes for the second task. Both guards are evaluated as soon as they are asserted, and this is what they find:
+The guards are the lines that matter. `link /pm/release/docs to /pm/release as guard with guard done, settle` says: *when the first task — `/pm/release/docs`, the node 00000000-0000-4000-8000-000000000002 — is in `done`, fire `settle` on the project, the node 00000000-0000-4000-8000-000000000001.* The same goes for the second task. Both guards are evaluated as soon as they are asserted, and this is what they find:
 
 ```sh
-icelatte-cli blockers 00000000-0000-4000-8000-000000000001
+icelatte-cli blockers of 00000000-0000-4000-8000-000000000001
 ```
 
 ```text
@@ -103,7 +104,7 @@ Nothing is wrong: the project is simply not done. One line for the rule that doe
 The first task runs and completes. Now one guard has fired — its source is `done` — but the rule still does not hold:
 
 ```sh
-icelatte-cli blockers 00000000-0000-4000-8000-000000000001
+icelatte-cli blockers of 00000000-0000-4000-8000-000000000001
 ```
 
 ```text
@@ -115,7 +116,7 @@ pending_guard  settle      guard pending for `settle`: source 00000000-0000-4000
 The second task completes. Both guards have fired, the last child has reached `done`, `all_tasks_done` turns true — and `settle` fires, by the engine's authority:
 
 ```sh
-icelatte-cli read-node 00000000-0000-4000-8000-000000000001
+icelatte-cli read node 00000000-0000-4000-8000-000000000001
 ```
 
 ```text
@@ -133,7 +134,7 @@ title  "Release 1.0"
 No command told the project to close. Its state is a consequence of what was recorded for its tasks, and a replay of the journal closes it again at the same point. `history 00000000-0000-4000-8000-000000000001` records the derived guard firing alongside the project's journaled events:
 
 ```sh
-icelatte-cli history 00000000-0000-4000-8000-000000000001
+icelatte-cli history of 00000000-0000-4000-8000-000000000001
 ```
 
 ```text
@@ -144,7 +145,7 @@ icelatte-cli history 00000000-0000-4000-8000-000000000001
 A person who tries to close it by hand is refused — `settle` is not theirs to fire:
 
 ```sh
-icelatte-cli action 00000000-0000-4000-8000-000000000001 settle
+icelatte-cli fire settle on 00000000-0000-4000-8000-000000000001
 ```
 
 ```text
@@ -175,14 +176,14 @@ On a second database, create a task nobody starts:
 
 <!-- include: examples/workflow/deadline-create.txt -->
 ```icelatte-script
-create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task title="A task nobody starts"
-read-node 00000000-0000-4000-8000-000000000001
+create node unstated of type task in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'A task nobody starts'
+read node /pm/unstated
 ```
 
 ```sh
-icelatte-cli database create deadline
+icelatte-cli create database deadline
 icelatte-cli --connect "icelatte://admin@127.0.0.1:7432/deadline?tls=verify_full&tls_ca=./my-host/tls/server-cert.pem" \
-    schema apply examples/workflow/deadline-schema.txt
+    apply schema examples/workflow/deadline-schema.txt
 ```
 
 ```sh
@@ -202,8 +203,8 @@ Wait two seconds, then read again:
 
 <!-- include: examples/workflow/deadline-read.txt -->
 ```icelatte-script
-read-node 00000000-0000-4000-8000-000000000001
-history 00000000-0000-4000-8000-000000000001
+read node /pm/unstated
+history of /pm/unstated
 ```
 
 ```sh

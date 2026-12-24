@@ -32,10 +32,10 @@ icelatte-cli unlink <edge id>
 
 A source has *succeeded* when it has reached a success terminal of its state model. Only nodes of `finalizing` models take part in `and`, `or`, `kofn` and `weighted` edges, as source and as target; `guard`, `mirror` and `weighted` edges also accept nodes of `endless` models. The groups combine: where a target has edges of several requirement kinds, each group must be met.
 
-**What a deficit does.** `blockers <target>` names what holds the node back — `dependency_deficit` for the four requirement kinds, `inhibited` for a veto — with a count such as `1/3 sources satisfied`. In this version a deficit is reported and does not by itself refuse an action: a person who fires a transition by hand is answered; the engine's own firings — guards — are gated by the rules of the transition they fire.
+**What a deficit does.** `blockers of <address>` names what holds the node back — `dependency_deficit` for the four requirement kinds, `inhibited` for a veto — with a count such as `1/3 sources satisfied`. In this version a deficit is reported and does not by itself refuse an action: a person who fires a transition by hand is answered; the engine's own firings — guards — are gated by the rules of the transition they fire.
 
 ```sh
-icelatte-cli blockers 00000000-0000-4000-8000-000000000004
+icelatte-cli blockers of 00000000-0000-4000-8000-000000000004
 ```
 
 ```text
@@ -53,7 +53,7 @@ dependency_deficit  reject      KOFN dependency deficit for `reject`: 1/3 source
 A guard is the edge that lets one node's state move another's. It names a state of the source and a transition of the target:
 
 ```sh
-icelatte-cli link 00000000-0000-4000-8000-000000000002 00000000-0000-4000-8000-000000000001 --kind guard --guard done,settle
+icelatte-cli link 00000000-0000-4000-8000-000000000002 to 00000000-0000-4000-8000-000000000001 as guard with guard done , settle
 ```
 
 *A guard is evaluated whenever an input of its truth changes:* when the edge is asserted, when the source moves, and when a cell is written that the edge's predicate — or the requirements of the transition it fires — reads. So a guard is level-triggered, not an event:
@@ -80,7 +80,7 @@ rule create amount_gte_5 attr_cmp(amount,gte,5)
 ```
 
 ```sh
-icelatte-cli link 00000000-0000-4000-8000-000000000002 00000000-0000-4000-8000-000000000003 --kind guard --guard failed,auto_settle,predicate=amount_gte_5,lag=5000
+icelatte-cli link 00000000-0000-4000-8000-000000000002 to 00000000-0000-4000-8000-000000000003 as guard with guard failed , auto_settle with lag 5000 with predicate amount_gte_5
 ```
 
 ### What a guard respects
@@ -100,7 +100,7 @@ The tutorial [A workflow with guards and deadlines](../tutorials/workflow-pipeli
 The database keeps its own time. It is not the wall clock:
 
 - **The engine has one clock**, its timer wheel. Lags and deadlines are counted on it, and no predicate can read any other time.
-- **A served Host advances journal time** on a fixed interval — `engine.timer_wheel_tick_ms` in the configuration. A client that holds `administer` moves it by hand with `advance-time <to_us>`, forward only.
+- **A served Host advances journal time** on a fixed interval — `engine.timer_wheel_tick_ms` in the configuration. A client that holds `administer` moves it by hand with `advance time to <to_us>`, forward only.
 - **Journal time is journaled.** A deadline's firing is a record like any other; a replay meets it at the same moment, and two databases fed the same journal finish with the same state and the same timers.
 - **A predicate reads time as an age.** `epoch_gte(attr, age_us)` asks how much journal time has passed since an attribute was last written.
 

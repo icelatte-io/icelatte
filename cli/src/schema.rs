@@ -24,7 +24,7 @@ use icelatte::bundles::shipped;
 use icelatte_cli::args::{ArgError, Args};
 use icelatte_cli::output::{Dual, Out};
 use icelatte_cli::planner;
-use icelatte_cli::syntax::split_script;
+use icelatte_cli::syntax::split_plain;
 use icelatte_cli::value::{self, split_top_level};
 use icelatte_core::value::Value;
 use icelatte_schema::advisor::Advisory;
@@ -102,7 +102,7 @@ fn read_ops(session: &Session, path: &str) -> Result<(Vec<SchemaOp>, usize), Cli
     } else {
         std::fs::read_to_string(path).map_err(|e| CliError::Usage(format!("{path}: {e}")))?
     };
-    let lines = split_script(&text).map_err(|e| CliError::Usage(format!("{path}: {e}")))?;
+    let lines = split_plain(&text).map_err(|e| CliError::Usage(format!("{path}: {e}")))?;
     let mut staged = session.catalog().clone();
     let mut ops = Vec::with_capacity(lines.len());
     for (line_no, words) in lines {
@@ -283,7 +283,7 @@ fn read_spec(session: &Session, path: &str) -> Result<Vec<Declared>, CliError> {
     } else {
         std::fs::read_to_string(path).map_err(|e| CliError::Usage(format!("{path}: {e}")))?
     };
-    let lines = split_script(&text).map_err(|e| CliError::Usage(format!("{path}: {e}")))?;
+    let lines = split_plain(&text).map_err(|e| CliError::Usage(format!("{path}: {e}")))?;
     let mut staged = session.catalog().clone();
     let mut spec = Vec::with_capacity(lines.len());
     for (line_no, words) in lines {

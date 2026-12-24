@@ -13,7 +13,7 @@
 //!    a second CLI process), wire `database create` (`served: "at once"`), and a
 //!    real `AUTH_FAILED` refusal → `SIGTERM` clean shutdown → `audit export` +
 //!    `audit verify` on the server's OWN flushed JSON log file!
-//! 3. `user create|passwd|list|drop` and `database export|import|verify` under
+//! 3. `create user`, `set password for user`, `list users`, `drop user` and `export|import database`, `verify` under
 //!    `--config`.
 //! 4. Two databases taking two writers at once over one running `icelatte
 //!    serve` (T-426): isolation of node ids, journals, state and watches
@@ -290,7 +290,7 @@ fn all_four_profiles_and_config_file_end_to_end() {
         let (code, out, err) = run_cli(
             &[],
             &[
-                "--config", &cfg_s, "--format", "json", "database", "create", "demo",
+                "--format", "json", "--config", &cfg_s, "create", "database", "demo",
             ],
         );
         assert_eq!(code, 0, "create under --config {profile}: {err}");
@@ -414,25 +414,32 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
 
     let (code, _, err) = run_cli(
         &pw_env,
-        &["--connect", &tcp_url, "schema", "apply", &schema_s],
+        &["--connect", &tcp_url, "apply", "schema", &schema_s],
     );
-    assert_eq!(code, 0, "schema apply over TCP+TLS: {err}");
+    assert_eq!(code, 0, "apply schema over TCP+TLS: {err}");
 
     let (code, out, err) = run_cli(
         &pw_env,
         &[
-            "--connect",
-            &tcp_url,
             "--format",
             "json",
-            "create-node",
-            "--reference",
-            "00000000-0000-4000-8000-000000000000",
-            "--graph",
-            "pm",
-            "--type",
+            "--connect",
+            &tcp_url,
+            "create",
+            "node",
+            "n1",
+            "of",
+            "type",
             "project",
-            "title=ReleaseE2E",
+            "in",
+            "graph",
+            "pm",
+            "with",
+            "reference",
+            "00000000-0000-4000-8000-000000000000",
+            "set",
+            "title",
+            "ReleaseE2E",
         ],
     );
     assert_eq!(code, 0, "create-node over TCP+TLS: {err}");
@@ -440,10 +447,11 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
     assert_eq!(created["node"], reference(0));
 
     // 2. Streaming `script -` over UDS SCRAM with multi-line txn.
-    let script_in = "txn begin\n\
-                     create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type task --parent 00000000-0000-4000-8000-000000000000 title=StreamTask\n\
-                     set-attr 00000000-0000-4000-8000-000000000001 amount 99\n\
-                     txn commit\n";
+    let script_in = r#"begin txn
+create node n2 of type task under 00000000-0000-4000-8000-000000000000 in graph pm with reference 00000000-0000-4000-8000-000000000001 set title StreamTask
+set node 00000000-0000-4000-8000-000000000001 amount 99
+commit txn
+"#;
     let (code, out, err) = run_bin(
         &cli_bin(),
         &pw_env,
@@ -476,9 +484,12 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
     .expect("spawn shell");
 
     shell
-        .send("watch sub --kinds action,state\n")
-        .expect("watch sub");
-    let sub_line = shell.next_line(STEP_TIMEOUT).expect("watch sub ack");
+        .send(
+            r#"watch kinds action , state
+"#,
+        )
+        .expect("watch");
+    let sub_line = shell.next_line(STEP_TIMEOUT).expect("watch");
     let sub_json: Json = serde_json::from_str(&sub_line).expect("sub json");
     assert_eq!(sub_json["subscribed"], true, "{sub_json}");
 
@@ -488,9 +499,10 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
         &[
             "--connect",
             &uds_url,
-            "action",
-            "00000000-0000-4000-8000-000000000001",
+            "fire",
             "start",
+            "on",
+            "00000000-0000-4000-8000-000000000001",
         ],
     );
     assert_eq!(code, 0, "action over UDS: {err}");
@@ -537,12 +549,12 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
     let (code, out, err) = run_cli(
         &pw_env,
         &[
-            "--connect",
-            &tcp_url,
             "--format",
             "json",
-            "database",
+            "--connect",
+            &tcp_url,
             "create",
+            "database",
             "second",
         ],
     );
@@ -583,11 +595,11 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
         &[
             "--format",
             "json",
-            "audit",
             "export",
-            "--log",
+            "audit",
+            "from",
             &log_file_s,
-            "--to",
+            "to",
             &export_s,
         ],
     );
@@ -598,7 +610,7 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
         "at least auth_succeeded + auth_failed in server audit export: {exp}"
     );
 
-    let (code, out, err) = run_cli(&[], &["--format", "json", "audit", "verify", &export_s]);
+    let (code, out, err) = run_cli(&[], &["--format", "json", "verify", "audit", &export_s]);
     assert_eq!(code, 0, "audit verify: {err}");
     let ver: Json = serde_json::from_str(out.trim()).expect("json");
     assert_eq!(ver["verified"], true, "{ver}");
@@ -614,7 +626,7 @@ fn server_binary_and_cli_client_end_to_end_with_tls_shell_and_audit_export() {
     );
 }
 
-/// T-522 / ED-80: `user create|passwd|list|drop` and `database export|import` +
+/// T-522 / ED-80: the subjects' sentences and `export database` / `import database` +
 /// `verify` under `--config`.
 #[test]
 fn user_and_backup_workflows_under_config_file() {
@@ -649,10 +661,10 @@ fn user_and_backup_workflows_under_config_file() {
     std::fs::write(&cfg_file, patched).expect("write laptop.toml");
     let cfg_s = cfg_file.display().to_string();
 
-    let (code, _, err) = run_cli(&[], &["--config", &cfg_s, "database", "create", "ops"]);
+    let (code, _, err) = run_cli(&[], &["--config", &cfg_s, "create", "database", "ops"]);
     assert_eq!(code, 0, "{err}");
 
-    // `user create` under `--config` refuses while `secrets.toml` is absent
+    // `create user` under `--config` refuses while `secrets.toml` is absent
     // (T-422 / DEC-61: never silently create a split-brain secrets file); an
     // explicit `--secrets` path initializes it, after which `--config` manages
     // it cleanly.
@@ -664,10 +676,10 @@ fn user_and_backup_workflows_under_config_file() {
         &[
             "--config".into(),
             cfg_s.clone(),
-            "user".into(),
-            "create".into(),
-            "operator".into(),
             "--password-stdin".into(),
+            "create".into(),
+            "user".into(),
+            "operator".into(),
         ],
     );
     assert_eq!(
@@ -689,13 +701,13 @@ fn user_and_backup_workflows_under_config_file() {
             cfg_s.clone(),
             "--secrets".into(),
             secrets_s,
-            "user".into(),
-            "create".into(),
-            "operator".into(),
             "--password-stdin".into(),
+            "create".into(),
+            "user".into(),
+            "operator".into(),
         ],
     );
-    assert_eq!(code, 0, "user create with explicit --secrets: {err}");
+    assert_eq!(code, 0, "create user with explicit --secrets: {err}");
 
     let (code, _, err) = run_bin(
         &cli_bin(),
@@ -704,17 +716,19 @@ fn user_and_backup_workflows_under_config_file() {
         &[
             "--config".into(),
             cfg_s.clone(),
-            "user".into(),
-            "passwd".into(),
-            "operator".into(),
             "--password-stdin".into(),
+            "set".into(),
+            "password".into(),
+            "for".into(),
+            "user".into(),
+            "operator".into(),
         ],
     );
-    assert_eq!(code, 0, "user passwd: {err}");
+    assert_eq!(code, 0, "set password for user: {err}");
 
     let (code, out, err) = run_cli(
         &[],
-        &["--config", &cfg_s, "--format", "json", "user", "list"],
+        &["--format", "json", "--config", &cfg_s, "list", "users"],
     );
     assert_eq!(code, 0, "user list: {err}");
     assert!(out.contains("\"operator\""), "{out}");
@@ -722,7 +736,7 @@ fn user_and_backup_workflows_under_config_file() {
     let (code, _, err) = run_cli(
         &[],
         &[
-            "--config", &cfg_s, "--db", "ops", "user", "drop", "operator",
+            "--config", &cfg_s, "--db", "ops", "drop", "user", "operator",
         ],
     );
     assert_eq!(code, 0, "user drop: {err}");
@@ -733,7 +747,7 @@ fn user_and_backup_workflows_under_config_file() {
     let (code, _, err) = run_cli(
         &[],
         &[
-            "--config", &cfg_s, "database", "export", "ops", "--to", &backup_s,
+            "--config", &cfg_s, "export", "database", "ops", "to", &backup_s,
         ],
     );
     assert_eq!(code, 0, "export: {err}");
@@ -754,16 +768,16 @@ fn user_and_backup_workflows_under_config_file() {
     let (code, out, err) = run_cli(
         &[],
         &[
+            "--format",
+            "json",
             "--dir",
             &restore_s,
             "--profile",
             "laptop",
-            "--format",
-            "json",
-            "database",
             "import",
+            "database",
             "ops",
-            "--from",
+            "from",
             &backup_s,
         ],
     );
@@ -817,7 +831,7 @@ fn t421_live_server_hot_reloads_user_create_passwd_and_keeps_verifiers_on_malfor
     let admin_url = format!("icelatte://admin@/demo?host={}", sock.display());
     let alice_url = format!("icelatte://alice@/demo?host={}", sock.display());
 
-    // Before `user create alice`, alice is refused AUTH_FAILED.
+    // Before `create user alice`, alice is refused AUTH_FAILED.
     let (code, _, err) = run_cli(
         &[("ICELATTE_PASSWORD", "alice-pw-1")],
         &["--connect", &alice_url, "status"],
@@ -831,9 +845,9 @@ fn t421_live_server_hot_reloads_user_create_passwd_and_keeps_verifiers_on_malfor
         &host_s,
         &log_dir,
         "alice-pw-1",
-        &["user", "create", "alice", "--password-stdin"],
+        &["--password-stdin", "create", "user", "alice"],
     );
-    assert_eq!(code, 0, "user create alice while serving: {logged}");
+    assert_eq!(code, 0, "create user alice while serving: {logged}");
     assert!(
         logged.contains("security.subject_created"),
         "the launch's own log names what it did: {logged}"
@@ -846,11 +860,10 @@ fn t421_live_server_hot_reloads_user_create_passwd_and_keeps_verifiers_on_malfor
             "--connect",
             &admin_url,
             "grant",
-            "--role",
             "owner",
-            "--subject",
+            "to",
             "alice",
-            "--target",
+            "on",
             "database",
         ],
     );
@@ -872,9 +885,19 @@ fn t421_live_server_hot_reloads_user_create_passwd_and_keeps_verifiers_on_malfor
         &host_s,
         &log_dir,
         "alice-pw-2",
-        &["user", "passwd", "alice", "--password-stdin"],
+        &[
+            "--password-stdin",
+            "set",
+            "password",
+            "for",
+            "user",
+            "alice",
+        ],
     );
-    assert_eq!(code, 0, "user passwd alice while serving: {logged}");
+    assert_eq!(
+        code, 0,
+        "set password for user alice while serving: {logged}"
+    );
     assert!(
         logged.contains("security.subject_password_changed"),
         "the launch's own log names what it did: {logged}"
@@ -942,17 +965,17 @@ fn t421_live_server_hot_reloads_user_create_passwd_and_keeps_verifiers_on_malfor
         &[
             "--format",
             "json",
-            "audit",
             "export",
-            "--log",
+            "audit",
+            "from",
             &log_file_s,
-            "--to",
+            "to",
             &export_s,
         ],
     );
     assert_eq!(code, 0, "audit export: {err}");
 
-    let (code, out, err) = run_cli(&[], &["--format", "json", "audit", "verify", &export_s]);
+    let (code, out, err) = run_cli(&[], &["--format", "json", "verify", "audit", &export_s]);
     assert_eq!(code, 0, "audit verify: {err}");
     let ver: Json = serde_json::from_str(out.trim()).expect("verify json");
     assert_eq!(ver["verified"], true, "{ver}");
@@ -1168,13 +1191,13 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
         BTreeMap<String, String>,
     ) = (BTreeMap::new(), BTreeMap::new());
     for (key, id) in [("alpha", 2), ("beta", 3)] {
-        let (code, out, err) = once(&url("demo"), &["database", "create", key]);
+        let (code, out, err) = once(&url("demo"), &["create", "database", key]);
         assert_eq!(code, 0, "database create {key}: {err}");
         let created: Json = serde_json::from_str(out.trim()).expect("json");
         assert_eq!(created["served"], "at once", "{created}");
         assert_eq!(created["database_id"], id, "{created}");
-        let (code, _, err) = once(&url(key), &["schema", "apply", &schema_s]);
-        assert_eq!(code, 0, "schema apply on {key}: {err}");
+        let (code, _, err) = once(&url(key), &["apply", "schema", &schema_s]);
+        assert_eq!(code, 0, "apply schema on {key}: {err}");
         let (code, out, err) = once(&url(key), &["status"]);
         assert_eq!(code, 0, "status on {key}: {err}");
         let status: Json = serde_json::from_str(out.trim()).expect("json");
@@ -1191,7 +1214,7 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
     // 1. Two transactions open at once, on two databases.
     for (name, writer) in [("alpha", &mut alpha), ("beta", &mut beta)] {
         assert_eq!(
-            command(writer, "txn begin")["txn"],
+            command(writer, "begin txn")["txn"],
             "open",
             "{name}: both transactions are open at once"
         );
@@ -1203,7 +1226,7 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
         command(
             &mut alpha,
             &format!(
-                "create-node --reference {} --graph pm --type project title=Alpha0",
+                "create node n3 of type project in graph pm with reference {} set title Alpha0",
                 reference(0)
             )
         )["node"],
@@ -1213,7 +1236,7 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
         command(
             &mut beta,
             &format!(
-                "create-node --reference {} --graph pm --type project title=Beta0",
+                "create node n4 of type project in graph pm with reference {} set title Beta0",
                 reference(0)
             )
         )["node"],
@@ -1223,7 +1246,7 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
 
     // 2. Beta commits and goes on writing while alpha's transaction stays open.
     assert_eq!(
-        command(&mut beta, "txn commit")["txn"],
+        command(&mut beta, "commit txn")["txn"],
         "committed",
         "beta commits while alpha's transaction is open"
     );
@@ -1231,18 +1254,18 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
         command(
             &mut beta,
             &format!(
-                "create-node --reference {} --graph pm --type task --parent {} title=Beta1",
-                reference(1),
-                reference(0)
+                "create node n5 of type task under {} in graph pm with reference {} set title Beta1",
+                reference(0),
+                reference(1)
             )
         )["node"],
         reference(1)
     );
     assert_eq!(
-        command(&mut beta, &format!("set-attr {} amount 11", reference(1)))["set"],
+        command(&mut beta, &format!("set node {} amount 11", reference(1)))["set"],
         true
     );
-    let read = command(&mut beta, &format!("read-node {}", reference(1)));
+    let read = command(&mut beta, &format!("read node {}", reference(1)));
     assert_eq!(
         (
             read["scalars"]["title"].as_str(),
@@ -1253,35 +1276,35 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
     );
     // A reader of alpha sees none of it: alpha's node is not committed, and
     // beta's committed node — the same reference — is not alpha's.
-    let (code, out, err) = once(&url("alpha"), &["read-node", &reference(0)]);
+    let (code, out, err) = once(&url("alpha"), &["read", "node", &reference(0)]);
     assert_eq!(code, 1, "alpha's node is not committed yet: {out}");
     assert!(err.contains("NOT_FOUND"), "{err}");
-    let (code, out, err) = once(&url("beta"), &["read-node", &reference(0)]);
+    let (code, out, err) = once(&url("beta"), &["read", "node", &reference(0)]);
     assert_eq!(code, 0, "beta's node through beta: {err}");
     let node: Json = serde_json::from_str(out.trim()).expect("json");
     assert_eq!(node["scalars"]["title"], "Beta0", "{node}");
 
     // 3. Alpha commits: its transaction was open all along.
     assert_eq!(
-        command(&mut alpha, "txn commit")["txn"],
+        command(&mut alpha, "commit txn")["txn"],
         "committed",
         "alpha's transaction stayed open through beta's commit"
     );
     assert_eq!(
-        command(&mut alpha, &format!("read-node {}", reference(0)))["scalars"]["title"],
+        command(&mut alpha, &format!("read node {}", reference(0)))["scalars"]["title"],
         "Alpha0"
     );
     assert_eq!(
-        command(&mut beta, &format!("read-node {}", reference(0)))["scalars"]["title"],
+        command(&mut beta, &format!("read node {}", reference(0)))["scalars"]["title"],
         "Beta0"
     );
     assert_eq!(
         command(
             &mut alpha,
             &format!(
-                "create-node --reference {} --graph pm --type task --parent {} title=Alpha1",
-                reference(1),
-                reference(0)
+                "create node n6 of type task under {} in graph pm with reference {} set title Alpha1",
+                reference(0),
+                reference(1)
             )
         )["node"],
         reference(1)
@@ -1294,9 +1317,9 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
         let mut nodes = Vec::new();
         for i in 2..=last {
             let line = format!(
-                "create-node --reference {} --graph pm --type task --parent {} title=Beta{i}",
-                reference(i),
-                reference(0)
+                "create node beta{i} of type task under {} in graph pm with reference {} set title 'Beta{i}'",
+                reference(0),
+                reference(i)
             );
             nodes.push(
                 command(&mut beta, &line)["node"]
@@ -1310,9 +1333,9 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
     let mut alpha_nodes = Vec::new();
     for i in 2..=last {
         let line = format!(
-            "create-node --reference {} --graph pm --type task --parent {} title=Alpha{i}",
-            reference(i),
-            reference(0)
+            "create node alpha{i} of type task under {} in graph pm with reference {} set title 'Alpha{i}'",
+            reference(0),
+            reference(i)
         );
         alpha_nodes.push(
             command(&mut alpha, &line)["node"]
@@ -1335,27 +1358,27 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
         "beta answered the same references: two spaces"
     );
     assert_eq!(
-        command(&mut alpha, &format!("read-node {}", reference(3)))["scalars"]["title"],
+        command(&mut alpha, &format!("read node {}", reference(3)))["scalars"]["title"],
         "Alpha3"
     );
     assert_eq!(
-        command(&mut beta, &format!("read-node {}", reference(3)))["scalars"]["title"],
+        command(&mut beta, &format!("read node {}", reference(3)))["scalars"]["title"],
         "Beta3"
     );
 
     // 5. An action on alpha moves alpha's node and leaves beta's — the same
     // reference, another node.
-    let moved = command(&mut alpha, &format!("action {} start", reference(1)));
+    let moved = command(&mut alpha, &format!("fire start on {}", reference(1)));
     assert_eq!(
         (moved["node"].as_str(), moved["to"].as_str()),
         (Some(reference(1).as_str()), Some("running")),
         "{moved}"
     );
     assert_eq!(
-        command(&mut alpha, &format!("read-node {}", reference(1)))["state"],
+        command(&mut alpha, &format!("read node {}", reference(1)))["state"],
         "running"
     );
-    let untouched = command(&mut beta, &format!("read-node {}", reference(1)));
+    let untouched = command(&mut beta, &format!("read node {}", reference(1)));
     assert_eq!(
         (
             untouched["state"].as_str(),
@@ -1377,7 +1400,9 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
     // Alpha's tail: three roots whose references the kernel draws.
     let mut alpha_tail = Vec::new();
     for i in 0..3 {
-        let line = format!("create-node --graph pm --type project title=AlphaTail{i}");
+        let line = format!(
+            "create node alphatail{i} of type project in graph pm set title 'AlphaTail{i}'"
+        );
         alpha_tail.push(
             command(&mut alpha, &line)["node"]
                 .as_str()
@@ -1397,12 +1422,14 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
 
     // 7. A watch on alpha hears nothing of beta's writes, and one event of alpha's.
     let mut watch = session_on(&url("alpha"), &["shell"]);
-    let subscribed = command(&mut watch, "watch sub --kinds struct");
+    let subscribed = command(&mut watch, "watch kinds struct");
     assert_eq!(subscribed["subscribed"], true, "{subscribed}");
     let watch_id = subscribed["watch_id"].as_u64().expect("a watch id");
     let mut beta_unseen = Vec::new();
     for i in 0..3 {
-        let line = format!("create-node --graph pm --type project title=BetaUnseen{i}");
+        let line = format!(
+            "create node betaunseen{i} of type project in graph pm set title 'BetaUnseen{i}'"
+        );
         beta_unseen.push(
             command(&mut beta, &line)["node"]
                 .as_str()
@@ -1416,7 +1443,7 @@ fn two_databases_take_concurrent_writers_over_one_running_server() {
     let seen = command(
         &mut alpha,
         &format!(
-            "create-node --reference {} --graph pm --type project title=AlphaSeen",
+            "create node n11 of type project in graph pm with reference {} set title AlphaSeen",
             reference(1_000)
         ),
     )["node"]

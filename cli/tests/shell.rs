@@ -104,8 +104,8 @@ fn setup_db(host_dir: &Path) {
         dir_s.clone(),
         "--profile".into(),
         "dev".into(),
-        "database".into(),
         "create".into(),
+        "database".into(),
         KEY.into(),
     ]);
     assert_eq!(code, 0, "create db: {err}");
@@ -119,8 +119,8 @@ fn setup_db(host_dir: &Path) {
         "dev".into(),
         "--db".into(),
         KEY.into(),
-        "schema".into(),
         "apply".into(),
+        "schema".into(),
         schema_file.display().to_string(),
     ]);
     assert_eq!(code, 0, "apply schema: {err}");
@@ -133,11 +133,10 @@ fn setup_db(host_dir: &Path) {
         "--db".into(),
         KEY.into(),
         "grant".into(),
-        "--role".into(),
         "owner".into(),
-        "--subject".into(),
+        "to".into(),
         "alice".into(),
-        "--target".into(),
+        "on".into(),
         "database".into(),
     ]);
     assert_eq!(code, 0, "grant owner: {err}");
@@ -307,12 +306,12 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
         ".quit",
         ".format",
         ".watches",
-        "watch sub",
-        "watch unsub",
-        "txn begin",
-        "cursor open",
-        "cursor fetch",
-        "create-node",
+        "watch",
+        "end watch",
+        "begin txn",
+        "open cursor",
+        "fetch cursor",
+        "create node",
         "snapshot",
     ] {
         assert!(
@@ -322,8 +321,11 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
     }
 
     // 2. Subscribe to a LIVE watch.
-    shell.send("watch sub --kinds state,attr,struct,action\n");
-    let sub = shell.recv_json("watch sub ack");
+    shell.send(
+        r#"watch kinds state , attr , struct , action
+"#,
+    );
+    let sub = shell.recv_json("watch");
     assert_eq!(sub["subscribed"], true, "{sub}");
     let watch_id = sub["watch_id"].as_u64().expect("watch_id");
     assert!(watch_id >= 1, "{sub}");
@@ -337,14 +339,21 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
         assert_eq!(code, 0, "client B {:?}: {err}", args);
     };
     client_b(&[
-        "create-node",
-        "--reference",
-        &reference(0),
-        "--graph",
-        "pm",
-        "--type",
+        "create",
+        "node",
+        "n1",
+        "of",
+        "type",
         "project",
-        "title=RemoteP",
+        "in",
+        "graph",
+        "pm",
+        "with",
+        "reference",
+        &reference(0),
+        "set",
+        "title",
+        "RemoteP",
     ]);
     let pushed_p = shell.recv_json_until("live pushed project event", |v| {
         v["event"] == "watch" && v["kind"] == "struct" && v["node"] == reference(0)
@@ -355,18 +364,25 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
     );
 
     client_b(&[
-        "create-node",
-        "--graph",
-        "pm",
-        "--type",
+        "create",
+        "node",
+        "n2",
+        "of",
+        "type",
         "task",
-        "--parent",
+        "under",
         &reference(0),
-        "--reference",
+        "in",
+        "graph",
+        "pm",
+        "with",
+        "reference",
         &reference(1),
-        "title=RemoteT",
+        "set",
+        "title",
+        "RemoteT",
     ]);
-    client_b(&["action", &reference(1), "start"]);
+    client_b(&["fire", "start", "on", &reference(1)]);
     let pushed_act = shell.recv_json_until("live pushed action event", |v| {
         v["event"] == "watch"
             && v["kind"] == "action"
@@ -389,57 +405,92 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
     assert_eq!(wrow["watch_id"], watch_id);
 
     // 5. Unsubscribe from watch 1; subsequent remote writes push NOTHING.
-    shell.send(&format!("watch unsub {watch_id}\n"));
-    let unsub = shell.recv_json_until("watch unsub", |v| v["unsubscribed"] == true);
+    shell.send(&format!(
+        r#"end watch {watch_id}
+"#
+    ));
+    let unsub = shell.recv_json_until("end watch", |v| v["unsubscribed"] == true);
     assert_eq!(unsub.last().expect("unsub")["watch_id"], watch_id);
 
-    client_b(&["set-attr", &reference(0), "title", "SilentAfterUnsub"]);
+    client_b(&["set", "node", &reference(0), "title", "SilentAfterUnsub"]);
     shell.assert_quiet(Duration::from_millis(200), "after watch unsub");
 
     // 6. Transaction spanning multiple lines in the shell.
-    shell.send("txn begin\n");
-    assert_eq!(shell.recv_json("txn begin")["txn"], "open");
+    shell.send(
+        r#"begin txn
+"#,
+    );
+    assert_eq!(shell.recv_json("begin txn")["txn"], "open");
     shell.send(&format!(
-        "create-node --reference {} --graph pm --type task --parent {} title=ShellTxn\n",
-        reference(2),
-        reference(0)
+        r#"create node n3 of type task under {} in graph pm with reference {} set title ShellTxn
+"#,
+        reference(0),
+        reference(2)
     ));
     assert_eq!(shell.recv_json("txn create-node")["node"], reference(2));
-    shell.send(&format!("set-attr {} amount 77\n", reference(2)));
+    shell.send(&format!(
+        r#"set node {} amount 77
+"#,
+        reference(2)
+    ));
     assert_eq!(shell.recv_json("txn set-attr")["set"], true);
-    shell.send("txn commit\n");
-    let committed = shell.recv_json("txn commit");
+    shell.send(
+        r#"commit txn
+"#,
+    );
+    let committed = shell.recv_json("commit txn");
     assert_eq!(committed["txn"], "committed", "{committed}");
 
     // 7. Error resilience + DEC-53 recovery inside an interactive shell:
     //    a failing command inside a txn prints on stderr, keeps shell open,
     //    `txn rollback` clears it, syntax error & unknown dot-command keep shell open.
-    shell.send("txn begin\n");
+    shell.send(
+        r#"begin txn
+"#,
+    );
     assert_eq!(shell.recv_json("txn2 begin")["txn"], "open");
-    shell.send(&format!("action {} nosuch_transition\n", reference(2)));
-    shell.send("txn rollback\n");
+    shell.send(&format!(
+        r#"fire nosuch_transition on {}
+"#,
+        reference(2)
+    ));
+    shell.send(
+        r#"rollback txn
+"#,
+    );
     assert_eq!(shell.recv_json("txn2 rollback")["txn"], "rolled_back");
-    shell.send(&format!("set-attr {} title \"unterminated\n", reference(2)));
+    shell.send(&format!("set node {} title \"unterminated\n", reference(2)));
     shell.send(".nonexistent\n");
-    shell.send(&format!("read-node {}\n", reference(2)));
+    shell.send(&format!(
+        r#"read node {}
+"#,
+        reference(2)
+    ));
     let n2 = shell.recv_json("read-node 2 after errors");
     assert_eq!(n2["scalars"]["amount"], 77);
     assert_eq!(n2["scalars"]["title"], "ShellTxn");
 
     // 8. Cursor paged page by page inside the shell.
     shell.send(&format!(
-        "append-rows {} --set task_table --rows \"log=10;log=20;log=30;log=40;log=50\"\n",
+        r#"append rows to {} in task_table rows ( ( log 10 ) , ( log 20 ) , ( log 30 ) , ( log 40 ) , ( log 50 ) )
+"#,
         reference(1)
     ));
     let appended = shell.recv_json("append-rows");
     assert_eq!(appended["count"], 5);
 
-    shell.send("cursor open --attr log\n");
+    shell.send(
+        r#"open cursor of column log
+"#,
+    );
     let cur_id = shell.recv_json("cursor open")["cursor"]
         .as_u64()
         .expect("cursor id");
 
-    shell.send(&format!("cursor fetch {cur_id} --rows 2\n"));
+    shell.send(&format!(
+        r#"fetch cursor {cur_id} rows 2
+"#
+    ));
     let r0 = shell.recv_json("page 1 row 0");
     let r1 = shell.recv_json("page 1 row 1");
     assert_eq!(
@@ -451,7 +502,10 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
         (Some(1), Some(20))
     );
 
-    shell.send(&format!("cursor fetch {cur_id} --rows 2\n"));
+    shell.send(&format!(
+        r#"fetch cursor {cur_id} rows 2
+"#
+    ));
     let r2 = shell.recv_json("page 2 row 0");
     let r3 = shell.recv_json("page 2 row 1");
     assert_eq!(
@@ -463,20 +517,30 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
         (Some(3), Some(40))
     );
 
-    shell.send(&format!("cursor fetch {cur_id} --rows 2\n"));
+    shell.send(&format!(
+        r#"fetch cursor {cur_id} rows 2
+"#
+    ));
     let r4 = shell.recv_json("page 3 row 0");
     assert_eq!(
         (r4["k"].as_u64(), r4["value"].as_i64()),
         (Some(4), Some(50))
     );
 
-    shell.send(&format!("cursor close {cur_id}\n"));
-    assert_eq!(shell.recv_json("cursor close")["closed"], true);
+    shell.send(&format!(
+        r#"close cursor {cur_id}
+"#
+    ));
+    assert_eq!(shell.recv_json("close cursor")["closed"], true);
 
     // 9. `.format` live toggle inside the shell.
     shell.send(".format text\n");
     assert!(shell.recv_line(".format text").contains("text"));
-    shell.send(&format!("read-node {}\n", reference(0)));
+    shell.send(&format!(
+        r#"read node {}
+"#,
+        reference(0)
+    ));
     shell.send(".format json\n");
     let mut saw_title = false;
     loop {
@@ -533,13 +597,17 @@ fn shell_embedded_session_txn_cursor_live_watch_and_eof_exit() {
     ]);
 
     // Live watch in embedded mode fires immediately after own writes.
-    shell.send("watch sub --kinds struct,attr\n");
+    shell.send(
+        r#"watch kinds struct , attr
+"#,
+    );
     let sub = shell.recv_json("embedded watch sub");
     assert_eq!(sub["subscribed"], true);
     let wid = sub["watch_id"].as_u64().expect("wid");
 
     shell.send(&format!(
-        "create-node --reference {} --graph pm --type project title=EmbRoot\n",
+        r#"create node n4 of type project in graph pm with reference {} set title EmbRoot
+"#,
         reference(0)
     ));
     let created = shell.recv_json("embedded create-node");
@@ -556,7 +624,11 @@ fn shell_embedded_session_txn_cursor_live_watch_and_eof_exit() {
         .expect("create lsn");
 
     // A second write must advance cursor_lsn and NOT re-emit the earlier struct event.
-    shell.send(&format!("set-attr {} title EmbRoot2\n", reference(0)));
+    shell.send(&format!(
+        r#"set node {} title EmbRoot2
+"#,
+        reference(0)
+    ));
     let after_set = shell.recv_json_until("embedded second write attr event", |v| {
         v["event"] == "watch"
             && v["watch_id"] == wid
@@ -571,42 +643,81 @@ fn shell_embedded_session_txn_cursor_live_watch_and_eof_exit() {
         "cursor_lsn advanced so earlier struct event is not re-emitted: {after_set:?}"
     );
 
-    shell.send(&format!("watch unsub {wid}\n"));
+    shell.send(&format!(
+        r#"end watch {wid}
+"#
+    ));
     let unsub = shell.recv_json_until("embedded watch unsub", |v| v["unsubscribed"] == true);
     assert_eq!(unsub.last().expect("unsub")["watch_id"], wid);
 
     // Multi-line txn + cursor pagination in embedded shell.
-    shell.send("txn begin\n");
+    shell.send(
+        r#"begin txn
+"#,
+    );
     assert_eq!(shell.recv_json("emb txn begin")["txn"], "open");
     shell.send(&format!(
-        "create-node --reference {} --graph pm --type task --parent {} title=EmbTask\n",
-        reference(1),
-        reference(0)
+        r#"create node n5 of type task under {} in graph pm with reference {} set title EmbTask
+"#,
+        reference(0),
+        reference(1)
     ));
     assert_eq!(shell.recv_json("emb txn node")["node"], reference(1));
-    shell.send(&format!("append-cells {} log 100 200 300\n", reference(1)));
+    shell.send(&format!(
+        r#"append cells to {} log values ( 100 , 200 , 300 )
+"#,
+        reference(1)
+    ));
     assert_eq!(shell.recv_json("emb append-cells")["set"], true);
-    shell.send("txn commit\n");
+    shell.send(
+        r#"commit txn
+"#,
+    );
     assert_eq!(shell.recv_json("emb txn commit")["txn"], "committed");
 
-    shell.send("cursor open --attr log\n");
+    shell.send(
+        r#"open cursor of column log
+"#,
+    );
     let cid = shell.recv_json("emb cursor open")["cursor"]
         .as_u64()
         .expect("cid");
-    shell.send(&format!("cursor fetch {cid} --rows 2\n"));
+    shell.send(&format!(
+        r#"fetch cursor {cid} rows 2
+"#
+    ));
     assert_eq!(shell.recv_json("emb page 1 row 0")["value"], 100);
     assert_eq!(shell.recv_json("emb page 1 row 1")["value"], 200);
-    shell.send(&format!("cursor fetch {cid} --rows 2\n"));
+    shell.send(&format!(
+        r#"fetch cursor {cid} rows 2
+"#
+    ));
     assert_eq!(shell.recv_json("emb page 2 row 0")["value"], 300);
-    shell.send(&format!("cursor close {cid}\n"));
+    shell.send(&format!(
+        r#"close cursor {cid}
+"#
+    ));
     assert_eq!(shell.recv_json("emb cursor close")["closed"], true);
 
     // Refusal keeps embedded shell open; unknown watch unsub & `database list` keep it open;
     // `watch sub --since 0` delivers backlog immediately; EOF exits cleanly.
-    shell.send(&format!("delete-node {}\n", reference(999)));
-    shell.send("watch unsub 999\n");
-    shell.send("database list\n");
-    shell.send("watch sub --since 0 --kinds struct\n");
+    shell.send(&format!(
+        r#"delete node {}
+"#,
+        reference(999)
+    ));
+    shell.send(
+        r#"end watch 999
+"#,
+    );
+    shell.send(
+        r#"list databases
+"#,
+    );
+    shell.send(
+        r#"watch since 0 kinds struct
+"#,
+    );
     let sub2 = shell.recv_json("embedded backlog watch sub");
     assert_eq!(sub2["subscribed"], true);
     let wid2 = sub2["watch_id"].as_u64().expect("wid2");
@@ -635,15 +746,16 @@ fn shell_embedded_session_txn_cursor_live_watch_and_eof_exit() {
 
     // Verify persistence after embedded shell exited.
     let (code, out, err) = run_cli(&[
+        "--format".into(),
+        "json".into(),
         "--dir".into(),
         host_dir.display().to_string(),
         "--profile".into(),
         "dev".into(),
         "--db".into(),
         KEY.into(),
-        "--format".into(),
-        "json".into(),
-        "read-node".into(),
+        "read".into(),
+        "node".into(),
         reference(1),
     ]);
     assert_eq!(code, 0, "{err}");
@@ -703,12 +815,12 @@ fn shell_text_live_watch_and_mode_guards() {
     let handle = serve_peer(&host_dir.join(KEY), &sock, 500, 3);
     let connect = format!("host={} dbname={KEY}", sock.display());
 
-    // Guard: `watch sub` is refused outside shell (one-shot exit 2).
+    // Guard: a subscription's words are refused outside a shell (one-shot exit 2).
     let (code, _, err) = run_cli(&[
         "--connect".into(),
         connect.clone(),
-        "watch".into(),
-        "sub".into(),
+        "list".into(),
+        "watches".into(),
     ]);
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("shell"), "{err}");
@@ -730,7 +842,10 @@ fn shell_text_live_watch_and_mode_guards() {
         "text".into(),
         "shell".into(),
     ]);
-    shell.send("watch sub --kinds struct\n");
+    shell.send(
+        r#"watch kinds struct
+"#,
+    );
     let mut saw_sub = false;
     for _ in 0..4 {
         let line = shell.recv_line("text watch sub");
@@ -744,14 +859,21 @@ fn shell_text_live_watch_and_mode_guards() {
     let (code, _, err) = run_cli(&[
         "--connect".into(),
         connect,
-        "create-node".into(),
-        "--reference".into(),
-        reference(0),
-        "--graph".into(),
-        "pm".into(),
-        "--type".into(),
+        "create".into(),
+        "node".into(),
+        "n6".into(),
+        "of".into(),
+        "type".into(),
         "project".into(),
-        "title=TextPush".into(),
+        "in".into(),
+        "graph".into(),
+        "pm".into(),
+        "with".into(),
+        "reference".into(),
+        reference(0),
+        "set".into(),
+        "title".into(),
+        "TextPush".into(),
     ]);
     assert_eq!(code, 0, "{err}");
 
@@ -764,7 +886,10 @@ fn shell_text_live_watch_and_mode_guards() {
     );
 
     // Text-mode cursor exhaustion note `(end of cursor)` when 0 rows remain.
-    shell.send("cursor open --attr title\n");
+    shell.send(
+        r#"open cursor of column title
+"#,
+    );
     let open_line = shell.recv_line("text cursor open");
     assert!(open_line.contains("cursor"), "{open_line}");
     let cid: u64 = open_line
@@ -773,17 +898,29 @@ fn shell_text_live_watch_and_mode_guards() {
         .expect("id")
         .parse()
         .expect("u64");
-    shell.send(&format!("cursor fetch {cid} --rows 10\n"));
+    shell.send(&format!(
+        r#"fetch cursor {cid} rows 10
+"#
+    ));
     let _hdr = shell.recv_line("cursor hdr");
     let _row = shell.recv_line("cursor row");
-    shell.send(&format!("cursor fetch {cid} --rows 10\n"));
+    shell.send(&format!(
+        r#"fetch cursor {cid} rows 10
+"#
+    ));
     assert_eq!(shell.recv_line("cursor end note"), "(end of cursor)");
-    shell.send(&format!("cursor close {cid}\n"));
+    shell.send(&format!(
+        r#"close cursor {cid}
+"#
+    ));
     let _ = shell.recv_line("close 1");
     let _ = shell.recv_line("close 2");
 
     // `schema apply -` inside shell is refused cleanly and keeps the shell open.
-    shell.send("schema apply -\n");
+    shell.send(
+        r#"apply schema -
+"#,
+    );
     shell.send("status\n");
     let st_line = shell.recv_line("status after schema - refusal");
     assert!(
@@ -1063,7 +1200,14 @@ fn on_a_terminal_the_history_walks_forward_and_the_draft_comes_back() {
     // The audit's ground truth, oldest first.
     std::fs::write(
         &history,
-        "status\nschema bundle list\nschema plan /tmp/schema.txt\nstatus fd fgdfg\nhelp\n--help\nstatus --help\n",
+        r#"status
+list bundles
+plan schema /tmp/schema.txt
+status fd fgdfg
+help
+--help
+status --help
+"#,
     )
     .expect("the history file");
     let args = shell_args(&host_dir, "json", &[]);
@@ -1091,7 +1235,7 @@ fn on_a_terminal_the_history_walks_forward_and_the_draft_comes_back() {
         "icelatte(pm)> --help",
         "icelatte(pm)> help",
         "icelatte(pm)> status fd fgdfg",
-        "icelatte(pm)> schema plan /tmp/schema.txt",
+        "icelatte(pm)> plan schema /tmp/schema.txt",
     ] {
         shell.pty.press(UP);
         assert_eq!(row(&shell), shown, "Up");
@@ -1127,7 +1271,14 @@ fn on_a_terminal_the_history_walks_forward_and_the_draft_comes_back() {
     assert_eq!(shell.end(), 0, "Ctrl-D on an empty line leaves");
     assert_eq!(
         std::fs::read_to_string(&history).expect("the history file"),
-        "status\nschema bundle list\nschema plan /tmp/schema.txt\nstatus fd fgdfg\nhelp\n--help\nstatus --help\n",
+        r#"status
+list bundles
+plan schema /tmp/schema.txt
+status fd fgdfg
+help
+--help
+status --help
+"#,
         "a walk writes nothing to the history"
     );
 }
@@ -1154,7 +1305,7 @@ fn on_a_terminal_the_shell_lays_the_plan_out_for_its_width() {
     shell.pty.expect(PROMPT);
     shell
         .pty
-        .type_text(&format!("schema plan {}", schema.display()));
+        .type_text(&format!("plan schema {}", schema.display()));
     shell.pty.press(pty::ENTER);
     shell.pty.expect_line("accepted");
     shell.pty.settle();
@@ -1273,7 +1424,7 @@ fn on_a_terminal_the_line_is_drawn_again_at_the_new_width() {
     shell.pty.settle();
     shell
         .pty
-        .type_text(&format!("schema plan {}", short.display()));
+        .type_text(&format!("plan schema {}", short.display()));
     shell.pty.press(pty::ENTER);
     shell.pty.settle();
     let screen = shell.pty.screen();
@@ -1286,7 +1437,7 @@ fn on_a_terminal_the_line_is_drawn_again_at_the_new_width() {
     shell.signal(libc::SIGWINCH);
     shell.pty.settle();
     shell.pty.press(UP);
-    shell.pty.expect_line("schema plan");
+    shell.pty.expect_line("plan schema");
     shell.pty.press(pty::ENTER);
     shell.pty.settle();
     let screen = shell.pty.screen();
@@ -1363,10 +1514,10 @@ fn in_the_shell_help_is_a_word_and_the_refusals_speak_of_the_session() {
     );
     assert_eq!(roads[0], roads[1], "`status --help` is `help status`");
     assert_eq!(roads[0], roads[2], "and `.help status`");
-    shell.send("help txn\n");
+    shell.send("help begin txn\n");
     let shown = answer(&mut shell);
     assert!(
-        shown.contains("txn begin | txn commit | txn rollback"),
+        shown.contains("begin txn — open the session's explicit transaction"),
         "{shown}"
     );
 
@@ -1381,9 +1532,9 @@ fn in_the_shell_help_is_a_word_and_the_refusals_speak_of_the_session() {
         "-x",
         "script",
         "shell",
-        "user list",
-        "user create probe-user",
-        "audit export /tmp/audit.txt",
+        "list users",
+        "create user probe-user",
+        "export audit from /tmp/a.log to /tmp/audit.txt",
         "help nothere",
         ".help a b",
         "help status extra",
@@ -1402,11 +1553,11 @@ fn in_the_shell_help_is_a_word_and_the_refusals_speak_of_the_session() {
         "the session takes no flags before a command: `--config` is a flag of the one-shot tool",
         "the session takes no flags before a command: `-x` is a flag of the one-shot tool",
         "`script` and `shell` start a session of `icelatte-cli` at the Host's prompt — this is one",
-        "`user` works on the server's files and is not a command of a session",
-        "`audit` reads the Host's log files and is not a command of a session",
-        "unknown command `nothere` in the session",
-        "`.help` takes one command at most",
-        "`help` takes one command at most",
+        "`create user` works on the Host's files: it is a one-shot command run on the Host",
+        "`export audit` works on the Host's files: it is a one-shot command run on the Host",
+        "unknown command `nothere`",
+        "unknown command `a b`",
+        "unknown command `status extra`",
     ] {
         assert!(
             stderr.contains(needle),
@@ -1480,25 +1631,58 @@ fn on_a_terminal_tab_completes_verbs_dot_commands_and_the_live_catalog() {
     let shell = TtyShell::spawn_wide(&shell_args(&host_dir, "json", &[]), &[], false);
     shell.pty.expect(PROMPT);
 
+    // A verb's first word, then its noun where it has one, then the words
+    // the table introduces its slots by, then a value by its slot (SPEC-02
+    // §12.67: completion comes from the grammar).
     shell.pty.type_text("cre");
     shell.pty.press(TAB);
-    shell.pty.expect("icelatte(pm)> create-node ");
-    shell.pty.type_text("--graph ");
+    shell.pty.expect("icelatte(pm)> create ");
     shell.pty.press(TAB);
-    shell.pty.expect("icelatte(pm)> create-node --graph pm ");
+    shell.pty.expect_line("database  node  user");
+    shell.pty.type_text("n");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> create node ");
+    shell.pty.type_text("alpha ");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> create node alpha of ");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> create node alpha of type ");
     // Two node types: listed above the line, which does not move.
-    shell.pty.type_text("--type ");
     shell.pty.press(TAB);
     shell.pty.expect_line("project  task");
-    shell
-        .pty
-        .expect("icelatte(pm)> create-node --graph pm --type ");
+    shell.pty.expect("icelatte(pm)> create node alpha of type ");
     shell.pty.type_text("proj");
     shell.pty.press(TAB);
     shell
         .pty
-        .expect("icelatte(pm)> create-node --graph pm --type project ");
-    shell.pty.type_text("title=FromTab");
+        .expect("icelatte(pm)> create node alpha of type project ");
+    // What may come next: the introducers of the slots not given; then the
+    // graph's key out of the catalog — a root is made `in graph <graph>`.
+    shell.pty.press(TAB);
+    shell.pty.expect_line("in  set  under  with");
+    shell.pty.type_text("in");
+    shell.pty.press(TAB);
+    shell
+        .pty
+        .expect("icelatte(pm)> create node alpha of type project in ");
+    shell.pty.press(TAB);
+    shell
+        .pty
+        .expect("icelatte(pm)> create node alpha of type project in graph ");
+    shell.pty.press(TAB);
+    shell
+        .pty
+        .expect("icelatte(pm)> create node alpha of type project in graph pm ");
+    // The cells: an attribute's key out of the catalog.
+    shell.pty.type_text("set ");
+    shell.pty.press(TAB);
+    shell.pty.expect_line("amount  log  title");
+    shell.pty.type_text("ti");
+    shell.pty.press(TAB);
+    shell
+        .pty
+        .expect("icelatte(pm)> create node alpha of type project in graph pm set title ");
+    shell.pty.type_text("FromTab");
     shell.pty.press(pty::ENTER);
     shell.pty.settle();
     // The reply names the node by the reference the kernel drew for it; the
@@ -1513,51 +1697,59 @@ fn on_a_terminal_tab_completes_verbs_dot_commands_and_the_live_catalog() {
             .clone(),
     );
 
-    // Two attribute sets after the flag that takes one: listed, then one of them.
+    // Two attribute sets after the word that takes one: listed, then one of them.
     shell.pty.expect(PROMPT);
-    shell.pty.type_text("append-r");
+    shell.pty.type_text("append");
     shell.pty.press(TAB);
-    shell.pty.expect("icelatte(pm)> append-rows ");
-    shell.pty.type_text(&format!("{node} --set "));
+    shell.pty.expect("icelatte(pm)> append ");
+    shell.pty.press(TAB);
+    shell.pty.expect_line("cells  rows");
+    shell.pty.type_text("r");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> append rows ");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> append rows to ");
+    shell.pty.type_text(&format!("{node} "));
+    shell.pty.press(TAB);
+    shell
+        .pty
+        .expect(&format!("icelatte(pm)> append rows to {node} in "));
     shell.pty.press(TAB);
     shell.pty.expect_line("meta  task_table");
     shell
         .pty
-        .expect(&format!("icelatte(pm)> append-rows {node} --set "));
+        .expect(&format!("icelatte(pm)> append rows to {node} in "));
     shell.pty.type_text("task");
     shell.pty.press(TAB);
     shell.pty.expect(&format!(
-        "icelatte(pm)> append-rows {node} --set task_table "
+        "icelatte(pm)> append rows to {node} in task_table "
     ));
     shell.pty.press(&pty::control('u'));
 
-    // An action's transition, from the catalog.
+    // A transition, from the catalog, after its verb; then its node.
     shell.pty.expect(PROMPT);
-    shell.pty.type_text("act");
-    shell.pty.press(TAB);
-    shell.pty.expect("icelatte(pm)> action ");
-    shell.pty.type_text(&format!("{node} "));
+    shell.pty.type_text("fire ");
     shell.pty.press(TAB);
     shell.pty.expect_line("fail  finish  start");
     shell.pty.type_text("sta");
     shell.pty.press(TAB);
-    shell
-        .pty
-        .expect(&format!("icelatte(pm)> action {node} start "));
+    shell.pty.expect("icelatte(pm)> fire start ");
+    shell.pty.press(TAB);
+    shell.pty.expect("icelatte(pm)> fire start on ");
+    shell.pty.type_text(&node);
     shell.pty.press(pty::ENTER);
     shell.pty.expect_line("\"to\":\"running\"");
 
     // A list of kinds, value by value.
     shell.pty.expect(PROMPT);
-    shell.pty.type_text("watch sub --kinds s");
+    shell.pty.type_text("watch kinds s");
     shell.pty.press(TAB);
     shell.pty.expect_line("state  struct");
-    shell.pty.expect("icelatte(pm)> watch sub --kinds st");
+    // What matches is offered, and the line takes the part they share.
+    shell.pty.expect("icelatte(pm)> watch kinds st");
     shell.pty.type_text("ate,ac");
     shell.pty.press(TAB);
-    shell
-        .pty
-        .expect("icelatte(pm)> watch sub --kinds state,action ");
+    shell.pty.expect("icelatte(pm)> watch kinds state,action ");
     shell.pty.press(BACKSPACE);
     shell.pty.press(pty::ENTER);
     shell.pty.expect_line("\"subscribed\":true");
@@ -1599,26 +1791,33 @@ fn on_a_terminal_a_pushed_watch_prints_above_the_line_being_edited() {
         false,
     );
     shell.pty.expect(PROMPT);
-    shell.pty.type_text("watch sub --kinds struct");
+    shell.pty.type_text("watch kinds struct");
     shell.pty.press(pty::ENTER);
     shell.pty.expect_line("\"subscribed\":true");
     shell.pty.expect(PROMPT);
-    shell.pty.type_text("read-node ");
-    shell.pty.expect("icelatte(pm)> read-node ");
+    shell.pty.type_text("read node ");
+    shell.pty.expect("icelatte(pm)> read node ");
 
     // While that line waits, another client writes: the event lands above it.
     let before = shell.pty.lines().len();
     let (code, _, err) = run_cli(&[
         "--connect".to_string(),
         connect.clone(),
-        "create-node".to_string(),
-        "--reference".to_string(),
-        reference(0),
-        "--graph".to_string(),
-        "pm".to_string(),
-        "--type".to_string(),
+        "create".to_string(),
+        "node".to_string(),
+        "n7".to_string(),
+        "of".to_string(),
+        "type".to_string(),
         "project".to_string(),
-        "title=Pushed".to_string(),
+        "in".to_string(),
+        "graph".to_string(),
+        "pm".to_string(),
+        "with".to_string(),
+        "reference".to_string(),
+        reference(0),
+        "set".to_string(),
+        "title".to_string(),
+        "Pushed".to_string(),
     ]);
     assert_eq!(code, 0, "the write that is watched: {err}");
     shell.pty.expect_line("\"kind\":\"struct\"");
@@ -1632,7 +1831,7 @@ fn on_a_terminal_a_pushed_watch_prints_above_the_line_being_edited() {
         "the event names the node: {:?}",
         &shell.pty.lines()[before..]
     );
-    shell.pty.expect("icelatte(pm)> read-node ");
+    shell.pty.expect("icelatte(pm)> read node ");
 
     // The line is still the one being typed: it runs as it stood.
     shell.pty.type_text(&reference(0));
@@ -1666,14 +1865,18 @@ fn on_a_terminal_a_line_ending_in_a_backslash_continues_on_the_next() {
         false,
     );
     shell.pty.expect(PROMPT);
-    shell.pty.type_text("create-node --graph pm \\");
-    shell.pty.expect("icelatte(pm)> create-node --graph pm \\");
+    shell
+        .pty
+        .type_text("create node two_lines of type project in graph pm \\");
+    shell
+        .pty
+        .expect("icelatte(pm)> create node two_lines of type project in graph pm \\");
     shell.pty.press(pty::ENTER);
     shell.pty.expect("…> ");
-    shell.pty.type_text("--type project \\");
+    shell.pty.type_text("set title \\");
     shell.pty.press(pty::ENTER);
-    shell.pty.expect_line("…> --type project");
-    shell.pty.type_text("title=TwoLines");
+    shell.pty.expect_line("…> set title");
+    shell.pty.type_text("TwoLines");
     shell.pty.press(pty::ENTER);
     shell.pty.settle();
     let node = node_in(
@@ -1690,7 +1893,7 @@ fn on_a_terminal_a_line_ending_in_a_backslash_continues_on_the_next() {
     // line is submitted, and refused as it always was.
     shell
         .pty
-        .type_text(&format!("set-attr {node} title \"open\\"));
+        .type_text(&format!("set node {node} title \"open\\"));
     shell.pty.press(pty::ENTER);
     shell.pty.expect_line("never closed");
     shell.pty.expect(PROMPT);
@@ -1699,7 +1902,7 @@ fn on_a_terminal_a_line_ending_in_a_backslash_continues_on_the_next() {
     assert_eq!(
         std::fs::read_to_string(state.join("icelatte/shell_history")).expect("the history"),
         format!(
-            "create-node --graph pm --type project title=TwoLines\nset-attr {node} title \"open\\\n"
+            "create node two_lines of type project in graph pm set title TwoLines\nset node {node} title \"open\\\n"
         )
     );
 }
@@ -1732,16 +1935,16 @@ fn on_a_terminal_the_prompt_names_the_transaction_and_the_timing_follows() {
     shell.pty.press(pty::ENTER);
     shell.pty.expect_line("Time: ");
     // The prompt names an open transaction, and one that failed.
-    shell.pty.type_text("txn begin");
+    shell.pty.type_text("begin txn");
     shell.pty.press(pty::ENTER);
     shell.pty.expect("icelatte(pm) (txn)> ");
     // A node that is not there: the kernel's refusal aborts the transaction.
     shell
         .pty
-        .type_text(&format!("delete-node {}", reference(99)));
+        .type_text(&format!("delete node {}", reference(99)));
     shell.pty.press(pty::ENTER);
     shell.pty.expect("icelatte(pm) (aborted)> ");
-    shell.pty.type_text("txn rollback");
+    shell.pty.type_text("rollback txn");
     shell.pty.press(pty::ENTER);
     shell.pty.expect(PROMPT);
     shell.pty.type_text(".timing off");
@@ -1781,7 +1984,7 @@ fn on_a_terminal_tables_have_a_rule_and_colour_unless_it_is_refused() {
     // Colour allowed: the header of a table in bold over a rule.
     let shell = TtyShell::spawn(&shell_args(&host_dir, "text", &[]), &[], true);
     shell.pty.expect(PROMPT);
-    shell.pty.type_text("watch sub --kinds struct");
+    shell.pty.type_text("watch kinds struct");
     shell.pty.press(pty::ENTER);
     shell.pty.expect_line("current_epoch");
     shell.pty.type_text(".watches");
@@ -1863,7 +2066,16 @@ fn through_a_pipe_the_shell_writes_what_it_wrote_before_the_theme() {
     let host_dir = base.path().join("host");
     std::fs::create_dir_all(&host_dir).expect("mkdir");
     setup_db(&host_dir);
-    let script = "watch sub --kinds struct\n.watches\n.timing on\n.theme color\n.theme\n.format json\n.theme\n.watches\n.quit\n";
+    let script = r#"watch kinds struct
+.watches
+.timing on
+.theme color
+.theme
+.format json
+.theme
+.watches
+.quit
+"#;
     let mut answers = Vec::new();
     for (extra, env) in [
         (vec![], vec![("NO_COLOR", "1")]),

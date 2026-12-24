@@ -6,7 +6,7 @@
 #   export ICELATTE_INIT_PASSWORD=change-me
 #   docker/up.sh up -d --wait
 #   docker/up.sh run --rm client status
-#   docker/up.sh run --rm client schema apply /work/schema.txt
+#   docker/up.sh run --rm client apply schema /work/schema.txt
 #   docker/up.sh run --rm client script /work/tour.txt
 #   docker/up.sh down
 #

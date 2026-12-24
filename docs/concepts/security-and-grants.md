@@ -15,14 +15,14 @@ Two questions are asked of every network connection, in order: *who is this* —
 A subject is a name in the key grammar — a lowercase letter, then lowercase letters, digits and underscores, up to 64 characters. Subjects are created out of band, on the Host's files, never over a connection:
 
 ```sh
-icelatte-cli --dir ./my-host user create alice        # asks for the password twice
-printf '%s\n' "$PASSWORD" | icelatte-cli --dir ./my-host user create alice --password-stdin
-icelatte-cli --dir ./my-host user list
-icelatte-cli --dir ./my-host user passwd alice
-icelatte-cli --dir ./my-host --db demo user drop alice
+icelatte-cli --dir ./my-host create user alice # asks for the password twice
+printf %s\n "$PASSWORD" | icelatte-cli --dir ./my-host --password-stdin create user alice
+icelatte-cli --dir ./my-host list users
+icelatte-cli --dir ./my-host set password for user alice
+icelatte-cli --dir ./my-host --db demo drop user alice
 ```
 
-The password is never an argument. Each subject's verifier is stored in the secrets file (`auth.verifier_path`), mode 0600, in the form PostgreSQL and libpq exchange; every change is one event of the security audit log, naming the subject and never a verifier. A missing secrets file named by `auth.verifier_path` is refused by both `icelatte serve` and `icelatte-cli user` — only `icelatte init` or `user create --secrets <file>` initializes a new secrets file. A subject that holds a grant cannot be dropped (`HAS_DEPENDENTS`) — revoke first; and because the check opens the database, it cannot run while a Host serves it.
+The password is never an argument. Each subject's verifier is stored in the secrets file (`auth.verifier_path`), mode 0600, in the form PostgreSQL and libpq exchange; every change is one event of the security audit log, naming the subject and never a verifier. A missing secrets file named by `auth.verifier_path` is refused by both `icelatte serve` and `icelatte-cli create user` — only `icelatte init`, or `create user <name>` with `--secrets <file>`, initializes a new secrets file. A subject that holds a grant cannot be dropped (`HAS_DEPENDENTS`) — revoke first; and because the check opens the database, it cannot run while a Host serves it.
 
 A running Host reloads `secrets.toml` and `identity.toml` dynamically when either file changes on disk (and on an admin `ReloadPolicyTable` call): a subject created, updated, or dropped takes effect for subsequent connections without a restart. A malformed, unreadable, or missing replacement leaves the previous verifiers and identity map in force and records a warning on the security audit channel.
 
@@ -85,10 +85,10 @@ role create writer invoke-action write-attribute
 ```
 
 ```sh
-icelatte-cli grant  --role writer --subject alice --target graph:pm
-icelatte-cli grant  --role writer --subject alice --target node:00000000-0000-4000-8000-000000000042
-icelatte-cli grant  --role owner  --subject alice --target database
-icelatte-cli revoke --role writer --subject alice --target graph:pm
+icelatte-cli grant writer to alice on graph pm
+icelatte-cli grant writer to alice on 00000000-0000-4000-8000-000000000042
+icelatte-cli grant owner to alice on database
+icelatte-cli revoke writer from alice on graph pm
 ```
 
 A grant is journaled with the schema of its database. Changing schemas and grants needs `administer` itself; the first subject `init` creates holds it on the first database, and every later subject starts with no right at all.

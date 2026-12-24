@@ -171,7 +171,7 @@ ignore them, and loses only what they carry:
 |---|---|
 | `files` | Every member of the bundle, sorted — the declaration of what it holds |
 | `features` | Every tracked feature (section 5.2), by id: `pages` (where it is documented), `markers` (`page`, and the `heading`'s id each marker precedes), `notices` (`page`, `since`) |
-| `grammar` | The keywords of the two languages of the tool — `icelatte-schema.verb`, `icelatte-schema.kind`, `icelatte-script.command`, `icelatte-script.txn`, each sorted — as `docs/grammar.json` holds them: generated from the tool's own tables by a test of the tool, never typed |
+| `grammar` | The keywords of the two languages of the tool — `icelatte-schema.verb`, `icelatte-schema.kind`, `icelatte-script.command`, `icelatte-script.txn`, `icelatte-script.introducer`, each sorted — as `docs/grammar.json` holds them: generated from the tool's own tables by a test of the tool, never typed. A command is two words where the verb has a noun (`create node`, `append cells`), joined by one space; the introducers are the words a sentence's slots are introduced by, reserved for the grammar (SPEC-02 §12.67 (8)) |
 
 `version` is what a page's documentation is; nothing in a page says "since
 which version" in this schema, but a notice does (section 5.2).

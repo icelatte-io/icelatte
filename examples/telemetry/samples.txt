@@ -1,16 +1,16 @@
-# The hosts are named by the references they were given: `00000000-0000-4000-8000-000000000001` is `web-1`,
-# `00000000-0000-4000-8000-000000000002` is `edge-1`.
-create-node --reference 00000000-0000-4000-8000-000000000001 --graph ops --type host hostname="web-1"
-append-rows 00000000-0000-4000-8000-000000000001 --set samples --rows "cpu=0.12,mem_mib=40;cpu=0.30,mem_mib=44;cpu=0.05,mem_mib=41,errors=1"
-read-node 00000000-0000-4000-8000-000000000001
-cursor --attr cpu
-cursor --key-type ordinal --attrs cpu,mem_mib,errors
-cursor --attr cpu --kernel latest
-cursor --attr cpu --kernel top:2:greatest
-cursor --attr cpu --kernel agg:avg
-cursor --attr errors --kernel agg:sum
-append-cells 00000000-0000-4000-8000-000000000001 cpu 0.9 0.7
-cursor --key-type ordinal --attrs cpu,mem_mib --where cpu=0.1..0.5
-create-node --reference 00000000-0000-4000-8000-000000000002 --graph ops --type probe hostname="edge-1"
-append-cells 00000000-0000-4000-8000-000000000002 latency_ms 1000000=42 1500000=55 2000000=38
-cursor --attr latency_ms
+# The hosts are named — `web_1` and `edge_1` — and given the references
+# `00000000-0000-4000-8000-000000000001` and `00000000-0000-4000-8000-000000000002`.
+create node web_1 of type host in graph ops with reference 00000000-0000-4000-8000-000000000001 set hostname 'web-1'
+append rows to /ops/web_1 in samples rows ( ( cpu 0.12, mem_mib 40 ), ( cpu 0.30, mem_mib 44 ), ( cpu 0.05, mem_mib 41, errors 1 ) )
+read node /ops/web_1
+cursor of column cpu
+cursor of key type ordinal showing cpu, mem_mib, errors
+cursor of column cpu with kernel latest
+cursor of column cpu with kernel top 2 greatest
+cursor of column cpu with kernel aggregate avg
+cursor of column errors with kernel aggregate sum
+append cells to /ops/web_1 cpu values ( 0.9, 0.7 )
+cursor of key type ordinal showing cpu, mem_mib where cpu from 0.1 to 0.5
+create node edge_1 of type probe in graph ops with reference 00000000-0000-4000-8000-000000000002 set hostname 'edge-1'
+append cells to /ops/edge_1 latency_ms for keys ( 1000000, 1500000, 2000000 ) values ( 42, 55, 38 )
+cursor of column latency_ms

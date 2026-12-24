@@ -431,7 +431,7 @@ fn the_portable_layout_init_then_serve_answers_a_wire_client() {
     );
     assert!(
         out.contains(&format!(
-            "icelatte-cli --dir {} user create <name>",
+            "icelatte-cli --dir {} create user <name>",
             data.display()
         )),
         "a second subject needs no --secrets: the configuration names the file: {out}"
@@ -543,7 +543,7 @@ fn a_user_layout_lives_by_the_xdg_directories_and_serve_needs_no_flag() {
     assert_eq!(field(&out, "socket"), socket.display().to_string(), "{out}");
     assert!(out.contains("to start:   icelatte serve\n"), "{out}");
     assert!(
-        out.contains("a second subject: icelatte-cli user create <name>"),
+        out.contains("a second subject: icelatte-cli create user <name>"),
         "{out}"
     );
     let config = parse_config(&text(&config_dir.join("config.toml"))).expect("config.toml parses");

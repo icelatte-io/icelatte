@@ -152,12 +152,12 @@ fn the_variable_is_read_too_and_the_flag_wins() {
     let plain = tool_in(
         &[],
         &dir,
-        &["--dir", "/nonexistent/icelatte-t513", "database", "list"],
+        &["--dir", "/nonexistent/icelatte-t513", "list", "databases"],
     );
     let empty = tool_in(
         &[("ICELATTE_URL", "")],
         &dir,
-        &["--dir", "/nonexistent/icelatte-t513", "database", "list"],
+        &["--dir", "/nonexistent/icelatte-t513", "list", "databases"],
     );
     assert_eq!(plain, empty);
     assert!(
@@ -203,33 +203,36 @@ fn mode_exclusivity_local_only_verbs_and_missing_inputs_are_refused_by_name() {
     // Local-only verbs refuse cleanly in client mode without opening a socket.
     for args in [
         &["--connect", conn, "verify"][..],
-        &["--connect", conn, "user", "list"][..],
-        &["--connect", conn, "audit", "verify", "/tmp/x"][..],
+        &["--connect", conn, "list", "users"][..],
+        &["--connect", conn, "verify", "audit", "/tmp/x"][..],
         &[
             "--connect",
             conn,
-            "database",
             "export",
+            "database",
             "demo",
-            "--to",
+            "to",
             "/tmp/x",
         ][..],
         &[
             "--connect",
             conn,
-            "database",
             "import",
+            "database",
             "demo",
-            "--from",
+            "from",
             "/tmp/x",
         ][..],
         &[
             "--connect",
             conn,
+            "rebuild",
             "database",
-            "rebuild-from-snapshot",
             "demo",
-            "--yes",
+            "from",
+            "snapshot",
+            "with",
+            "confirm",
         ][..],
     ] {
         let (code, out, err) = tool_in(&[], &dir, args);

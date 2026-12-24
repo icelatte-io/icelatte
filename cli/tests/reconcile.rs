@@ -87,7 +87,7 @@ fn fresh(label: &str) -> icelatte_tests::scratch::Scratch {
         HOSTS.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(host.path()).expect("mkdir");
-    let (code, _, err) = run(host.path(), &["database", "create", "pm"]);
+    let (code, _, err) = run(host.path(), &["create", "database", "pm"]);
     assert_eq!(code, 0, "create db: {err}");
     std::fs::write(host.path().join("spec.lschema"), SPEC).expect("the spec");
     std::fs::write(host.path().join("grown.lschema"), GROWN).expect("the grown spec");
@@ -126,7 +126,7 @@ fn an_empty_database_takes_the_whole_spec_and_a_converged_spec_is_in_sync() {
     // The plan: ten ops, all the catalog's to take, worded as a plan is.
     let (code, out, err) = run(
         host.path(),
-        &["schema", "reconcile", &spec, "--format", "verbose"],
+        &["reconcile", "schema", &spec, "in", "verbose"],
     );
     assert_eq!(code, 0, "{err}");
     assert!(
@@ -147,7 +147,15 @@ fn an_empty_database_takes_the_whole_spec_and_a_converged_spec_is_in_sync() {
     // Applied once: one txn, one epoch.
     let (code, out, err) = run(
         host.path(),
-        &["--format", "json", "schema", "reconcile", &spec, "--apply"],
+        &[
+            "--format",
+            "json",
+            "reconcile",
+            "schema",
+            &spec,
+            "with",
+            "apply",
+        ],
     );
     assert_eq!(code, 0, "{err}");
     let rows = json_lines(&out);
@@ -167,7 +175,15 @@ fn an_empty_database_takes_the_whole_spec_and_a_converged_spec_is_in_sync() {
     for _ in 0..2 {
         let (code, out, err) = run(
             host.path(),
-            &["--format", "json", "schema", "reconcile", &spec, "--apply"],
+            &[
+                "--format",
+                "json",
+                "reconcile",
+                "schema",
+                &spec,
+                "with",
+                "apply",
+            ],
         );
         assert_eq!(code, 0, "{err}");
         let rows = json_lines(&out);
@@ -183,7 +199,7 @@ fn an_empty_database_takes_the_whole_spec_and_a_converged_spec_is_in_sync() {
         );
         assert_eq!(epoch(host.path()), 1);
     }
-    let (code, out, err) = run(host.path(), &["schema", "reconcile", &spec]);
+    let (code, out, err) = run(host.path(), &["reconcile", "schema", &spec]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(
         out, "in sync: the catalog holds everything the spec declares\n\n",
@@ -193,7 +209,7 @@ fn an_empty_database_takes_the_whole_spec_and_a_converged_spec_is_in_sync() {
     let host = fresh("compact");
     let spec = host.path().join("spec.lschema");
     let spec = spec.display().to_string();
-    let (code, out, err) = run(host.path(), &["schema", "reconcile", &spec]);
+    let (code, out, err) = run(host.path(), &["reconcile", "schema", &spec]);
     assert_eq!(code, 0, "{err}");
     assert!(out.starts_with("reconcile: 10 op(s) to commit"), "{out}");
     assert!(
@@ -215,10 +231,11 @@ fn an_incremental_spec_compiles_the_least_ops_and_converges_in_one_apply() {
     let (code, _, err) = run(
         host.path(),
         &[
-            "schema",
             "reconcile",
+            "schema",
             &spec.display().to_string(),
-            "--apply",
+            "with",
+            "apply",
         ],
     );
     assert_eq!(code, 0, "{err}");
@@ -227,10 +244,10 @@ fn an_incremental_spec_compiles_the_least_ops_and_converges_in_one_apply() {
     let (code, out, err) = run(
         host.path(),
         &[
-            "schema",
             "reconcile",
+            "schema",
             &grown.display().to_string(),
-            "--format",
+            "in",
             "verbose",
         ],
     );
@@ -263,10 +280,11 @@ fn an_incremental_spec_compiles_the_least_ops_and_converges_in_one_apply() {
         &[
             "--format",
             "json",
-            "schema",
             "reconcile",
+            "schema",
             &grown.display().to_string(),
-            "--apply",
+            "with",
+            "apply",
         ],
     );
     assert_eq!(code, 0, "{err}");
@@ -279,10 +297,11 @@ fn an_incremental_spec_compiles_the_least_ops_and_converges_in_one_apply() {
     let (code, out, err) = run(
         host.path(),
         &[
-            "schema",
             "reconcile",
+            "schema",
             &grown.display().to_string(),
-            "--apply",
+            "with",
+            "apply",
         ],
     );
     assert_eq!(code, 0, "{err}");
@@ -292,7 +311,7 @@ fn an_incremental_spec_compiles_the_least_ops_and_converges_in_one_apply() {
     // (500 ms), and it says what the catalog holds beyond it.
     let (code, out, err) = run(
         host.path(),
-        &["schema", "reconcile", &spec.display().to_string()],
+        &["reconcile", "schema", &spec.display().to_string()],
     );
     assert_eq!(code, 0, "{err}");
     assert!(
@@ -321,10 +340,11 @@ fn an_incompatible_edit_refuses_the_whole_spec_and_nothing_is_committed() {
     let (code, _, err) = run(
         host.path(),
         &[
-            "schema",
             "reconcile",
+            "schema",
             &spec.display().to_string(),
-            "--apply",
+            "with",
+            "apply",
         ],
     );
     assert_eq!(code, 0, "{err}");
@@ -356,11 +376,12 @@ fn an_incompatible_edit_refuses_the_whole_spec_and_nothing_is_committed() {
     let (code, out, err) = run(
         host.path(),
         &[
-            "schema",
             "reconcile",
+            "schema",
             &edited,
-            "--apply",
-            "--format",
+            "with",
+            "apply",
+            "in",
             "verbose",
         ],
     );
@@ -399,7 +420,7 @@ fn an_incompatible_edit_refuses_the_whole_spec_and_nothing_is_committed() {
     // The same in JSON: a record per edit.
     let (code, out, err) = run(
         host.path(),
-        &["--format", "json", "schema", "reconcile", &edited],
+        &["--format", "json", "reconcile", "schema", &edited],
     );
     assert_eq!(code, 1, "{err}");
     let rows = json_lines(&out);
@@ -427,7 +448,10 @@ fn an_operation_in_a_spec_is_refused_at_its_line() {
         "spec.lschema",
         "graph create pm \"Project management\"\nattr remove title\n",
     );
-    let (code, out, err) = run(host.path(), &["schema", "reconcile", &spec, "--apply"]);
+    let (code, out, err) = run(
+        host.path(),
+        &["reconcile", "schema", &spec, "with", "apply"],
+    );
     assert_eq!(code, 2, "{err}");
     assert!(
         err.contains("line 2: `attr remove` is an operation, not a declaration: a spec says what the catalog should hold — operations belong to `schema apply`"),
@@ -445,10 +469,11 @@ fn what_the_spec_does_not_name_is_left_as_it_is_and_said() {
     let (code, _, err) = run(
         host.path(),
         &[
-            "schema",
             "reconcile",
+            "schema",
             &spec.display().to_string(),
-            "--apply",
+            "with",
+            "apply",
         ],
     );
     assert_eq!(code, 0, "{err}");
@@ -461,7 +486,15 @@ fn what_the_spec_does_not_name_is_left_as_it_is_and_said() {
     );
     let (code, out, err) = run(
         host.path(),
-        &["--format", "json", "schema", "reconcile", &small, "--apply"],
+        &[
+            "--format",
+            "json",
+            "reconcile",
+            "schema",
+            &small,
+            "with",
+            "apply",
+        ],
     );
     assert_eq!(code, 0, "{err}");
     let rows = json_lines(&out);
@@ -489,12 +522,15 @@ fn what_the_spec_does_not_name_is_left_as_it_is_and_said() {
     );
     assert_eq!(epoch(host.path()), 1);
     // The catalog still holds all of it.
-    let (code, out, err) = run(host.path(), &["schema", "dump"]);
+    let (code, out, err) = run(host.path(), &["dump", "schema"]);
     assert_eq!(code, 0, "{err}");
     for key in ["prio", "has_title", "project"] {
         assert!(out.contains(key), "{key}: {out}");
     }
-    let (code, out, _) = run(host.path(), &["schema", "reconcile", &small, "--explain"]);
+    let (code, out, _) = run(
+        host.path(),
+        &["reconcile", "schema", &small, "with", "explain"],
+    );
     assert!(
         code == 0 && out.contains("in sync: the catalog holds everything the spec declares"),
         "{out}"
@@ -513,10 +549,11 @@ fn a_field_the_spec_does_not_name_keeps_the_catalog_s_value() {
     let (code, _, err) = run(
         host.path(),
         &[
-            "schema",
             "reconcile",
+            "schema",
             &spec.display().to_string(),
-            "--apply",
+            "with",
+            "apply",
         ],
     );
     assert_eq!(code, 0, "{err}");
@@ -529,7 +566,15 @@ fn a_field_the_spec_does_not_name_keeps_the_catalog_s_value() {
     );
     let (code, out, err) = run(
         host.path(),
-        &["--format", "json", "schema", "reconcile", &quiet, "--apply"],
+        &[
+            "--format",
+            "json",
+            "reconcile",
+            "schema",
+            &quiet,
+            "with",
+            "apply",
+        ],
     );
     assert_eq!(code, 0, "{err}");
     let rows = json_lines(&out);
@@ -543,7 +588,7 @@ fn a_field_the_spec_does_not_name_keeps_the_catalog_s_value() {
     );
     let (code, out, err) = run(
         host.path(),
-        &["schema", "reconcile", &longer, "--format", "verbose"],
+        &["reconcile", "schema", &longer, "in", "verbose"],
     );
     assert_eq!(code, 0, "{err}");
     assert!(
@@ -563,7 +608,7 @@ fn a_field_the_spec_does_not_name_keeps_the_catalog_s_value() {
             "attr create title string --required",
         ),
     );
-    let (code, out, err) = run(host.path(), &["schema", "reconcile", &required]);
+    let (code, out, err) = run(host.path(), &["reconcile", "schema", &required]);
     assert_eq!(code, 1, "{err}");
     assert!(
         out.contains(
@@ -579,21 +624,24 @@ fn two_outputs_are_refused_by_name() {
     let host = fresh("usage");
     let spec = host.path().join("spec.lschema");
     let spec = spec.display().to_string();
-    let (code, _, err) = run(
-        host.path(),
-        &["schema", "reconcile", &spec, "--format", "terse"],
-    );
+    let (code, _, err) = run(host.path(), &["reconcile", "schema", &spec, "in", "terse"]);
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("it takes compact or verbose"), "{err}");
+    assert!(
+        err.contains("`in compact | verbose`: `terse` is not one of: compact | verbose"),
+        "{err}"
+    );
+    // A plan is explained or shaped, never asked for two ways at once: the
+    // sentence has no second way to write, and a shape nobody knows is refused.
     let (code, _, err) = run(
         host.path(),
         &[
-            "schema",
             "reconcile",
+            "schema",
             &spec,
-            "--format",
-            "compact",
-            "--explain",
+            "with",
+            "explain",
+            "in",
+            "terse",
         ],
     );
     assert_eq!(code, 2, "{err}");

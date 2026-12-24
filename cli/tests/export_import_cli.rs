@@ -157,8 +157,13 @@ impl Lab {
 
     /// `create-node --graph pm --type project title=P<i>`, `count` times.
     fn nodes(&self, name: &str, count: usize) -> String {
+        // A script of creations; a name is unique among siblings, so each
+        // takes its file's and its own number.
+        let stem = name.trim_end_matches(".txt");
         let lines: String = (0..count)
-            .map(|i| format!("create-node --graph pm --type project title=P{i}\n"))
+            .map(|i| {
+                format!("create node n{stem}_{i} of type project in graph pm set title 'P{i}'\n")
+            })
             .collect();
         self.write(name, &lines)
     }
@@ -182,8 +187,8 @@ fn replay(journal: &Path) -> (u64, u32, usize) {
 #[test]
 fn export_then_import_restores_the_database_whole() {
     let lab = Lab::new("round-trip");
-    lab.ok("", &["database", "create", "pm"]);
-    lab.ok("pm", &["schema", "apply", &lab.write("schema.txt", SCHEMA)]);
+    lab.ok("", &["create", "database", "pm"]);
+    lab.ok("pm", &["apply", "schema", &lab.write("schema.txt", SCHEMA)]);
 
     // Three rounds with a checkpoint between each: every checkpoint seals
     // a segment (SPEC-03 §6).
@@ -200,7 +205,7 @@ fn export_then_import_restores_the_database_whole() {
 
     // The standing before the export: the registry's view of the MANIFEST,
     // and the open database's last LSN.
-    let standing = lab.record("", &["database", "status", "pm"]);
+    let standing = lab.record("", &["status", "of", "database", "pm"]);
     let live = lab.record("pm", &["status"]);
     let (generation, snapshot, parts) = (
         standing["generation"].as_u64().expect("generation"),
@@ -214,7 +219,7 @@ fn export_then_import_restores_the_database_whole() {
 
     // The export: one more checkpoint, then everything.
     let export = lab.path("export");
-    let exported = lab.record("", &["database", "export", "pm", "--to", &export]);
+    let exported = lab.record("", &["export", "database", "pm", "to", &export]);
     assert_eq!(exported["key"], "pm");
     assert_eq!(exported["database_id"], 1);
     assert_eq!(
@@ -262,13 +267,7 @@ fn export_then_import_restores_the_database_whole() {
     // In text, the same facts.
     let text = lab.ok(
         "",
-        &[
-            "database",
-            "export",
-            "pm",
-            "--to",
-            &lab.path("export-again"),
-        ],
+        &["export", "database", "pm", "to", &lab.path("export-again")],
     );
     assert!(
         text.starts_with("key          pm\ndatabase_id  1\n"),
@@ -278,7 +277,7 @@ fn export_then_import_restores_the_database_whole() {
 
     // Into another Host: verified, restored, registered under its own id.
     let other = Lab::new("other-host");
-    let imported = other.record("", &["database", "import", "pm", "--from", &export]);
+    let imported = other.record("", &["import", "database", "pm", "from", &export]);
     for field in [
         "key",
         "database_id",
@@ -305,26 +304,26 @@ fn export_then_import_restores_the_database_whole() {
     let imported_text = text_host.ok(
         "",
         &[
-            "--format", "text", "database", "import", "pm", "--from", &export,
+            "--format", "text", "import", "database", "pm", "from", &export,
         ],
     );
     assert!(
         imported_text.contains("served       when the Host next starts\n"),
         "{imported_text}"
     );
-    let listed = other.ok("", &["--format", "json", "database", "list"]);
+    let listed = other.ok("", &["--format", "json", "list", "databases"]);
     assert_eq!(
         json(listed.lines().next().expect("a row")),
         serde_json::json!({"key": "pm", "database_id": 1, "path": "pm", "present": true})
     );
     assert_eq!(listed.lines().count(), 1);
-    let next = other.record("", &["database", "create", "ops"]);
+    let next = other.record("", &["create", "database", "ops"]);
     assert_eq!(next["database_id"], 2, "nothing is reissued");
 
     // The restored database lives — its schema came with it: it writes on
     // from the last LSN, and its replay identity is its own from then on.
     let script = (0..2)
-        .map(|i| format!("create-node --graph pm --type project title=R{i}\n"))
+        .map(|i| format!("create node r{i} of type project in graph pm set title 'R{i}'\n"))
         .collect::<String>();
     other.ok("pm", &["script", &other.write("4.txt", &script)]);
     let after = other.record("pm", &["status"]);
@@ -346,23 +345,26 @@ fn export_then_import_restores_the_database_whole() {
 fn export_and_import_refuse_by_name_through_the_binary() {
     let lab = Lab::new("refusals");
     // Usage: the flags each verb needs, and one it does not take.
-    let stderr = lab.fails("", 2, &["database", "export", "pm"]);
-    assert!(stderr.contains("needs --to <dir>"), "{stderr}");
-    let stderr = lab.fails("", 2, &["database", "import", "pm"]);
-    assert!(stderr.contains("needs --from <dir>"), "{stderr}");
-    let stderr = lab.fails("", 2, &["database", "export", "pm", "--from", "x"]);
-    assert!(stderr.contains("unknown flag `--from`"), "{stderr}");
+    let stderr = lab.fails("", 2, &["export", "database", "pm"]);
+    assert!(stderr.contains("`to <dir>` is missing"), "{stderr}");
+    let stderr = lab.fails("", 2, &["import", "database", "pm"]);
+    assert!(stderr.contains("`from <dir>` is missing"), "{stderr}");
+    let stderr = lab.fails("", 2, &["export", "database", "pm", "from", "x"]);
+    assert!(
+        stderr.contains("`to <dir>` is missing — it comes before `from`"),
+        "{stderr}"
+    );
 
     // An unknown key.
     let stderr = lab.fails(
         "",
         1,
-        &["database", "export", "nosuch", "--to", &lab.path("x")],
+        &["export", "database", "nosuch", "to", &lab.path("x")],
     );
     assert!(stderr.contains("unknown database `nosuch`"), "{stderr}");
 
-    lab.ok("", &["database", "create", "pm"]);
-    lab.ok("pm", &["schema", "apply", &lab.write("schema.txt", SCHEMA)]);
+    lab.ok("", &["create", "database", "pm"]);
+    lab.ok("pm", &["apply", "schema", &lab.write("schema.txt", SCHEMA)]);
     lab.ok("pm", &["script", &lab.nodes("1.txt", 2)]);
     let before = lab.record("pm", &["status"]);
 
@@ -373,7 +375,7 @@ fn export_and_import_refuse_by_name_through_the_binary() {
     let stderr = lab.fails(
         "",
         1,
-        &["database", "export", "pm", "--to", &lab.path("taken")],
+        &["export", "database", "pm", "to", &lab.path("taken")],
     );
     assert!(stderr.contains("an export never overwrites"), "{stderr}");
     assert_eq!(files_under(&taken), vec!["keep".to_string()]);
@@ -384,12 +386,12 @@ fn export_and_import_refuse_by_name_through_the_binary() {
     );
 
     let export = lab.path("export");
-    lab.record("", &["database", "export", "pm", "--to", &export]);
+    lab.record("", &["export", "database", "pm", "to", &export]);
 
     // Not an export.
     let empty = lab.path("empty");
     std::fs::create_dir_all(&empty).expect("dir");
-    let stderr = lab.fails("", 1, &["database", "import", "restored", "--from", &empty]);
+    let stderr = lab.fails("", 1, &["import", "database", "restored", "from", &empty]);
     assert!(stderr.contains("not an export"), "{stderr}");
 
     // A damaged one: the file and what differs.
@@ -405,11 +407,7 @@ fn export_and_import_refuse_by_name_through_the_binary() {
     let mut bytes = std::fs::read(&path).expect("part");
     bytes[0] ^= 0x20;
     std::fs::write(&path, &bytes).expect("part");
-    let stderr = lab.fails(
-        "",
-        1,
-        &["database", "import", "restored", "--from", &damaged],
-    );
+    let stderr = lab.fails("", 1, &["import", "database", "restored", "from", &damaged]);
     assert!(
         stderr.contains(&format!("export {damaged}: {}: CRC32C", part.path)),
         "{stderr}"
@@ -423,7 +421,7 @@ fn export_and_import_refuse_by_name_through_the_binary() {
         "nothing was copied or registered"
     );
     assert_eq!(
-        lab.ok("", &["database", "list"]),
+        lab.ok("", &["list", "databases"]),
         "key  database_id  path  present\npm   1            pm    true\n",
         "only the source is registered: nothing by the refused imports"
     );
@@ -431,18 +429,18 @@ fn export_and_import_refuse_by_name_through_the_binary() {
 
     // The same Host holds the export's database: another key is refused —
     // the id is `pm`'s — and `pm` itself is never replaced.
-    let stderr = lab.fails("", 1, &["database", "import", "copy", "--from", &export]);
+    let stderr = lab.fails("", 1, &["import", "database", "copy", "from", &export]);
     assert!(
         stderr.contains("database `pm` holds id 1; the export is of that database"),
         "{stderr}"
     );
-    let stderr = lab.fails("", 1, &["database", "import", "pm", "--from", &export]);
+    let stderr = lab.fails("", 1, &["import", "database", "pm", "from", &export]);
     assert!(
         stderr.contains("a restore never replaces a database"),
         "{stderr}"
     );
     assert_eq!(
-        lab.ok("", &["database", "list"]),
+        lab.ok("", &["list", "databases"]),
         "key  database_id  path  present\npm   1            pm    true\n",
     );
     assert!(!lab.host.join("copy").exists());
@@ -454,11 +452,11 @@ fn the_binary_lists_the_new_verbs_in_its_usage() {
     let (code, stdout, _) = run(&["--help".to_string()]);
     assert_eq!(code, 0);
     assert!(
-        stdout.contains("database export <key> --to <dir>"),
+        stdout.contains("export database <key> to <dir>"),
         "{stdout}"
     );
     assert!(
-        stdout.contains("database import <key> --from <dir>"),
+        stdout.contains("import database <key> from <dir>"),
         "{stdout}"
     );
 }

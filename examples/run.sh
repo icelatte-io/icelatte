@@ -90,14 +90,14 @@ on() {
 
 # `fresh KEY`: a database nothing holds, served at once.
 fresh() {
-    on demo database create "$1" > /dev/null
+    on demo create database "$1" > /dev/null
 }
 
 echo "==> 3. The workflow tutorial: a guard, an aggregation, a derived state"
 fresh workflow
-on workflow schema plan "$HERE/workflow/schema.txt" > "$WORK/plan.out"
+on workflow plan schema "$HERE/workflow/schema.txt" > "$WORK/plan.out"
 lacks ' false ' "$WORK/plan.out"
-on workflow schema apply "$HERE/workflow/schema.txt" > /dev/null
+on workflow apply schema "$HERE/workflow/schema.txt" > /dev/null
 on workflow script "$HERE/workflow/tasks.txt" > "$WORK/workflow.out"
 has '^unmet_rule     settle      requirement `all_tasks_done` unmet for transition `settle`$' "$WORK/workflow.out"
 has '^pending_guard  settle      guard pending for `settle`: source 00000000-0000-4000-8000-000000000002 must reach `done`$' "$WORK/workflow.out"
@@ -108,7 +108,7 @@ has 'guard_fired +guard fired `settle` active → closed +guard$' "$WORK/workflo
 
 echo "==> 4. The workflow tutorial: a deadline fires by itself"
 fresh deadline
-on deadline schema apply "$HERE/workflow/deadline-schema.txt" > /dev/null
+on deadline apply schema "$HERE/workflow/deadline-schema.txt" > /dev/null
 on deadline script "$HERE/workflow/deadline-create.txt" > "$WORK/deadline-create.out"
 has '^state   open$' "$WORK/deadline-create.out"
 sleep 3
@@ -118,7 +118,7 @@ has 'deadline_fired  `kickoff`'"'"'s deadline fired `overdue` open → overdue  
 
 echo "==> 5. The telemetry tutorial: vectors, aligned cursors, kernels"
 fresh telemetry
-on telemetry schema apply "$HERE/telemetry/schema.txt" > /dev/null
+on telemetry apply schema "$HERE/telemetry/schema.txt" > /dev/null
 on telemetry script "$HERE/telemetry/samples.txt" > "$WORK/telemetry.out"
 has '^cpu      3      0        2       0:0.12 1:0.3 2:0.05  0:0.12 1:0.3 2:0.05$' "$WORK/telemetry.out"
 # The last sample (0.05) is listed three times — the column cursor, `latest`,

@@ -197,6 +197,7 @@ pub fn unquote(text: &str) -> Result<String, ValueError> {
         return words
             .into_iter()
             .next()
+            .map(|word| crate::syntax::string(&word).into_owned())
             .ok_or_else(|| ValueError(format!("`{text}` is not a quoted string")));
     }
     Ok(text.to_string())

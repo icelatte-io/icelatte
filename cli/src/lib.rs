@@ -3,7 +3,8 @@
 //! one implementation).
 //!
 //! - [`syntax`] — words of a script line.
-//! - [`args`] — flags of one command.
+//! - [`sentence`] — the grammar of a command line: a verb and its slots.
+//! - [`args`] — flags of one command, as the handlers of the frames read them.
 //! - [`output`] — aligned text and JSON Lines.
 //! - [`lineedit`] — line editing on a terminal.
 //! - [`planner`] — what a schema plan does, and the way out of a refusal.
@@ -14,5 +15,6 @@ pub mod lineedit;
 pub mod output;
 pub mod planner;
 pub mod present;
+pub mod sentence;
 pub mod syntax;
 pub mod value;

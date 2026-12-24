@@ -225,7 +225,7 @@ pub fn init(config: &LoggingConfig) -> Result<(), LoggingError> {
 /// Write out what is still in flight before the process ends. The file
 /// writer is non-blocking and its worker guard lives in a static — and a
 /// static is never dropped — so without this the last lines of a one-shot
-/// command died with it: found by T-521, when 16 of 20 `user create` left
+/// command died with it: found by T-521, when 16 of 20 `create user` left
 /// the day's file empty. Dropping the guard flushes and joins the worker;
 /// a second call does nothing, and stderr needs none.
 pub fn flush() -> Result<(), LoggingError> {

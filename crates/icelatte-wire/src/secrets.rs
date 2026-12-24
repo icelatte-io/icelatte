@@ -190,7 +190,7 @@ impl SecretsFile {
 
     /// Load a secrets file a subject is about to be added to, where the
     /// file may be new: an absent file is an empty one, and the first
-    /// subject makes it. The one caller is `user create` on a path named
+    /// subject makes it. The one caller is `create user` on a path named
     /// explicitly on the command line — a configuration never leads here.
     pub fn load_or_empty(path: &Path) -> Result<Self, SecretsError> {
         match fs::read_to_string(path) {

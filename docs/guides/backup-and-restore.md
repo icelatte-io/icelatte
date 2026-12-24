@@ -7,12 +7,12 @@ category: guides
 
 # Backup and restore
 
-An IcelatteDB backup is a consistent copy of a database's files, not a logical dump. It is taken with `database export`, restored with `database import`, and it carries the whole history: nothing is left out of it in this version. Both commands work on the Host's files, in the embedded mode.
+An IcelatteDB backup is a consistent copy of a database's files, not a logical dump. It is taken with `export database`, restored with `import database`, and it carries the whole history: nothing is left out of it in this version. Both commands work on the Host's files, in the embedded mode.
 
 ## Export: take a backup
 
 ```sh
-icelatte-cli --dir ./my-host database export demo --to ./backup
+icelatte-cli --dir ./my-host export database demo to ./backup
 ```
 
 ```text
@@ -55,12 +55,12 @@ verified  true
 ## Import: restore
 
 ```sh
-icelatte-cli --dir ./restore --profile dev database import demo --from ./backup
+icelatte-cli --dir ./restore --profile dev import database demo from ./backup
 ```
 
 The restore does not trust the backup: `import` verifies the export whole — `EXPORT`, every file's length and checksum, and nothing the list does not name — copies it under the database's key, opens it once and finds it to be what `EXPORT` says, and **only then registers it**: a registered database always opens. The command then verifies the restored database the way `verify` does and answers with the state tag, the last committed log sequence number and `verified: true`.
 
-What is restored keeps the export's **own database id** — it is the database that id was issued to — and a following `database create` takes the next id.
+What is restored keeps the export's **own database id** — it is the database that id was issued to — and a following `create database` takes the next id.
 
 Refused by name, with nothing copied or registered:
 
@@ -79,7 +79,7 @@ A database lost after its registration restores under its own key with its own i
 A database whose journal holds a damaged record inside committed data refuses to start: the journal is the authority, and corruption in it is never repaired in silence. The operator's override is a rebuild from the last good snapshot:
 
 ```sh
-icelatte-cli --dir ./my-host database rebuild-from-snapshot demo --yes
+icelatte-cli --dir ./my-host rebuild database demo from snapshot with confirm
 ```
 
 It recovers the last good snapshot and its parts, moves the journal segments from that checkpoint's rotation on — intact — to `journal/quarantine/`, and reports the log sequence numbers that were lost: every transaction committed after that snapshot. Nothing is deleted. Without `--yes` it refuses; it also refuses when the snapshot's own parts are damaged, or when the damage lies before the snapshot — then the export of a backup is the way back.

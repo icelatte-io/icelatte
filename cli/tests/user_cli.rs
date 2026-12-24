@@ -1,4 +1,4 @@
-//! SPEC-02 §12.15 through the REAL binary — `user create|passwd|drop|list`:
+//! SPEC-02 §12.15 through the REAL binary — `create user`, `set password for user`, `drop user`, `list users`:
 //! the secrets file, the refusals, the audit events.
 //!
 //! - a created subject is a verifier at mode 0600; a second one is
@@ -128,7 +128,7 @@ fn create_list_passwd_drop_through_the_binary() {
     };
 
     let text = ok(
-        &with(&["user", "create", "alice", "--password-stdin"]),
+        &with(&["--password-stdin", "create", "user", "alice"]),
         "s3cret pw\n",
     );
     assert_eq!(text, format!("subject  alice\npath     {s}\n"));
@@ -140,7 +140,7 @@ fn create_list_passwd_drop_through_the_binary() {
 
     let stderr = fails(
         1,
-        &with(&["user", "create", "alice", "--password-stdin"]),
+        &with(&["--password-stdin", "create", "user", "alice"]),
         "other\n",
     );
     assert!(
@@ -153,9 +153,9 @@ fn create_list_passwd_drop_through_the_binary() {
         "nothing changed"
     );
 
-    ok(&with(&["user", "create", "bob", "--password-stdin"]), "b\n");
-    assert_eq!(ok(&with(&["user", "list"]), ""), "subject\nalice\nbob\n");
-    let listed = ok(&with(&["--format", "json", "user", "list"]), "");
+    ok(&with(&["--password-stdin", "create", "user", "bob"]), "b\n");
+    assert_eq!(ok(&with(&["list", "users"]), ""), "subject\nalice\nbob\n");
+    let listed = ok(&with(&["--format", "json", "list", "users"]), "");
     let names: Vec<String> = listed
         .lines()
         .map(|line| json(line)["subject"].as_str().expect("subject").to_string())
@@ -163,7 +163,14 @@ fn create_list_passwd_drop_through_the_binary() {
     assert_eq!(names, ["alice", "bob"]);
 
     let text = ok(
-        &with(&["user", "passwd", "alice", "--password-stdin"]),
+        &with(&[
+            "--password-stdin",
+            "set",
+            "password",
+            "for",
+            "user",
+            "alice",
+        ]),
         "a new pw\n",
     );
     assert_eq!(text, "subject  alice\n");
@@ -176,7 +183,14 @@ fn create_list_passwd_drop_through_the_binary() {
 
     let stderr = fails(
         1,
-        &with(&["user", "passwd", "nobody", "--password-stdin"]),
+        &with(&[
+            "--password-stdin",
+            "set",
+            "password",
+            "for",
+            "user",
+            "nobody",
+        ]),
         "x\n",
     );
     assert!(
@@ -184,19 +198,19 @@ fn create_list_passwd_drop_through_the_binary() {
         "names what exists: {stderr}"
     );
 
-    fails(2, &with(&["user", "drop", "alice"]), "");
+    fails(2, &with(&["drop", "user", "alice"]), "");
     let host = temp("host");
     let h = host.to_str().expect("utf8");
-    ok(&with(&["--host", h, "database", "create", "pm"]), "");
+    ok(&with(&["--host", h, "create", "database", "pm"]), "");
 
     let text = ok(
-        &with(&["--host", h, "--db", "pm", "user", "drop", "alice"]),
+        &with(&["--host", h, "--db", "pm", "drop", "user", "alice"]),
         "",
     );
     assert_eq!(text, "subject  alice\ndropped  true\n");
-    assert_eq!(ok(&with(&["user", "list"]), ""), "subject\nbob\n");
+    assert_eq!(ok(&with(&["list", "users"]), ""), "subject\nbob\n");
 
-    let stderr = fails(2, &argv(&["--secrets", s, "user", "list"]), "");
+    let stderr = fails(2, &argv(&["--secrets", s, "list", "users"]), "");
     assert!(
         stderr.contains("no configuration found") && stderr.contains("icelatte init"),
         "{stderr}"
@@ -218,10 +232,10 @@ fn drop_is_refused_while_the_subject_holds_a_grant() {
             "dev",
             "--secrets",
             s,
-            "user",
-            "create",
-            "alice",
             "--password-stdin",
+            "create",
+            "user",
+            "alice",
         ],
         "pw\n",
     );
@@ -233,8 +247,8 @@ fn drop_is_refused_while_the_subject_holds_a_grant() {
             "dev",
             "--secrets",
             s,
-            "database",
             "create",
+            "database",
             "pm",
         ],
         "",
@@ -296,8 +310,8 @@ fn drop_is_refused_while_the_subject_holds_a_grant() {
             s,
             "--db",
             "pm",
-            "user",
             "drop",
+            "user",
             "alice",
         ],
         "",
@@ -336,15 +350,15 @@ fn drop_is_refused_while_the_subject_holds_a_grant() {
             s,
             "--db",
             "pm",
-            "user",
             "drop",
+            "user",
             "alice",
         ],
         "",
     );
     assert_eq!(
         ok(
-            &argv(&["--profile", "dev", "--secrets", s, "user", "list"]),
+            &argv(&["--profile", "dev", "--secrets", s, "list", "users"]),
             ""
         ),
         "",
@@ -375,7 +389,7 @@ fn audit_events_name_the_subject_and_never_a_verifier() {
     let all = |stdout: &str, stderr: &str| format!("{stdout}\n{stderr}");
 
     let (code, stdout, stderr) = run(
-        &with(&["user", "create", "alice", "--password-stdin"]),
+        &with(&["--password-stdin", "create", "user", "alice"]),
         "s3cret pw\n",
     );
     assert_eq!(code, 0, "{stderr}");
@@ -396,7 +410,14 @@ fn audit_events_name_the_subject_and_never_a_verifier() {
     }
 
     let (code, stdout, stderr) = run(
-        &with(&["user", "passwd", "alice", "--password-stdin"]),
+        &with(&[
+            "--password-stdin",
+            "set",
+            "password",
+            "for",
+            "user",
+            "alice",
+        ]),
         "new pw\n",
     );
     assert_eq!(code, 0, "{stderr}");
@@ -422,14 +443,14 @@ fn audit_events_name_the_subject_and_never_a_verifier() {
             "laptop",
             "--secrets",
             s,
-            "database",
             "create",
+            "database",
             "pm",
         ],
         "",
     );
     let (code, stdout, stderr) = run(
-        &with(&["--host", h, "--db", "pm", "user", "drop", "alice"]),
+        &with(&["--host", h, "--db", "pm", "drop", "user", "alice"]),
         "",
     );
     assert_eq!(code, 0, "{stderr}");
@@ -459,15 +480,19 @@ fn a_password_never_rides_an_argument() {
             "dev",
             "--secrets",
             s,
-            "user",
             "create",
+            "user",
             "bob",
-            "--password",
+            "with",
+            "password",
             "hunter2",
         ],
         "",
     );
-    assert!(stderr.contains("unknown flag `--password`"), "{stderr}");
+    assert!(
+        stderr.contains("`with` `password` `hunter2`: unknown here"),
+        "{stderr}"
+    );
     fails(
         2,
         &[
@@ -475,8 +500,8 @@ fn a_password_never_rides_an_argument() {
             "dev",
             "--secrets",
             s,
-            "user",
             "create",
+            "user",
             "bob",
             "hunter2",
         ],
@@ -484,22 +509,10 @@ fn a_password_never_rides_an_argument() {
     );
     let stderr = fails(
         2,
-        &["--profile", "dev", "--secrets", s, "user", "create"],
+        &["--profile", "dev", "--secrets", s, "create", "user"],
         "",
     );
-    assert!(stderr.contains("missing subject name"), "{stderr}");
-    let stderr = fails(
-        2,
-        &["--profile", "dev", "--secrets", s, "user", "bogus", "x"],
-        "",
-    );
-    assert!(stderr.contains("unknown user subcommand"), "{stderr}");
-    let stderr = fails(
-        2,
-        &["--profile", "dev", "--secrets", s, "user", "list", "x"],
-        "",
-    );
-    assert!(stderr.contains("unexpected argument"), "{stderr}");
+    assert!(stderr.contains("<name> is missing"), "{stderr}");
     let stderr = fails(
         2,
         &[
@@ -507,10 +520,31 @@ fn a_password_never_rides_an_argument() {
             "dev",
             "--secrets",
             s,
+            "drop",
             "user",
-            "create",
-            "bob",
+            "bogus",
+            "x",
+        ],
+        "",
+    );
+    assert!(stderr.contains("`x`: unknown here"), "{stderr}");
+    let stderr = fails(
+        2,
+        &["--profile", "dev", "--secrets", s, "list", "users", "x"],
+        "",
+    );
+    assert!(stderr.contains("`x`: unknown here"), "{stderr}");
+    let stderr = fails(
+        2,
+        &[
+            "--profile",
+            "dev",
+            "--secrets",
+            s,
             "--password-stdin",
+            "create",
+            "user",
+            "bob",
         ],
         "",
     );
@@ -534,10 +568,10 @@ fn a_secrets_file_readable_by_others_is_refused() {
             "dev",
             "--secrets",
             s,
-            "user",
-            "create",
-            "alice",
             "--password-stdin",
+            "create",
+            "user",
+            "alice",
         ],
         "pw\n",
     );
@@ -547,7 +581,7 @@ fn a_secrets_file_readable_by_others_is_refused() {
     std::fs::set_permissions(&secrets, perms).expect("chmod");
     let stderr = fails(
         1,
-        &argv(&["--profile", "dev", "--secrets", s, "user", "list"]),
+        &argv(&["--profile", "dev", "--secrets", s, "list", "users"]),
         "",
     );
     assert!(stderr.contains("it must be 0600"), "{stderr}");
@@ -558,10 +592,10 @@ fn a_secrets_file_readable_by_others_is_refused() {
             "dev",
             "--secrets",
             s,
-            "user",
-            "create",
-            "bob",
             "--password-stdin",
+            "create",
+            "user",
+            "bob",
         ],
         "pw\n",
     );
@@ -576,14 +610,14 @@ fn kernel_events_go_to_stderr_as_json_lines() {
     let h = host.to_str().expect("utf8");
     let (code, stdout, stderr) = run(
         &argv(&[
+            "--format",
+            "json",
             "--host",
             h,
             "--profile",
             "laptop",
-            "--format",
-            "json",
-            "database",
             "create",
+            "database",
             "pm",
         ]),
         "",
@@ -626,8 +660,15 @@ fn a_subject_s_name_is_a_key() {
         "bob@example",
         "7even",
     ] {
-        for verb in ["create", "passwd", "drop"] {
-            let stderr = fails(2, &with(&["user", verb, name, "--password-stdin"]), "pw\n");
+        for (verb, words, password) in [
+            ("create", vec!["create", "user", name], true),
+            ("passwd", vec!["set", "password", "for", "user", name], true),
+            ("drop", vec!["drop", "user", name], false),
+        ] {
+            // The password's source is a leading flag; `drop user` takes none.
+            let mut args = with(if password { &["--password-stdin"] } else { &[] });
+            args.extend(words.iter().map(|w| w.to_string()));
+            let stderr = fails(2, &args, "pw\n");
             assert!(
                 stderr.contains(&format!("`{name}` is not a valid subject name"))
                     && stderr.contains("a subject's name is a key"),
@@ -648,11 +689,11 @@ fn a_subject_s_name_is_a_key() {
 
     // Keys are subjects: every rule of the grammar, at both ends.
     for name in ["a", "agent_7", "u7", "timer"] {
-        let text = ok(&with(&["user", "create", name, "--password-stdin"]), "pw\n");
+        let text = ok(&with(&["--password-stdin", "create", "user", name]), "pw\n");
         assert_eq!(text, format!("subject  {name}\npath     {s}\n"), "{name}");
     }
     assert_eq!(
-        ok(&with(&["user", "list"]), ""),
+        ok(&with(&["list", "users"]), ""),
         "subject\na\nagent_7\ntimer\nu7\n"
     );
 }
@@ -689,15 +730,15 @@ fn t422_missing_secrets_refuses_without_split_brain() {
     let missing_s = expected_missing.display().to_string();
 
     for (args, stdin) in [
-        (vec!["--config", cfg_s, "user", "list"], ""),
+        (vec!["--config", cfg_s, "list", "users"], ""),
         (
             vec![
                 "--config",
                 cfg_s,
-                "user",
+                "--password-stdin",
                 "create",
+                "user",
                 "bob",
-                "--password-stdin",
             ],
             "pw\n",
         ),
@@ -705,15 +746,17 @@ fn t422_missing_secrets_refuses_without_split_brain() {
             vec![
                 "--config",
                 cfg_s,
-                "user",
-                "passwd",
-                "bob",
                 "--password-stdin",
+                "set",
+                "password",
+                "for",
+                "user",
+                "bob",
             ],
             "pw\n",
         ),
         (
-            vec!["--config", cfg_s, "--db", "demo", "user", "drop", "bob"],
+            vec!["--config", cfg_s, "--db", "demo", "drop", "user", "bob"],
             "",
         ),
     ] {
@@ -732,7 +775,7 @@ fn t422_missing_secrets_refuses_without_split_brain() {
     let explicit_s = explicit.to_str().expect("utf8");
     for (args, stdin) in [
         (
-            vec!["--config", cfg_s, "--secrets", explicit_s, "user", "list"],
+            vec!["--config", cfg_s, "--secrets", explicit_s, "list", "users"],
             "",
         ),
         (
@@ -741,10 +784,12 @@ fn t422_missing_secrets_refuses_without_split_brain() {
                 cfg_s,
                 "--secrets",
                 explicit_s,
-                "user",
-                "passwd",
-                "bob",
                 "--password-stdin",
+                "set",
+                "password",
+                "for",
+                "user",
+                "bob",
             ],
             "pw\n",
         ),
@@ -756,8 +801,8 @@ fn t422_missing_secrets_refuses_without_split_brain() {
                 explicit_s,
                 "--db",
                 "demo",
-                "user",
                 "drop",
+                "user",
                 "bob",
             ],
             "",
@@ -776,10 +821,10 @@ fn t422_missing_secrets_refuses_without_split_brain() {
             cfg_s,
             "--secrets",
             explicit_s,
-            "user",
-            "create",
-            "bob",
             "--password-stdin",
+            "create",
+            "user",
+            "bob",
         ],
         "pw\n",
     );
@@ -789,7 +834,7 @@ fn t422_missing_secrets_refuses_without_split_brain() {
     );
     assert_eq!(
         ok(
-            &["--config", cfg_s, "--secrets", explicit_s, "user", "list"],
+            &["--config", cfg_s, "--secrets", explicit_s, "list", "users"],
             ""
         ),
         "subject\nbob\n"

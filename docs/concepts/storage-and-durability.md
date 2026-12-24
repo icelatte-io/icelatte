@@ -43,7 +43,7 @@ There is **one writer per database**. A database is opened by one process at a t
 
 ## Time travel and its bound
 
-A read sees the database as of one moment: the last commit it looked at. `snapshot --at-epoch <lsn>` reads an earlier moment.
+A read sees the database as of one moment: the last commit it looked at. `snapshot … at epoch <lsn>` reads an earlier moment.
 
 **The oldest readable epoch is the last checkpoint's.** A checkpoint is a fold of everything before it into files that hold the present, not the past; an epoch older than it is refused, and the message names the oldest readable one. Without a checkpoint, every epoch of the journal is readable. A workload that needs a long reach into the past takes its checkpoints deliberately.
 
@@ -56,8 +56,8 @@ A read sees the database as of one moment: the last commit it looked at. `snapsh
 A backup is a consistent copy of the files, not a logical dump:
 
 ```sh
-icelatte-cli --dir ./my-host database export demo --to ./backup
-icelatte-cli --dir ./restore --profile dev database import demo --from ./backup
+icelatte-cli --dir ./my-host export database demo to ./backup
+icelatte-cli --dir ./restore --profile dev import database demo from ./backup
 ```
 
 `export` takes one checkpoint, then copies the database's live file set — the manifest, the snapshot, every part and every journal segment — beside a list of those files with their lengths and checksums. `import` verifies the list whole, copies, opens the copy and finds it to be what the list says, registers the database — and then verifies the restored database the way `verify` does. A restore never replaces an existing database.

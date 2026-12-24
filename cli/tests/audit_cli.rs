@@ -127,11 +127,11 @@ fn export_then_verify_through_the_binary() {
     let record = ok_json(&[
         "--format",
         "json",
-        "audit",
         "export",
-        "--log",
+        "audit",
+        "from",
         &path(&log),
-        "--to",
+        "to",
         &path(&export),
     ]);
     for (field, meant) in [
@@ -153,7 +153,7 @@ fn export_then_verify_through_the_binary() {
         "no temporary is left"
     );
 
-    let verified = ok_json(&["--format", "json", "audit", "verify", &path(&export)]);
+    let verified = ok_json(&["--format", "json", "verify", "audit", &path(&export)]);
     for field in ["records", "digest", "first", "last"] {
         assert_eq!(verified[field], record[field], "{field}: {verified}");
     }
@@ -161,7 +161,7 @@ fn export_then_verify_through_the_binary() {
     assert_eq!(verified["path"], path(&export));
 
     // In text, the same facts.
-    let (code, stdout, _) = run(&["audit", "verify", &path(&export)], "");
+    let (code, stdout, _) = run(&["verify", "audit", &path(&export)], "");
     assert_eq!(code, 0);
     assert_eq!(
         stdout,
@@ -175,7 +175,7 @@ fn export_then_verify_through_the_binary() {
     // A subject rewritten: refused, and the refusal carries both digests.
     let tampered = dir.join("tampered.jsonl");
     std::fs::write(&tampered, EXPORT.replace("\"alice\"", "\"carol\"")).expect("tampered");
-    let stderr = fails(1, &["audit", "verify", &path(&tampered)]);
+    let stderr = fails(1, &["verify", "audit", &path(&tampered)]);
     assert!(
         stderr.starts_with("the records digest to sha256:")
             && stderr.ends_with(&format!("; the header says {DIGEST}")),
@@ -190,11 +190,11 @@ fn export_then_verify_through_the_binary() {
         + 1;
     cut.replace_range(at.., "");
     std::fs::write(dir.join("cut.jsonl"), &cut).expect("cut");
-    let stderr = fails(1, &["audit", "verify", &path(&dir.join("cut.jsonl"))]);
+    let stderr = fails(1, &["verify", "audit", &path(&dir.join("cut.jsonl"))]);
     assert_eq!(stderr, "the header says 5 records; the file holds 4");
 }
 
-/// The lines the binary itself logs — `user create` is audited — export:
+/// The lines the binary itself logs — `create user` is audited — export:
 /// the real subscriber's JSON is what the exporter reads. The dev profile
 /// logs in text; the same profile with the JSON format is a config file.
 #[test]
@@ -215,10 +215,10 @@ fn the_binary_s_own_audit_lines_export() {
                 &path(&config),
                 "--secrets",
                 &path(&secrets),
-                "user",
-                "create",
-                name,
                 "--password-stdin",
+                "create",
+                "user",
+                name,
             ],
             password,
         )
@@ -256,11 +256,11 @@ fn the_binary_s_own_audit_lines_export() {
     let record = ok_json(&[
         "--format",
         "json",
-        "audit",
         "export",
-        "--log",
+        "audit",
+        "from",
         &path(&log),
-        "--to",
+        "to",
         &path(&export),
     ]);
     assert_eq!(record["records"], 1, "{record}");
@@ -290,7 +290,7 @@ fn the_binary_s_own_audit_lines_export() {
         !text.contains("another pw") && !text.contains("s3cret"),
         "{text}"
     );
-    let verified = ok_json(&["--format", "json", "audit", "verify", &path(&export)]);
+    let verified = ok_json(&["--format", "json", "verify", "audit", &path(&export)]);
     assert_eq!(verified["records"], 1);
     assert_eq!(verified["digest"], record["digest"]);
     assert_eq!(verified["verified"], true);
@@ -304,21 +304,31 @@ fn audit_refuses_by_name_through_the_binary() {
     let log = dir.join("icelatte.log");
     let export = dir.join("audit.jsonl");
 
-    let stderr = fails(2, &["audit", "export", "--to", &path(&export)]);
-    assert!(stderr.contains("needs --log <file>"), "{stderr}");
-    let stderr = fails(2, &["audit", "export", "--log", &path(&log)]);
-    assert!(stderr.contains("needs --to <file>"), "{stderr}");
-    let stderr = fails(2, &["audit"]);
-    assert!(stderr.contains("audit takes:"), "{stderr}");
-    let stderr = fails(2, &["audit", "collect"]);
+    // Each refusal names the slot (SPEC-02 §12.67 (9)).
+    let stderr = fails(2, &["export", "audit", "to", &path(&export)]);
     assert!(
-        stderr.contains("unknown audit subcommand `collect`"),
+        stderr.contains("`from <file> {, <file>}` is missing — it comes before `to`"),
         "{stderr}"
     );
-    let stderr = fails(2, &["audit", "export", "--logs", "a", "--to", "b"]);
-    assert!(stderr.contains("unknown flag `--logs`"), "{stderr}");
-    let stderr = fails(2, &["audit", "verify"]);
-    assert!(stderr.contains("missing audit export file"), "{stderr}");
+    let stderr = fails(2, &["export", "audit", "from", &path(&log)]);
+    assert!(stderr.contains("`to <file>` is missing"), "{stderr}");
+    let stderr = fails(2, &["export"]);
+    assert!(
+        stderr.contains("`export` is the first word of a command; after it: `audit`, `database`"),
+        "{stderr}"
+    );
+    let stderr = fails(2, &["export", "audit", "collect"]);
+    assert!(
+        stderr.contains("`from <file> {, <file>}` is missing — it comes before `collect`"),
+        "{stderr}"
+    );
+    let stderr = fails(2, &["export", "audit", "from", "a", "--to", "b"]);
+    assert!(
+        stderr.contains("`to <file>` is missing — it comes before `--to`"),
+        "{stderr}"
+    );
+    let stderr = fails(2, &["verify", "audit"]);
+    assert!(stderr.contains("<file> is missing"), "{stderr}");
     assert!(!export.exists());
 
     // A log in the text format is not something an export reads.
@@ -329,14 +339,7 @@ fn audit_refuses_by_name_through_the_binary() {
     .expect("log");
     let stderr = fails(
         1,
-        &[
-            "audit",
-            "export",
-            "--log",
-            &path(&log),
-            "--to",
-            &path(&export),
-        ],
+        &["export", "audit", "from", &path(&log), "to", &path(&export)],
     );
     // serde_json's own wording for what is not JSON is not the CLI's to pin:
     // the file, the line and the law are.
@@ -355,14 +358,7 @@ fn audit_refuses_by_name_through_the_binary() {
     .expect("log");
     let stderr = fails(
         1,
-        &[
-            "audit",
-            "export",
-            "--log",
-            &path(&log),
-            "--to",
-            &path(&export),
-        ],
+        &["export", "audit", "from", &path(&log), "to", &path(&export)],
     );
     assert!(
         stderr.contains(
@@ -377,14 +373,7 @@ fn audit_refuses_by_name_through_the_binary() {
     std::fs::write(&export, "kept").expect("export");
     let stderr = fails(
         1,
-        &[
-            "audit",
-            "export",
-            "--log",
-            &path(&log),
-            "--to",
-            &path(&export),
-        ],
+        &["export", "audit", "from", &path(&log), "to", &path(&export)],
     );
     assert_eq!(
         stderr,
@@ -399,11 +388,11 @@ fn audit_refuses_by_name_through_the_binary() {
     // A missing log file is i/o: exit 3, naming the file.
     let (code, stdout, stderr) = run(
         &[
-            "audit",
             "export",
-            "--log",
+            "audit",
+            "from",
             &path(&dir.join("absent.log")),
-            "--to",
+            "to",
             &path(&export),
         ],
         "",
@@ -417,14 +406,14 @@ fn audit_refuses_by_name_through_the_binary() {
 
     // Not an export: a stray file, an empty one.
     std::fs::write(&export, "hello\n").expect("export");
-    let stderr = fails(1, &["audit", "verify", &path(&export)]);
+    let stderr = fails(1, &["verify", "audit", &path(&export)]);
     assert_eq!(
         stderr,
         "not an audit export: the first line is not JSON (expected value at line 1 column 1)"
     );
     std::fs::write(&export, "").expect("export");
     assert_eq!(
-        fails(1, &["audit", "verify", &path(&export)]),
+        fails(1, &["verify", "audit", &path(&export)]),
         "not an audit export: no header line"
     );
 }

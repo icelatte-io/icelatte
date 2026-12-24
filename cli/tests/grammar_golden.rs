@@ -22,15 +22,10 @@ fn owned(items: &[&str]) -> Vec<String> {
 #[test]
 fn words_flags_and_values() {
     assert_eq!(
-        line(r#"create-node --graph pm --type task title="a b" amount=12"#),
+        line(r#"create node n1 of type task set title "a b", amount 12"#),
         [
-            "create-node",
-            "--graph",
-            "pm",
-            "--type",
-            "task",
-            "title=a b",
-            "amount=12"
+            "create", "node", "n1", "of", "type", "task", "set", "title", "a b", ",", "amount",
+            "12"
         ]
     );
     assert_eq!(
@@ -46,14 +41,23 @@ fn words_flags_and_values() {
 #[test]
 fn quotes_and_escapes() {
     assert_eq!(line(r#""x y""#), ["x y"], "double quotes keep a space");
+    // A string is one word in single quotes and keeps them — a string token
+    // for the sentence (SPEC-02 §12.67 (6)) — and nothing escapes in it.
     assert_eq!(
         line(r"'lit \n'"),
-        [r"lit \n"],
-        "single quotes: nothing escapes"
+        [r"'lit \n'"],
+        "a string keeps its quotes"
     );
+    assert_eq!(line("'It''s'"), ["'It's'"], "and `''` inside it is a quote");
+    assert_eq!(
+        icelatte_cli::syntax::string("'It's'"),
+        "It's",
+        "read plain: the quotes off, the quote a quote"
+    );
+    assert_eq!(icelatte_cli::syntax::string("bare"), "bare");
     assert_eq!(line(r#"a"b c"d"#), ["ab cd"], "quotes inside a word");
     assert_eq!(line(r#""""#), [""], "an empty quoted word is a word");
-    assert_eq!(line("''"), [""]);
+    assert_eq!(line("''"), ["''"], "an empty string keeps its quotes too");
     assert_eq!(
         line(r#""\"\\ \n \t \r""#),
         ["\"\\ \n \t \r"],
@@ -66,7 +70,7 @@ fn quotes_and_escapes() {
     );
     assert_eq!(
         line(r#"'say "hi"'"#),
-        [r#"say "hi""#],
+        [r#"'say "hi"'"#],
         "and the other way round"
     );
     assert_eq!(
@@ -83,8 +87,8 @@ fn comments_start_where_a_word_would() {
     assert_eq!(line("cmd #c"), ["cmd"]);
     assert_eq!(line("a#b"), ["a#b"], "`#` inside a word is the character");
     assert_eq!(
-        line(r##"set-attr 7 title "# not a comment""##),
-        ["set-attr", "7", "title", "# not a comment"],
+        line(r##"set node 7 title "# not a comment""##),
+        ["set", "node", "7", "title", "# not a comment"],
         "nor inside quotes"
     );
     assert_eq!(line("cmd x#y"), ["cmd", "x#y"]);
@@ -98,7 +102,7 @@ fn comments_start_where_a_word_would() {
 #[test]
 fn a_broken_line_names_its_place() {
     assert_eq!(
-        split_line(7, r#"set-attr 7 title "never closed"#),
+        split_line(7, r#"set node 7 title "never closed"#),
         Err(SyntaxError::UnterminatedQuote {
             line: 7,
             column: 18,
@@ -106,7 +110,7 @@ fn a_broken_line_names_its_place() {
         })
     );
     assert_eq!(
-        split_line(2, "set-attr 7 title 'x"),
+        split_line(2, "set node 7 title 'x"),
         Err(SyntaxError::UnterminatedQuote {
             line: 2,
             column: 18,
@@ -142,12 +146,12 @@ fn a_broken_line_names_its_place() {
 
 #[test]
 fn a_script_keeps_line_numbers_and_skips_nothing_else() {
-    let script = "\n# comment\ncreate-node --graph pm\n\n  \nset-attr 7 title x\n";
+    let script = "\n# comment\ncreate node n1 of type task\n\n  \nset node 7 title x\n";
     assert_eq!(
         split_script(script).expect("tokenizes"),
         [
-            (3, owned(&["create-node", "--graph", "pm"])),
-            (6, owned(&["set-attr", "7", "title", "x"])),
+            (3, owned(&["create", "node", "n1", "of", "type", "task"])),
+            (6, owned(&["set", "node", "7", "title", "x"])),
         ]
     );
     let broken = "ok one\nok two\nbad 'quote\n";

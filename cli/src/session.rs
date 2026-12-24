@@ -439,6 +439,19 @@ impl Session {
         known.unwrap_or_default()
     }
 
+    /// The graph a node lives in, read by its address — `None` when the
+    /// reply carries none.
+    pub fn graph_of(&mut self, node: Address) -> Result<Option<Key>, CliError> {
+        let graph = self.node_read(node)?.graph;
+        Ok(graph.and_then(|graph| Key::parse(graph).ok()))
+    }
+
+    /// An address resolved to the node's reference: what a frame names a
+    /// node by, where a command takes a reference and not an address.
+    pub fn resolve(&mut self, node: Address) -> Result<NodeRef, CliError> {
+        Ok(self.node_read(node)?.node)
+    }
+
     /// A node's alias (`ALIAS_OF`, DEC-74): `None` when it has none.
     pub fn alias_of(&mut self, node: Address) -> Result<Option<String>, CliError> {
         match &mut self.backend {
@@ -1938,7 +1951,7 @@ pub fn parse_key(text: &str) -> Result<Key, CliError> {
 }
 
 /// A subject's name is a key (SPEC-01 §2; SPEC-02 §12.48): `--subject`,
-/// `user create|passwd|drop <name>` and a grant's `--subject` all take one.
+/// `create user <name>`, `set password for user <name>`, `drop user <name>` and a grant's `to <subject>` all take one.
 pub fn parse_subject(text: &str) -> Result<Key, CliError> {
     Key::parse(text).map_err(|e| {
         CliError::Usage(format!(

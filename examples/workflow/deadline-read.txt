@@ -1,2 +1,2 @@
-read-node 00000000-0000-4000-8000-000000000001
-history 00000000-0000-4000-8000-000000000001
+read node /pm/unstated
+history of /pm/unstated

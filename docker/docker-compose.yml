@@ -6,9 +6,9 @@
 #
 # Connect from a SEPARATE client container over TCP + STARTTLS:
 #   docker compose run --rm client status
-#   docker compose run --rm client schema apply /work/schema.txt
+#   docker compose run --rm client apply schema /work/schema.txt
 #   docker compose run --rm client script /work/tour.txt
-#   docker compose run --rm client read-node 00000000-0000-4000-8000-000000000002
+#   docker compose run --rm client read node /pm/second
 #   docker compose run --rm client shell
 #
 # Data persists across `docker compose down` / `docker compose up` in the named

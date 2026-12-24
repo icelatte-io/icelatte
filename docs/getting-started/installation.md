@@ -189,7 +189,7 @@ host           /home/alice/.local/share/icelatte
 config         /home/alice/.config/icelatte/config.toml
 socket         /run/user/1000/icelatte/icelatte.sock
 connect        icelatte://admin@/demo?host=/run/user/1000/icelatte/icelatte.sock
-the password   the one given to the install — `icelatte-cli user passwd admin` changes it
+the password the one given to the install — `icelatte-cli set password for user "admin`" changes it
 logs           journalctl --user -u icelatte.service -f
 stop | start   systemctl --user stop | start icelatte.service
 uninstall      icelatte service uninstall --user — the configuration and the data stay
@@ -238,4 +238,4 @@ By default a Host listens on its Unix socket only. `--tcp <ip:port>` at `init` a
 
 IcelatteDB is in its alpha stage: a database written by one alpha may not open in the next. Before an upgrade, export every database (see [Backup and restore](../guides/backup-and-restore.md)) and read the `BREAKING` lines of the version's release notes. Removing a Host is removing its three directories — the data directory holds everything that was ever committed to it.
 
-A Host made under the former name of the product keeps its databases: the files of a database carry no name, and this version serves, verifies, exports and imports them. Two things are not carried over. The directories of a layout are no longer looked for at their former paths: move them to the paths of this page, or name them with `--dir` or `--config`. An export made under the former name is refused by `database import`: import it with the former tool into a Host, serve that Host with this version, and export it again.
+A Host made under the former name of the product keeps its databases: the files of a database carry no name, and this version serves, verifies, exports and imports them. Two things are not carried over. The directories of a layout are no longer looked for at their former paths: move them to the paths of this page, or name them with `--dir` or `--config`. An export made under the former name is refused by `import database`: import it with the former tool into a Host, serve that Host with this version, and export it again.

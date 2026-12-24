@@ -91,8 +91,8 @@ fn create_list_status_and_drop_through_separate_processes() {
         host,
         "--profile",
         "dev",
-        "database",
         "create",
+        "database",
         "pm",
     ]);
     assert_eq!(
@@ -104,14 +104,14 @@ fn create_list_status_and_drop_through_separate_processes() {
     );
 
     let text = ok(&[
+        "--format",
+        "json",
         "--host",
         host,
         "--profile",
         "dev",
-        "--format",
-        "json",
-        "database",
         "create",
+        "database",
         "ops",
     ]);
     let lines = json_lines(&text);
@@ -121,14 +121,19 @@ fn create_list_status_and_drop_through_separate_processes() {
     assert_eq!(by(&lines[0], "path"), &Value::String(format!("{host}/ops")));
     assert_eq!(by(&lines[0], "served"), "when the Host next starts");
 
-    let text = ok(&["--host", host, "database", "list"]);
+    let text = ok(&["--host", host, "list", "databases"]);
     assert_eq!(
         text,
         "key  database_id  path  present\nops  2            ops   true\npm   1            pm    true\n",
         "aligned, in key order"
     );
     let listed = json_lines(&ok(&[
-        "--host", host, "--format", "json", "database", "list",
+        "--format",
+        "json",
+        "--host",
+        host,
+        "list",
+        "databases",
     ]));
     assert_eq!(listed.len(), 2);
     assert_eq!(by(&listed[0], "key"), "ops");
@@ -137,7 +142,7 @@ fn create_list_status_and_drop_through_separate_processes() {
     assert_eq!(by(&listed[0], "present"), &Value::Bool(true));
 
     let status = json_lines(&ok(&[
-        "--host", host, "--format", "json", "database", "status", "pm",
+        "--format", "json", "--host", host, "status", "of", "database", "pm",
     ]));
     assert_eq!(status.len(), 1);
     assert_eq!(by(&status[0], "key").as_str(), Some("pm"));
@@ -157,7 +162,7 @@ fn create_list_status_and_drop_through_separate_processes() {
     }
 
     let dropped = json_lines(&ok(&[
-        "--host", host, "--format", "json", "database", "drop", "pm",
+        "--format", "json", "--host", host, "drop", "database", "pm",
     ]));
     assert_eq!(by(&dropped[0], "database_id"), 1);
     assert_eq!(by(&dropped[0], "dropped"), &Value::Bool(true));
@@ -167,20 +172,25 @@ fn create_list_status_and_drop_through_separate_processes() {
     );
 
     let listed = json_lines(&ok(&[
-        "--host", host, "--format", "json", "database", "list",
+        "--format",
+        "json",
+        "--host",
+        host,
+        "list",
+        "databases",
     ]));
     assert_eq!(listed.len(), 1);
     assert_eq!(by(&listed[0], "key"), "ops");
 
     let again = json_lines(&ok(&[
+        "--format",
+        "json",
         "--host",
         host,
         "--profile",
         "dev",
-        "--format",
-        "json",
-        "database",
         "create",
+        "database",
         "pm",
     ]));
     assert_eq!(
@@ -189,12 +199,12 @@ fn create_list_status_and_drop_through_separate_processes() {
         "the retired id 1 is not reissued"
     );
 
-    let stderr = fails(1, &["--host", host, "database", "drop", "nope"]);
+    let stderr = fails(1, &["--host", host, "drop", "database", "nope"]);
     assert_eq!(
         stderr, "icelatte-cli: unknown database `nope`; registered: ops, pm\n",
         "the hint law: an unknown key lists what is registered"
     );
-    fails(1, &["--host", host, "database", "status", "nope"]);
+    fails(1, &["--host", host, "status", "of", "database", "nope"]);
 }
 
 /// T-322: a database open in another writer is refused by name, stays
@@ -209,8 +219,8 @@ fn an_open_database_is_not_dropped_from_under_its_writer() {
         host,
         "--profile",
         "dev",
-        "database",
         "create",
+        "database",
         "pm",
     ]);
 
@@ -220,13 +230,18 @@ fn an_open_database_is_not_dropped_from_under_its_writer() {
         .open_database("pm", kernel_options(&config, monotonic_clock()))
         .expect("the test process opens pm");
 
-    let stderr = fails(1, &["--host", host, "database", "drop", "pm"]);
+    let stderr = fails(1, &["--host", host, "drop", "database", "pm"]);
     assert!(
         stderr.contains("database `pm` is open in another writer"),
         "{stderr}"
     );
     let listed = json_lines(&ok(&[
-        "--host", host, "--format", "json", "database", "list",
+        "--format",
+        "json",
+        "--host",
+        host,
+        "list",
+        "databases",
     ]));
     assert_eq!(listed.len(), 1, "still registered");
     let reply = kernel
@@ -250,7 +265,7 @@ fn an_open_database_is_not_dropped_from_under_its_writer() {
     );
     kernel.close().expect("close");
 
-    ok(&["--host", host, "database", "drop", "pm"]);
+    ok(&["--host", host, "drop", "database", "pm"]);
     assert!(!dir.join("pm").exists());
 }
 
@@ -270,9 +285,12 @@ fn usage_and_config_errors_exit_2_and_write_nothing() {
 
     let (code, stdout, _) = run(&["--help"]);
     assert_eq!(code, 0);
-    assert!(stdout.contains("USAGE:") && stdout.contains("database create <key>"));
+    assert!(stdout.contains("USAGE:") && stdout.contains("create database <key>"));
 
-    let stderr = fails(2, &["--host", host, "--format", "yaml", "database", "list"]);
+    let stderr = fails(
+        2,
+        &["--host", host, "--format", "yaml", "list", "databases"],
+    );
     assert!(stderr.contains("unknown format `yaml`"), "{stderr}");
     fails(2, &["--host", host, "database", "bogus"]);
     fails(2, &["--host", host, "bogus"]);
@@ -290,8 +308,8 @@ fn usage_and_config_errors_exit_2_and_write_nothing() {
         &[
             "--host",
             foreign.to_str().expect("utf8 temp path"),
-            "database",
             "list",
+            "databases",
         ],
     );
     assert!(
@@ -299,7 +317,7 @@ fn usage_and_config_errors_exit_2_and_write_nothing() {
         "{stderr}"
     );
 
-    let stderr = fails(2, &["--host", host, "database", "create", "pm"]);
+    let stderr = fails(2, &["--host", host, "create", "database", "pm"]);
     assert!(
         stderr.contains("no configuration found") && stderr.contains("icelatte init"),
         "a command that needs a tunable names every place tried, and the way out: {stderr}"
@@ -314,8 +332,8 @@ fn usage_and_config_errors_exit_2_and_write_nothing() {
             "dev",
             "--config",
             "x.toml",
-            "database",
             "list",
+            "databases",
         ],
     );
     assert!(stderr.contains("alternatives"), "{stderr}");
@@ -327,8 +345,8 @@ fn usage_and_config_errors_exit_2_and_write_nothing() {
             host,
             "--profile",
             "nosuch",
-            "database",
             "create",
+            "database",
             "pm",
         ],
     );
@@ -341,8 +359,8 @@ fn usage_and_config_errors_exit_2_and_write_nothing() {
             host,
             "--profile",
             "dev",
-            "database",
             "create",
+            "database",
             "PM",
         ],
     );
@@ -374,8 +392,8 @@ fn concurrent_cli_processes_each_create_a_database() {
                 host,
                 "--profile",
                 "dev",
-                "database",
                 "create",
+                "database",
                 key.as_str(),
             ]
             .map(String::from),
@@ -398,7 +416,12 @@ fn concurrent_cli_processes_each_create_a_database() {
         );
     }
     let listed = json_lines(&ok(&[
-        "--host", host, "--format", "json", "database", "list",
+        "--format",
+        "json",
+        "--host",
+        host,
+        "list",
+        "databases",
     ]));
     let mut keys: Vec<String> = listed
         .iter()
@@ -431,8 +454,8 @@ fn rebuild_from_snapshot_through_the_binary() {
         host,
         "--profile",
         "dev",
-        "database",
         "create",
+        "database",
         "pm",
     ]);
     let work = icelatte_tests::scratch::Scratch::made("cli-rebuild-work");
@@ -450,8 +473,8 @@ fn rebuild_from_snapshot_through_the_binary() {
         "dev",
         "--db",
         "pm",
-        "schema",
         "apply",
+        "schema",
         schema,
     ]);
     ok(&[
@@ -461,14 +484,21 @@ fn rebuild_from_snapshot_through_the_binary() {
         "dev",
         "--db",
         "pm",
-        "create-node",
-        "--reference",
-        "00000000-0000-4000-8000-000000000000",
-        "--graph",
-        "g",
-        "--type",
+        "create",
+        "node",
+        "n1",
+        "of",
+        "type",
         "project",
-        "title=kept",
+        "in",
+        "graph",
+        "g",
+        "with",
+        "reference",
+        "00000000-0000-4000-8000-000000000000",
+        "set",
+        "title",
+        "kept",
     ]);
     let checkpoint = ok(&[
         "--host",
@@ -497,14 +527,21 @@ fn rebuild_from_snapshot_through_the_binary() {
             "dev",
             "--db",
             "pm",
-            "create-node",
-            "--reference",
-            &lost,
-            "--graph",
-            "g",
-            "--type",
+            "create",
+            "node",
+            &format!("lost{}", i + 1),
+            "of",
+            "type",
             "project",
-            &format!("title={title}"),
+            "in",
+            "graph",
+            "g",
+            "with",
+            "reference",
+            &lost,
+            "set",
+            "title",
+            title,
         ]);
     }
     let last = ok(&[
@@ -552,7 +589,8 @@ fn rebuild_from_snapshot_through_the_binary() {
             "dev",
             "--db",
             "pm",
-            "read-node",
+            "read",
+            "node",
             "00000000-0000-4000-8000-000000000001",
         ],
     );
@@ -568,9 +606,11 @@ fn rebuild_from_snapshot_through_the_binary() {
             host,
             "--profile",
             "dev",
+            "rebuild",
             "database",
-            "rebuild-from-snapshot",
             "pm",
+            "from",
+            "snapshot",
         ],
     );
     assert!(
@@ -578,16 +618,19 @@ fn rebuild_from_snapshot_through_the_binary() {
         "{stderr}"
     );
     let report = ok(&[
+        "--format",
+        "json",
         "--host",
         host,
         "--profile",
         "dev",
-        "--format",
-        "json",
+        "rebuild",
         "database",
-        "rebuild-from-snapshot",
         "pm",
-        "--yes",
+        "from",
+        "snapshot",
+        "with",
+        "confirm",
     ]);
     let report = &json_lines(&report)[0];
     assert_eq!(by(report, "kept_through_lsn").as_u64(), Some(kept_through));
@@ -598,15 +641,16 @@ fn rebuild_from_snapshot_through_the_binary() {
 
     // The snapshot's data is there; the rest is gone; the database opens.
     let kept = ok(&[
+        "--format",
+        "json",
         "--host",
         host,
         "--profile",
         "dev",
-        "--format",
-        "json",
         "--db",
         "pm",
-        "read-node",
+        "read",
+        "node",
         "00000000-0000-4000-8000-000000000000",
     ]);
     assert!(kept.contains("kept"), "{kept}");
@@ -619,7 +663,8 @@ fn rebuild_from_snapshot_through_the_binary() {
             "dev",
             "--db",
             "pm",
-            "read-node",
+            "read",
+            "node",
             "00000000-0000-4000-8000-000000000003",
         ],
     );

@@ -36,16 +36,16 @@ node-type create probe "Probe" --model host_flow --key-type clock --set host_met
 ```
 
 - A vector attribute is declared `vector<T>`; its cells all have type `T`.
-- Vector attributes are grouped in a `table` set — `samples` holds the three time series of a host, and `append-rows` writes to a whole set at once.
+- Vector attributes are grouped in a `table` set — `samples` holds the three time series of a host, and `append rows` writes to a whole set at once.
 - **Every node type has exactly one key type**, and all the vectors of a node share that axis and line up on it. `Host` uses a dense ordinal axis — a counter that starts at 0 — and `Probe` a sparse temporal axis, where each cell's key is a point in time given explicitly.
 - `host_flow` is an `endless` model: a host goes up and down and up again, so its state may cycle.
 
 Apply it to a fresh database:
 
 ```sh
-icelatte-cli database create telemetry
+icelatte-cli create database telemetry
 icelatte-cli --connect "icelatte://admin@127.0.0.1:7432/telemetry?tls=verify_full&tls_ca=./my-host/tls/server-cert.pem" \
-    schema apply examples/telemetry/schema.txt
+    apply schema examples/telemetry/schema.txt
 ```
 
 Below, `icelatte-cli` stands for the connection to `telemetry`.
@@ -56,35 +56,35 @@ Below, `icelatte-cli` stands for the connection to `telemetry`.
 
 <!-- include: examples/telemetry/samples.txt -->
 ```icelatte-script
-# The hosts are named by the references they were given: `00000000-0000-4000-8000-000000000001` is `web-1`,
-# `00000000-0000-4000-8000-000000000002` is `edge-1`.
-create-node --reference 00000000-0000-4000-8000-000000000001 --graph ops --type host hostname="web-1"
-append-rows 00000000-0000-4000-8000-000000000001 --set samples --rows "cpu=0.12,mem_mib=40;cpu=0.30,mem_mib=44;cpu=0.05,mem_mib=41,errors=1"
-read-node 00000000-0000-4000-8000-000000000001
-cursor --attr cpu
-cursor --key-type ordinal --attrs cpu,mem_mib,errors
-cursor --attr cpu --kernel latest
-cursor --attr cpu --kernel top:2:greatest
-cursor --attr cpu --kernel agg:avg
-cursor --attr errors --kernel agg:sum
-append-cells 00000000-0000-4000-8000-000000000001 cpu 0.9 0.7
-cursor --key-type ordinal --attrs cpu,mem_mib --where cpu=0.1..0.5
-create-node --reference 00000000-0000-4000-8000-000000000002 --graph ops --type probe hostname="edge-1"
-append-cells 00000000-0000-4000-8000-000000000002 latency_ms 1000000=42 1500000=55 2000000=38
-cursor --attr latency_ms
+# The hosts are named — `web_1` and `edge_1` — and given the references
+# `00000000-0000-4000-8000-000000000001` and `00000000-0000-4000-8000-000000000002`.
+create node web_1 of type host in graph ops with reference 00000000-0000-4000-8000-000000000001 set hostname 'web-1'
+append rows to /ops/web_1 in samples rows ( ( cpu 0.12, mem_mib 40 ), ( cpu 0.30, mem_mib 44 ), ( cpu 0.05, mem_mib 41, errors 1 ) )
+read node /ops/web_1
+cursor of column cpu
+cursor of key type ordinal showing cpu, mem_mib, errors
+cursor of column cpu with kernel latest
+cursor of column cpu with kernel top 2 greatest
+cursor of column cpu with kernel aggregate avg
+cursor of column errors with kernel aggregate sum
+append cells to /ops/web_1 cpu values ( 0.9, 0.7 )
+cursor of key type ordinal showing cpu, mem_mib where cpu from 0.1 to 0.5
+create node edge_1 of type probe in graph ops with reference 00000000-0000-4000-8000-000000000002 set hostname 'edge-1'
+append cells to /ops/edge_1 latency_ms for keys ( 1000000, 1500000, 2000000 ) values ( 42, 55, 38 )
+cursor of column latency_ms
 ```
 
 ```sh
-icelatte-cli schema apply examples/telemetry/schema.txt   # once, as above
+icelatte-cli apply schema examples/telemetry/schema.txt   # once, as above
 icelatte-cli script examples/telemetry/samples.txt
 ```
 
-The second line appends three rows to the host's `samples`. Rows are separated by `;`, the cells of a row by `,`, and a row may leave attributes out — the third row has no `mem_mib`, and only the third has `errors`. Where a vector has no cell at a row's key, the place is absent.
+The second line appends three rows to the host's `samples`: each row is a parenthesised list of `<scalar> <value>` pairs, the rows separated by commas, and a row may leave attributes out — the third row has no `mem_mib`, and only the third has `errors`. Where a vector has no cell at a row's key, the place is absent.
 
-`read-node` shows each vector's length, its key range and a preview of its first and last cells:
+`read node` shows each vector's length, its key range and a preview of its first and last cells:
 
 ```sh
-icelatte-cli read-node 00000000-0000-4000-8000-000000000001
+icelatte-cli read node 00000000-0000-4000-8000-000000000001
 ```
 
 ```text
@@ -111,7 +111,7 @@ mem_mib  3      0        2       0:40 1:44 2:41       0:40 1:44 2:41
 A column cursor lists every cell of one attribute — the node, the key, the log sequence number of the cell and its value:
 
 ```sh
-icelatte-cli cursor --attr cpu
+icelatte-cli cursor of column cpu
 ```
 
 ```text
@@ -128,7 +128,7 @@ node                                  k  lsn  value
 A key-aligned cursor reads the vectors of one key type together and returns one row per key, with each present cell as `value@lsn` and an absent one empty:
 
 ```sh
-icelatte-cli cursor --key-type ordinal --attrs cpu,mem_mib,errors
+icelatte-cli cursor of key type ordinal showing cpu, mem_mib, errors
 ```
 
 ```text
@@ -145,7 +145,7 @@ Every cursor is one ascending sequence of `(node, key)` over every graph, so vec
 A kernel turns each node's cells into the rows a report needs, instead of listing them:
 
 ```sh
-icelatte-cli cursor --attr cpu --kernel latest        # the cell with the greatest key
+icelatte-cli cursor of column cpu with kernel latest        # the cell with the greatest key
 ```
 
 ```text
@@ -154,7 +154,7 @@ node                                  k  lsn  value
 ```
 
 ```sh
-icelatte-cli cursor --attr cpu --kernel top:2:greatest     # the two greatest cells
+icelatte-cli cursor of column cpu with kernel top 2 greatest     # the two greatest cells
 ```
 
 ```text
@@ -164,7 +164,7 @@ node                                  k  lsn  value
 ```
 
 ```sh
-icelatte-cli cursor --attr cpu --kernel agg:avg       # one value per node
+icelatte-cli cursor of column cpu with kernel aggregate avg       # one value per node
 ```
 
 ```text
@@ -173,7 +173,7 @@ node                                  k  lsn  value
 ```
 
 ```sh
-icelatte-cli cursor --attr errors --kernel agg:sum
+icelatte-cli cursor of column errors with kernel aggregate sum
 ```
 
 ```text
@@ -181,18 +181,18 @@ node                                  k  lsn  value
 00000000-0000-4000-8000-000000000001  2  92   1
 ```
 
-The kernels are `latest`, `top:<k>:<greatest|least>` and `agg:<sum|avg|min|max|count|first|latest>`. `sum` and `avg` need a numeric attribute; a sum that does not fit its type is refused `LIMIT_EXCEEDED`.
+The kernels are `latest`, `top <n> greatest`, `top <n> least` and `aggregate <sum|avg|min|max|count|first|latest>`. `sum` and `avg` need a numeric attribute; a sum that does not fit its type is refused `LIMIT_EXCEEDED`.
 
 ## More cells, and a filter
 
-`append-cells` appends to one attribute, each value taking the next key:
+`append cells` appends to one attribute; without `for keys` each value takes the next key:
 
 ```sh
-icelatte-cli append-cells 00000000-0000-4000-8000-000000000001 cpu 0.9 0.7
+icelatte-cli append cells to 00000000-0000-4000-8000-000000000001 cpu values ( 0.9, 0.7 )
 ```
 
 ```sh
-icelatte-cli cursor --attr cpu
+icelatte-cli cursor of column cpu
 ```
 
 ```text
@@ -204,10 +204,10 @@ node                                  k  lsn  value
 00000000-0000-4000-8000-000000000001  4  306  0.7
 ```
 
-A key-aligned cursor filters per column with `--where <attr>=<min>..<max>`, read before the other columns:
+A key-aligned cursor filters per column with `where <attr> from <min> to <max>`, read before the other columns:
 
 ```sh
-icelatte-cli cursor --key-type ordinal --attrs cpu,mem_mib --where cpu=0.1..0.5
+icelatte-cli cursor of key type ordinal showing cpu, mem_mib where cpu from 0.1 to 0.5
 ```
 
 ```text
@@ -221,7 +221,7 @@ node                                  k  cpu       mem_mib
 A `Probe` has a sparse temporal key type: each cell's key is a timestamp in microseconds, given explicitly, and it must be above the vector's last key — an append below it is refused `NOT_APPENDABLE`:
 
 ```sh
-icelatte-cli append-cells 00000000-0000-4000-8000-000000000002 latency_ms 1000000=42 1500000=55 2000000=38
+icelatte-cli append cells to 00000000-0000-4000-8000-000000000002 latency_ms for keys ( 1000000, 1500000, 2000000 ) values ( 42, 55, 38 )
 ```
 
 ```text
@@ -230,7 +230,7 @@ set   true
 ```
 
 ```sh
-icelatte-cli cursor --attr latency_ms
+icelatte-cli cursor of column latency_ms
 ```
 
 ```text

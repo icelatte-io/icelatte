@@ -50,15 +50,15 @@ An event carries a timestamp, a level, its name and its fields. Nothing secret i
 
 ## Export and verify
 
-`audit export` reads one or more JSON log files and writes the security channel's events as one JSON Lines file:
+`export audit` reads one or more JSON log files and writes the security channel's events as one JSON Lines file:
 
 ```sh
-icelatte-cli audit export --log server.log.2026-12-12 --log server.log.2026-12-13 --to audit.jsonl
-icelatte-cli audit verify audit.jsonl
+icelatte-cli export audit from server.log.2026-12-12 , server.log.2026-12-13 to audit.jsonl
+icelatte-cli verify audit audit.jsonl
 ```
 
 ```sh
-icelatte-cli audit export --log server.log.2026-12-13 --to audit.jsonl
+icelatte-cli export audit from server.log.2026-12-13 to audit.jsonl
 ```
 
 ```text
@@ -73,7 +73,7 @@ path     /home/alex/audit.jsonl
 ```
 
 ```sh
-icelatte-cli audit verify audit.jsonl
+icelatte-cli verify audit audit.jsonl
 ```
 
 ```text
@@ -95,7 +95,7 @@ Neither command needs a Host, a database or a configuration: an export is a file
 - Then one line per event: the log line's `timestamp`, `level`, `event` and the event's fields, keys sorted, no whitespace.
 - `digest` is `sha256:<hex>` over the record lines in order.
 
-`audit verify` reads an export back and checks the record count, the digest, the form of every line and the bounds. It answers `verified: true`, or exits 1 naming what failed.
+`verify audit` reads an export back and checks the record count, the digest, the form of every line and the bounds. It answers `verified: true`, or exits 1 naming what failed.
 
 ## What is refused
 

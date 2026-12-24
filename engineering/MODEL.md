@@ -76,6 +76,14 @@ interleave frames with duplicate LSNs and a corrupt journal is refused, never he
   alias is answered by a read of its own, `ALIAS_OF`, counted as every read is
   (`alias_of`); the alias is stored in the address book alone (SPEC-02 §12, DEC-74;
   `SQ-105` decided 2026-12-24; `T-430.25.2`).
+- **[S]** A command of the tool is a sentence: a verb and its slots, every slot
+  introduced by a word, in a fixed order; a slot that may be absent is omitted whole,
+  the comma is the one separator, a value is one token, and an attribute list is pairs
+  to the end of the line. One grammar reads a one-shot command, a script line and the
+  shell's line; a sentence compiles to the frames of today and nothing on the wire
+  changes with it; the introducers are reserved for the grammar, and a node's name and
+  an alias stand outside them (SPEC-02 §12.67, DEC-70; `reconcile schema`'s two slots
+  of a plan by DEC-76; `SQ-106`, `SQ-107` open).
 - **[S]** The protocol is 2.0 and the files are of format 2 from the reference on: a peer of
   1.x is refused at HELLO, a database of the former format at open, each by name (SPEC-02
   §12.64; SPEC-03 §9.17 (f)).

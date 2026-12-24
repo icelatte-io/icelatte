@@ -90,7 +90,7 @@ Nothing is merged, and no profile is read in place of a file — `serve` takes n
 
 A few keys belong to a class a *running listener* may take from a reload without a restart — the keepalive, the credit windows, the authentication cooldown, the metrics interval, the log level and the slow-cursor threshold. The reference marks them `live`.
 
-The three `auth` files below are different: their paths are fixed at start, but their **content is read again when the file changes** — a subject created with `icelatte-cli user create` while the Host runs authenticates on the next connection. A replacement that does not load (malformed, or readable by other users) changes nothing: the previous content stays in force and a warning names the file. The admin plane's `ReloadPolicyTable` re-reads all three together; see [Security and grants](../concepts/security-and-grants.md).
+The three `auth` files below are different: their paths are fixed at start, but their **content is read again when the file changes** — a subject created with `icelatte-cli create user` while the Host runs authenticates on the next connection. A replacement that does not load (malformed, or readable by other users) changes nothing: the previous content stays in force and a warning names the file. The admin plane's `ReloadPolicyTable` re-reads all three together; see [Security and grants](../concepts/security-and-grants.md).
 
 ## What the `auth` files are
 

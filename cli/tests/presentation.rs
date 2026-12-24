@@ -43,8 +43,8 @@ fn host(label: &str) -> (icelatte_tests::scratch::Scratch, PathBuf) {
         dir.clone(),
         "--profile".into(),
         "dev".into(),
-        "database".into(),
         "create".into(),
+        "database".into(),
         KEY.into(),
     ]);
     assert_eq!(code, 0, "create db: {err}");
@@ -75,16 +75,16 @@ fn reference(k: u64) -> String {
 fn plan_args(host_dir: &Path, schema: &Path, extra: &[&str]) -> Vec<String> {
     let mut args: Vec<String> = extra.iter().map(|w| (*w).to_string()).collect();
     args.extend([
+        "--format".to_string(),
+        "text".to_string(),
         "--dir".to_string(),
         host_dir.display().to_string(),
         "--profile".to_string(),
         "dev".to_string(),
         "--db".to_string(),
         KEY.to_string(),
-        "--format".to_string(),
-        "text".to_string(),
-        "schema".into(),
-        "plan".into(),
+        "plan".to_string(),
+        "schema".to_string(),
         schema.display().to_string(),
     ]);
     args
@@ -273,21 +273,28 @@ fn an_empty_history_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
     let schema = root.join("examples/quickstart/schema.txt");
     let (_base, host_dir) = host("empty-history");
     let mut apply = plan_args(&host_dir, &schema, &[]);
-    let last = apply.len() - 2;
+    let last = apply.len() - 3;
     apply[last] = "apply".into();
     let (code, _, err) = run_piped(&apply);
     assert_eq!(code, 0, "the schema: {err}");
     let base = plan_args(&host_dir, &schema, &[]);
     let mut create: Vec<String> = base[..base.len() - 3].to_vec();
     create.extend([
-        "create-node".to_string(),
-        "--reference".to_string(),
-        reference(0),
-        "--graph".to_string(),
-        "pm".to_string(),
-        "--type".to_string(),
+        "create".to_string(),
+        "node".to_string(),
+        "n1".to_string(),
+        "of".to_string(),
+        "type".to_string(),
         "project".to_string(),
-        "title=P".to_string(),
+        "in".to_string(),
+        "graph".to_string(),
+        "pm".to_string(),
+        "with".to_string(),
+        "reference".to_string(),
+        reference(0),
+        "set".to_string(),
+        "title".to_string(),
+        "P".to_string(),
     ]);
     let (code, out, err) = run_piped(&create);
     assert_eq!(
@@ -298,17 +305,18 @@ fn an_empty_history_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
     let history = |args: &[&str]| -> Vec<String> {
         let mut argv: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
         argv.extend([
+            "--format".to_string(),
+            "text".to_string(),
             "--dir".to_string(),
             host_dir.display().to_string(),
             "--profile".to_string(),
             "dev".to_string(),
             "--db".to_string(),
             KEY.to_string(),
-            "--format".to_string(),
-            "text".to_string(),
             "history".to_string(),
+            "of".to_string(),
             reference(0),
-            "--from".to_string(),
+            "from".to_string(),
             "1000000".to_string(),
         ]);
         argv
@@ -431,7 +439,8 @@ fn a_refusal_and_the_way_out_are_parts_of_the_card() {
     let (_base, host_dir) = host("refused");
     let (code, _, err) = run_piped(&{
         let mut apply = plan_args(&host_dir, &schema, &[]);
-        let last = apply.len() - 2;
+        // `plan schema <file>` → `apply schema <file>`: the verb's first word.
+        let last = apply.len() - 3;
         apply[last] = "apply".into();
         apply
     });
@@ -534,17 +543,11 @@ fn on_a_terminal_a_node_has_its_path_and_its_alias_beside_its_reference() {
         args.extend(extra.iter().map(|w| w.to_string()));
         args
     };
-    let (code, _, err) = run_piped(&with(&["schema", "apply", schema.to_str().expect("utf8")]));
+    let (code, _, err) = run_piped(&with(&["apply", "schema", schema.to_str().expect("utf8")]));
     assert_eq!(code, 0, "the schema: {err}");
     let (code, out, err) = run_piped(&with(&[
-        "create-node",
-        "--graph",
-        "pm",
-        "--type",
-        "project",
-        "--name",
-        "release",
-        "title=R",
+        "create", "node", "release", "of", "type", "project", "in", "graph", "pm", "set", "title",
+        "R",
     ]));
     assert_eq!(code, 0, "{err}");
     // In a pipe the reference is alone.
@@ -557,7 +560,7 @@ fn on_a_terminal_a_node_has_its_path_and_its_alias_beside_its_reference() {
         icelatte_core::ids::NodeRef::parse_text(&reference).is_some(),
         "the reference alone: {out}"
     );
-    let (code, out, err) = run_piped(&with(&["rename-node", "/pm/release", "manual"]));
+    let (code, out, err) = run_piped(&with(&["rename", "node", "/pm/release", "to", "manual"]));
     assert_eq!(code, 0, "{err}");
     assert_eq!(
         out,
@@ -571,7 +574,7 @@ fn on_a_terminal_a_node_has_its_path_and_its_alias_beside_its_reference() {
         // A write answered on a terminal: the alias and the path beside the
         // reference, whatever the width.
         let raw = on_terminal(
-            &with(&["set-attr", &reference, "amount", "7"]),
+            &with(&["set", "node", &reference, "amount", "7"]),
             columns,
             &[],
         );
@@ -590,7 +593,7 @@ fn on_a_terminal_a_node_has_its_path_and_its_alias_beside_its_reference() {
         }
         // JSON Lines carry the reference alone, on a terminal too.
         let raw = on_terminal(
-            &with(&["--format", "json", "set-attr", &reference, "amount", "7"]),
+            &with(&["--format", "json", "set", "node", &reference, "amount", "7"]),
             columns,
             &[],
         );
@@ -602,7 +605,7 @@ fn on_a_terminal_a_node_has_its_path_and_its_alias_beside_its_reference() {
         // A read answered on a terminal (`DEC-74`): a record and a table
         // carry the same beside the reference; the tool reads the path and
         // the alias itself — the command asked for nothing of them.
-        let raw = on_terminal(&with(&["read-node", &reference]), columns, &[]);
+        let raw = on_terminal(&with(&["read", "node", &reference]), columns, &[]);
         let shown = lines(&raw).join("\n");
         assert!(
             shown.contains("@backlog")
@@ -622,7 +625,7 @@ fn on_a_terminal_a_node_has_its_path_and_its_alias_beside_its_reference() {
             );
         }
         let raw = on_terminal(
-            &with(&["--format", "json", "read-node", &reference]),
+            &with(&["--format", "json", "read", "node", &reference]),
             columns,
             &[],
         );

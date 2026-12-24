@@ -1,17 +1,18 @@
-# A node is named by its reference — a UUID in version 4's layout — and the
-# lines below name the nodes they made: the release `00000000-0000-4000-8000-000000000001`, its tasks
-# `00000000-0000-4000-8000-000000000002` and `00000000-0000-4000-8000-000000000003`. A creation that is given no reference draws one.
-create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type project title="Release 1.0"
-create-node --reference 00000000-0000-4000-8000-000000000002 --graph pm --type task --parent 00000000-0000-4000-8000-000000000001 title="Write the docs"
-create-node --reference 00000000-0000-4000-8000-000000000003 --graph pm --type task --parent 00000000-0000-4000-8000-000000000001 title="Cut the release"
-action 00000000-0000-4000-8000-000000000001 activate
-link 00000000-0000-4000-8000-000000000002 00000000-0000-4000-8000-000000000001 --kind guard --guard done,settle
-link 00000000-0000-4000-8000-000000000003 00000000-0000-4000-8000-000000000001 --kind guard --guard done,settle
-blockers 00000000-0000-4000-8000-000000000001
-action 00000000-0000-4000-8000-000000000002 start
-action 00000000-0000-4000-8000-000000000002 complete
-blockers 00000000-0000-4000-8000-000000000001
-action 00000000-0000-4000-8000-000000000003 start
-action 00000000-0000-4000-8000-000000000003 complete
-read-node 00000000-0000-4000-8000-000000000001
-history 00000000-0000-4000-8000-000000000001
+# A node is named by its reference — a UUID in version 4's layout — and by
+# its name, unique among its siblings; a path, `/<graph>/<root>/…/<name>`,
+# reaches it again. The release is `00000000-0000-4000-8000-000000000001`,
+# its tasks `00000000-0000-4000-8000-000000000002` and `00000000-0000-4000-8000-000000000003`.
+create node release of type project in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'Release 1.0'
+create node docs of type task under /pm/release with reference 00000000-0000-4000-8000-000000000002 set title 'Write the docs'
+create node cut of type task under /pm/release with reference 00000000-0000-4000-8000-000000000003 set title 'Cut the release'
+fire activate on /pm/release
+link /pm/release/docs to /pm/release as guard with guard done, settle
+link /pm/release/cut to /pm/release as guard with guard done, settle
+blockers of /pm/release
+fire start on /pm/release/docs
+fire complete on /pm/release/docs
+blockers of /pm/release
+fire start on /pm/release/cut
+fire complete on /pm/release/cut
+read node /pm/release
+history of /pm/release

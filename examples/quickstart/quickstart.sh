@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The guide's full walkthrough — launch a server, connect over TCP + STARTTLS
 # and UDS, exercise schema/writes/reads/cursors/script-/shell/lifecycle, then
-# exercise local --config, user, backup/restore, verify, and audit export.
+# exercise local --config, subjects, backup/restore, verify, and the audit export.
 # Its full output on this release build is saved in quickstart.out.
 #
 #   ./quickstart.sh
@@ -76,39 +76,39 @@ export ICELATTE_URL="$TCP_URL"
 echo
 echo "### 3. Connect over TCP + STARTTLS (verify_full) and apply schema"
 run_cli status
-run_cli database list
-run_cli schema plan schema.txt
-run_cli schema apply schema.txt
+run_cli list databases
+run_cli plan schema schema.txt
+run_cli apply schema schema.txt
 
 echo
 echo "### 4. Write, act, and read over the wire"
 run_cli script tour.txt
-run_cli snapshot --graph pm
-run_cli cursor --attr title
-run_cli --format json read-node 00000000-0000-4000-8000-000000000002
+run_cli snapshot in graph pm
+run_cli cursor of column title
+run_cli --format json read node /pm/second
 
 echo
 echo "### 5. Streaming script - and interactive shell over the wire"
 echo
 echo '$ printf ... | icelatte-cli --format json script -'
-printf 'txn begin\ncreate-node --graph pm --type project title="Streamed atomic"\ntxn commit\n' \
+printf 'begin txn\ncreate node streamed of type project in graph pm set title "Streamed atomic"\ncommit txn\n' \
   | "$CLI" --format json script -
 
 echo
 echo '$ printf ... | icelatte-cli --format json shell'
 # `.watches` with no subscription prints nothing: stdout is the one answer.
-printf '.watches\nread-node 00000000-0000-4000-8000-000000000002\n.quit\n' \
+printf '.watches\nread node /pm/second\n.quit\n' \
   | "$CLI" --format json shell
 
 echo
 echo "### 6. Live database lifecycle over the wire + Unix socket connect"
-run_cli database create second
-run_cli --connect "$UDS_URL" database list
+run_cli create database second
+run_cli --connect "$UDS_URL" list databases
 
 echo
 echo "### 7. Refused commands change nothing"
-run_cli action 00000000-0000-4000-8000-000000000002 start
-run_cli read-node 00000000-0000-4000-8000-000000000099
+run_cli fire start on /pm/second
+run_cli read node 00000000-0000-4000-8000-000000000099
 ICELATTE_PASSWORD=wrong run_cli status
 
 echo
@@ -118,11 +118,11 @@ wait "$SERVE_PID"
 SERVE_PID=""
 LOG_FILE="$(ls "$WORK"/logs/server.log.* | head -n 1)"
 unset ICELATTE_URL ICELATTE_PASSWORD
-run_cli audit export --log "$LOG_FILE" --to "$WORK/audit.jsonl"
-run_cli audit verify "$WORK/audit.jsonl"
+run_cli export audit from "$LOG_FILE" to "$WORK/audit.jsonl"
+run_cli verify audit "$WORK/audit.jsonl"
 
 echo
-echo "### 9. Local administration: --config, user, backup, verify, restore"
+echo "### 9. Local administration: --config, subjects, backup, verify, restore"
 "$SERVER" config show laptop > "$WORK/laptop.toml"
 sed -e "s|^data_dir = .*|data_dir = \"$WORK/host\"|" \
     -e "s|^listen_uds = .*|listen_uds = \"$WORK/run/local.sock\"|" \
@@ -130,9 +130,9 @@ sed -e "s|^data_dir = .*|data_dir = \"$WORK/host\"|" \
     "$WORK/laptop.toml" > "$WORK/laptop.toml.tmp"
 mv "$WORK/laptop.toml.tmp" "$WORK/laptop.toml"
 "$SERVER" config validate "$WORK/laptop.toml"
-printf 'alice-pass\n' | "$CLI" --config "$WORK/laptop.toml" user create alice --password-stdin
-run_cli --config "$WORK/laptop.toml" user list
-run_cli --config "$WORK/laptop.toml" database export demo --to "$WORK/backup"
+printf 'alice-pass\n' | "$CLI" --config "$WORK/laptop.toml" --password-stdin create user alice
+run_cli --config "$WORK/laptop.toml" list users
+run_cli --config "$WORK/laptop.toml" export database demo to "$WORK/backup"
 run_cli --config "$WORK/laptop.toml" --db demo verify
-run_cli --dir "$WORK/restore" --profile dev database import demo --from "$WORK/backup"
-run_cli --dir "$WORK/restore" --profile dev --db demo read-node 00000000-0000-4000-8000-000000000002
+run_cli --dir "$WORK/restore" --profile dev import database demo from "$WORK/backup"
+run_cli --dir "$WORK/restore" --profile dev --db demo read node 00000000-0000-4000-8000-000000000002

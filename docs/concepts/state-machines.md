@@ -80,8 +80,8 @@ Time here is the database's own: see [Dependencies, guards and time](dependencie
 An action fires a transition the caller's actor class may invoke:
 
 ```sh
-icelatte-cli action 00000000-0000-4000-8000-000000000002 complete                 # a person
-icelatte-cli action 00000000-0000-4000-8000-000000000001 approve --actor agent --payload '{ amount = 10, note = "ok" }'
+icelatte-cli fire complete on 00000000-0000-4000-8000-000000000002                 # a person
+icelatte-cli fire approve on 00000000-0000-4000-8000-000000000001 as agent with '{ amount = 10, note = "ok" }'
 ```
 
 The reply names the node by its reference, the state it left and the one it reached, and what its effects did:
@@ -98,7 +98,7 @@ An action that cannot fire is refused by name: `REQUIREMENTS_UNMET` lists the ru
 
 ## What is recorded
 
-Every firing appends one record to the journal: the node, the transition, who fired it, the state it left and the state it reached. `history <node>` reads them back:
+Every firing appends one record to the journal: the node, the transition, who fired it, the state it left and the state it reached. `history of <address>` reads them back:
 
 ```text
 lsn  kind        detail                           author
@@ -116,7 +116,7 @@ A deadline's firing is recorded the same way, with `timer` as the author:
 
 ## Enabled and blocked
 
-A transition is **enabled** on a node when its requirements hold, nothing inhibits it and its guards have fired. `blockers <node>` says why a node is not moving — a requirement that does not hold, a guard waiting for its source, a lag still running, an inhibition — and prints nothing when nothing holds the node back. A watcher told about `enabled` events learns the moment a node's enabled set changes.
+A transition is **enabled** on a node when its requirements hold, nothing inhibits it and its guards have fired. `blockers of <address>` says why a node is not moving — a requirement that does not hold, a guard waiting for its source, a lag still running, an inhibition — and prints nothing when nothing holds the node back. A watcher told about `enabled` events learns the moment a node's enabled set changes.
 
 ## Going back
 

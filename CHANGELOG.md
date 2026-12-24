@@ -10,6 +10,28 @@ is involved, its DEC.
 
 ### Changed
 
+- **BREAKING — a command is a sentence (T-430.26, DEC-70).** The hyphenated
+  verbs and the flags retire: `create-node --graph pm --type project
+  title="P"` is `create node <name> of type project in graph pm set title 'P'`.
+  A command is a verb and its slots, every slot introduced by a word, in a
+  fixed order; a slot that may be absent is omitted whole. The comma is the
+  one separator, a value is one token — a string in single quotes — and an
+  attribute list is pairs to the end of the line. The same grammar serves a
+  one-shot command, a script line and the shell. Among the verbs: `read node`,
+  `set node`, `delete node`, `fire <transition> on <address>`, `append cells
+  to`, `append rows to`, `link <address> to <address> as <kind>`, `blockers
+  of`, `history of`, `alias of`, `advance time to <µs>`, `begin txn`,
+  `open cursor`, `fetch cursor`, `close cursor`, `plan schema`, `apply
+  schema`, `create database`, `list databases`, `status of database`,
+  `create user`, `set password for user`, `export audit`, `verify audit`;
+  the watch subscription is `watch …` in the shell, ended by `end watch` and
+  listed by `list watches`; `--password-stdin` is a leading flag. A line that
+  misses a value, carries an unknown word or repeats a slot is a usage error
+  that names the slot. `help <command>` and `<command> --help` print the
+  sentence with its slots, an address, a value and one example; Tab completes
+  a verb, its introducers and a value's key out of the catalog. The wire
+  frames, the text and the JSON Lines do not change. Every script of the
+  alpha is rewritten: the pages, the guides, the tutorials and `examples/`.
 - **A node's path and its alias are read by its reference (T-430.25.2,
   DEC-74).** `read-node <address>` answers with the node's path — its name
   is the last segment of it — in text and in JSON Lines. `alias-of <address>`

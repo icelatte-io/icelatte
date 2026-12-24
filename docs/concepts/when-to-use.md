@@ -19,8 +19,8 @@ A team that needs what IcelatteDB does usually has it already, written by hand: 
 | Who closes the parent when its children are done? | Nobody has to remember to: everything that follows from the records "is computed from the journal and never written" — a parent's standing, a guard's firing, an index, a metric | [State is derived](architecture.md#state-is-derived) |
 | What moves a node, besides a person? | An action, "or by the engine on the node's behalf": a deadline that elapses, a guard whose condition holds | [State machines and actions](state-machines.md) |
 | What if the service is down when a timer should fire? | "A deadline or a lag armed before a restart fires after it at the moment it would have fired without it" | [A kernel and a clock per database](architecture.md#a-kernel-and-a-clock-per-database) |
-| Can the why of a state be asked? | "Every firing appends one record to the journal": the node, the transition, who fired it, the state it left and the state it reached; `history <node>` reads them back | [What is recorded](state-machines.md#what-is-recorded) |
-| Can the why of a state that does not move be asked? | `blockers <node>` "says why a node is not moving": a requirement that does not hold, a guard waiting for its source, a lag still running, an inhibition | [Enabled and blocked](state-machines.md#enabled-and-blocked) |
+| Can the why of a state be asked? | "Every firing appends one record to the journal": the node, the transition, who fired it, the state it left and the state it reached; `history of <address>` reads them back | [What is recorded](state-machines.md#what-is-recorded) |
+| Can the why of a state that does not move be asked? | `blockers of <address>` "says why a node is not moving": a requirement that does not hold, a guard waiting for its source, a lag still running, an inhibition | [Enabled and blocked](state-machines.md#enabled-and-blocked) |
 | Can a defect, or an agent, skip a step? | An actor the transition does not name "is refused `FORBIDDEN`"; on a served Host "there is no path around it", and the tool is checked like any other client | [Transitions](state-machines.md#transitions), [The listeners, and security in the kernel](architecture.md#the-listeners-and-security-in-the-kernel) |
 | Is a rule written in two places? | "A rule is never defined on a command line": the schema is its only home | [Requirements](state-machines.md#requirements) |
 
@@ -104,7 +104,7 @@ Measurements and embeddings, beside an operational store.
 | What is a guard? | "level-triggered, not an event": evaluated when an input of its truth changes, with a cooling-off from the moment it arms and a predicate on the source | [Guards](dependencies-and-guards.md#guards) |
 | What if a dependency is not met? | In this version, reported by `blockers`; it does not by itself refuse an action | [The eight kinds](dependencies-and-guards.md#the-eight-kinds) |
 | Can a cycle be made? | An edge that would close one is refused `CYCLE` | [Two kinds of relation](data-model.md#two-kinds-of-relation) |
-| Can the schema change under live data? | A dry run, `schema plan`; then one transaction; a schema change never deletes data; three steps: deprecate, drain, remove | [Schema evolution](schema-evolution.md) |
+| Can the schema change under live data? | A dry run, `plan schema`; then one transaction; a schema change never deletes data; three steps: deprecate, drain, remove | [Schema evolution](schema-evolution.md) |
 | Does a stricter rule rewrite the past? | A rule that becomes stricter "binds future writes only" | [Tightening](schema-evolution.md#tightening) |
 | What types are there? | Scalars of fixed kinds, `vector<T>` of any of them, an enum, a record | [Attributes: scalar and vector](data-model.md#attributes-scalar-and-vector) |
 | Can a measurement be corrected? | The axis is append-only: "A correction is a new cell", not a changed one | [The key axis](data-model.md#the-key-axis) |
@@ -116,7 +116,7 @@ Measurements and embeddings, beside an operational store.
 | What is durable, and when? | Every committed unit is appended to the journal and "synced before it is answered" | [The journal is the only authority](architecture.md#the-journal-is-the-only-authority) |
 | What becomes of a half-written record? | An unfinished record at the tail "is dropped"; a damaged record inside committed data is "never skipped" — the database refuses to start rather than guess | [The journal](storage-and-durability.md#the-journal) |
 | Can the result of a replay be trusted? | `verify` replays a database twice, and both must produce the "same digest of state" | [Replay identity](storage-and-durability.md#replay-identity) |
-| Can the past be read? | `snapshot --at-epoch <lsn>`; the oldest readable epoch is the "last checkpoint's" | [Time travel and its bound](storage-and-durability.md#time-travel-and-its-bound) |
+| Can the past be read? | `snapshot … at epoch <lsn>`; the oldest readable epoch is the "last checkpoint's" | [Time travel and its bound](storage-and-durability.md#time-travel-and-its-bound) |
 | Is a checkpoint on a timer? | Never: explicit, or when the journal has grown by a set number of bytes; "the same workload checkpoints at the same points", whatever the machine's speed | [Checkpoints](storage-and-durability.md#checkpoints) |
 | Do timers survive a restart? | Yes, at the moment each would have fired without it | [At a restart](storage-and-durability.md#at-a-restart) |
 | What is a backup? | "a consistent copy of the files", with a list of checksums a restore verifies before it registers the database | [A backup](storage-and-durability.md#a-backup) |
@@ -140,7 +140,7 @@ Measurements and embeddings, beside an operational store.
 |---|---|---|
 | What may an agent do that a person may not, or the reverse? | A transition names its actors, `human` or `agent`; a transition with none is the engine's alone, and a person who invokes it is refused the same way | [Transitions](state-machines.md#transitions) |
 | Can an agent write a state it did not earn? | No: no command sets a state | [State models](state-machines.md#state-models) |
-| Is what an agent did on record? | Every firing is one record with its author, read back by `history <node>` | [What is recorded](state-machines.md#what-is-recorded) |
+| Is what an agent did on record? | Every firing is one record with its author, read back by `history of <address>` | [What is recorded](state-machines.md#what-is-recorded) |
 | What stops an agent from taking a step whose conditions are false? | `REQUIREMENTS_UNMET` "lists the rules that fail", and the state does not move | [Enabled and blocked](state-machines.md#enabled-and-blocked) |
 
 ### Of any database in its alpha

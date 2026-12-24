@@ -248,15 +248,17 @@ compliance time-travel (epoch reads + audit).
     missing-secrets refusal, `--lag` vs `--deadline` docs/hints, uniform non-oracle
     `AUTH_FAILED` hint, demand-driven journal clock, derived guard/mirror `HISTORY`,
     and persisted shell evidence transcripts.
+  - **M4.2.1 — Node addressing and its sentences (`DEC-70`, `DEC-71`; inserted
+    between `M4.2` and `M4.3`):** the reference of a node in every frame and file, the
+    names, the alias, the path and the context, the sentence grammar of the tool,
+    `unique`, `none`, the indices of the first SDK and the select — `T-430.23`–`T-430.29`,
+    so that no SDK is written against the identifier of today.
+  - **M4.2.2 — The kit of the audit that gates the SDK (`DEC-73`):** `T-430.30`, built
+    from the release that carries `M4.2.1`; the auditor reads it before `T-431` opens.
   - **M4.3 — SDKs and gateways (before M5):** Java/Kotlin SDK first, then MCP
     gateway, REST/WS gateway, SPA read views, and Rust, Python, Node.js, C++ SDKs.
     Executing M4.3 before M5 closes every `MCT-*` and JVM `WPT-8.3` test ID so M5's
     Supervisor gate (`T-505`) can close V1.0.0 whole.
-  - **M4.4 — Node addressing and its sentences (`DEC-70`, `M4.2.1`):** the reference of a
-    node in every frame and file, the names, the alias, the path and the context, the
-    sentence grammar of the tool, `unique`, `none`, the indices of the first SDK and the
-    select — scheduled as `T-430.23`–`T-430.29` inside `M4.2.1`, before the kit
-    (`T-430.30`) and the SDK stage.
 - **M5 — Hardening & V1 Supervisor gate.** Scale/performance targets (`T-500`),
   compaction under load + soak/crash matrix (`T-501`), full audit & segment
   retention (`T-503`), index-module seam (`T-504`), optional in-process logs /
@@ -620,6 +622,12 @@ compliance time-travel (epoch reads + audit).
    but the address book. (3) *A terminal of the tool* reads the two for the nodes an
    answer shows, in either mode. The contract: `SPEC-02` §12 (entry 69);
    implementation `T-430.25.2`.
+   `DEC-76` (2026-12-24, a minor decision of the implementation under `DEC-75`):
+   `reconcile schema <spec> [with apply] [with explain] [in compact | verbose]` takes the
+   two slots of a plan, as the flags it retires did; the frames do not change. Two
+   questions on §12.67 stay for the owner — `SQ-106` (the published reserved list is not
+   the table's introducers alone; the implementation reserves the table's) and `SQ-107`
+   (`in state <state> {, <state>}` against a selector that carries one state).
    `DEC-75` (2026-12-24, the owner's directions on the open confirmations and the
    queue: "go ahead" — the minor decisions are the implementation's, the major are
    deferred to the end of the batch and reported). (1) *The unit of work of the first

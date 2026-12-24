@@ -112,31 +112,31 @@ TOUR_SECOND=00000000-0000-4000-8000-000000000002
 SHELL_NODE=00000000-0000-4000-8000-000000000003
 out="$(run_client status)"
 echo "$out" | grep -q "demo"
-out="$(run_client database list)"
+out="$(run_client list databases)"
 echo "$out" | grep -q "demo"
-out="$(run_client schema plan /work/schema.txt)"
+out="$(run_client plan schema /work/schema.txt)"
 echo "$out" | grep -q "true"
-out="$(run_client schema apply /work/schema.txt)"
+out="$(run_client apply schema /work/schema.txt)"
 echo "$out" | grep -q "schema_epoch"
 out="$(run_client script /work/tour.txt)"
 echo "$out" | grep -q "Second project"
 
-node1_json="$(run_client --format json read-node "$TOUR_SECOND")"
+node1_json="$(run_client --format json read node "$TOUR_SECOND")"
 echo "$node1_json" | grep -q '"state":"running"'
 echo "$node1_json" | grep -q '"amount":10'
 
 echo "==> 6. Interactive shell and piped script - from the client container"
-shell_out="$(printf '.help\ntxn begin\ncreate-node --reference %s --graph pm --type project title="FromDockerShell"\ntxn commit\n.quit\n' "$SHELL_NODE" \
+shell_out="$(printf '.help\nbegin txn\ncreate node from_docker of type project in graph pm with reference %s set title "FromDockerShell"\ncommit txn\n.quit\n' "$SHELL_NODE" \
     | ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE run --rm -T client --format json shell)"
-echo "$shell_out" | grep -q "watch sub"
+echo "$shell_out" | grep -q "LIVE WATCHES"
 echo "$shell_out" | grep -q '"txn":"committed"'
 
-piped_out="$(printf 'read-node %s\n' "$SHELL_NODE" \
+piped_out="$(printf 'read node %s\n' "$SHELL_NODE" \
     | ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE run --rm -T client --format json script -)"
 echo "$piped_out" | grep -q '"FromDockerShell"'
 
-echo "==> 7. Wire database create (served at once) + verify_full TLS with generated cert"
-created_out="$(run_client --format json database create second)"
+echo "==> 7. A database made over the wire (served at once) + verify_full TLS with generated cert"
+created_out="$(run_client --format json create database second)"
 echo "$created_out" | grep -q '"served":"at once"'
 out="$(run_client --connect "icelatte://admin@icelatte:7432/second?tls=require" --format json status)"
 echo "$out" | grep -q '"key":"second"'
@@ -147,7 +147,7 @@ ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE cp icelatte:/var/lib/icelatte/tls/ser
 verified="$(ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE run --rm -T \
     -v "$CERT_TMP:/tmp/server-cert.pem:ro" \
     -e "ICELATTE_URL=icelatte://admin@icelatte:7432/demo?tls=verify_full&tls_ca=/tmp/server-cert.pem" \
-    client --format json read-node "$TOUR_SECOND")"
+    client --format json read node "$TOUR_SECOND")"
 echo "$verified" | grep -q '"state":"running"'
 
 # The server container's own log, kept for the transcript: `down` takes the
@@ -157,12 +157,12 @@ server_log_first="$(ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE logs --no-color -
 echo "==> 8. Volume persistence across docker compose down && up"
 ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE down
 ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE up -d --wait
-persisted="$(run_client --format json read-node "$TOUR_SECOND")"
+persisted="$(run_client --format json read node "$TOUR_SECOND")"
 echo "$persisted" | grep -q '"state":"running"'
 echo "$persisted" | grep -q '"amount":10'
-out="$(run_client --format json read-node "$SHELL_NODE")"
+out="$(run_client --format json read node "$SHELL_NODE")"
 echo "$out" | grep -q '"FromDockerShell"'
-out="$(run_client database list)"
+out="$(run_client list databases)"
 echo "$out" | grep -q "second"
 
 echo "==> 9. The server container's own log: what the stages above made it write"

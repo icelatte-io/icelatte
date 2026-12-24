@@ -156,7 +156,7 @@ fn move_node(session: &mut Session, words: &[String]) -> Result<Reply, CliError>
 }
 
 /// `alias <alias> <address>` · `alias <alias> none` (SPEC-02 §12.65).
-fn set_alias(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
+pub(crate) fn set_alias(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
     let [alias, node] = positionals_args(words, ["alias", "address | none"])?;
     let node = match node {
         "none" => None,
@@ -182,7 +182,7 @@ fn positionals_args<'a, const N: usize>(
     Ok(std::array::from_fn(|i| words[i].as_str()))
 }
 
-fn create_node(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
+pub(crate) fn create_node(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
     let args = Args::parse(
         words,
         &["graph", "type", "parent", "reference", "name"],
@@ -213,8 +213,22 @@ fn create_node(session: &mut Session, words: &[String]) -> Result<Reply, CliErro
     for word in args.positional() {
         attrs.push(attr_value(session, word)?);
     }
+    // A node under a parent is made in the parent's graph when the sentence
+    // does not name one (SPEC-02 §12.67: `in graph` defaults to the parent's).
+    let graph = match args.flag("graph") {
+        Some(graph) => graph.to_string(),
+        None => match &parent {
+            Some(parent) => session
+                .graph_of(parent.clone())?
+                .map(|graph| graph.as_str().to_string())
+                .ok_or_else(|| {
+                    usage("the parent's graph is not read: name it `in graph <graph>`")
+                })?,
+            None => required("graph")?,
+        },
+    };
     session.execute(Command::CreateNode {
-        graph: parse_key(&required("graph")?)?,
+        graph: parse_key(&graph)?,
         node_type: parse_key(&required("type")?)?,
         parent,
         reference,
@@ -264,7 +278,7 @@ fn guard_params(spec: &str) -> Result<GuardParams, CliError> {
             if !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()) {
                 lag_ms = Some(parse_u64(value, "a lag in ms")?);
             } else {
-                return Err(usage(format!("`{part}` is not a lag: `lag=<ms>`")));
+                return Err(usage(format!("`{part}` is not a lag: `with lag <ms>`")));
             }
         } else if let Some(value) = part.strip_prefix("predicate=") {
             // A call — `attr_cmp(amount,gte,5)` — is cut by the very commas
@@ -286,7 +300,7 @@ fn guard_params(spec: &str) -> Result<GuardParams, CliError> {
             tau = Some(parse_key(part)?);
         } else {
             return Err(usage(format!(
-                "`{part}` is neither `lag=<ms>` nor `predicate=<key>` — --guard takes `<sigma>,<tau>[,lag=<ms>][,predicate=<key>]`"
+                "`{part}` is neither `with lag <ms>` nor `with predicate <key>`"
             )));
         }
         index += 1;
@@ -299,20 +313,20 @@ fn guard_params(spec: &str) -> Result<GuardParams, CliError> {
             predicate,
         }),
         _ => Err(usage(
-            "--guard takes `<sigma>,<tau>` — a state key and a transition key",
+            "`with guard <value>, <value>` takes two: a state key and a transition key",
         )),
     }
 }
 
 /// The refusal of a predicate written where a rule's key goes: it names the
-/// call, says why it cannot be taken, and the way out.
-fn predicate_call(call: &str) -> CliError {
+/// call, says why it cannot be taken, and the way out (SPEC-01 §9; P3: no
+/// schema is defined on a command line).
+pub(crate) fn predicate_call(call: &str) -> CliError {
     usage(format!(
-        "`--guard …,predicate=` takes a rule's key, not a predicate call: `{call}`. \
+        "`with predicate <key>` takes a rule's key, not a predicate call: `{call}`. \
          A predicate is declared once, in a schema file — `rule create <key> {call}` — \
-         applied with `schema apply`; the link then names it: \
-         `--guard <sigma>,<tau>[,lag=<ms>][,predicate=<key>]`. \
-         (`--guard` separates its parts with commas, and splits a call by them.)"
+         applied with `apply schema <file>`; the link then names it: \
+         `link <address> to <address> as guard with guard <sigma>, <tau> with predicate <key>`"
     ))
 }
 
@@ -387,9 +401,57 @@ fn append_rows(session: &mut Session, words: &[String]) -> Result<Reply, CliErro
     session.execute(Command::RowAppend { node, set, rows })
 }
 
+/// The cells of a sentence — `append cells to <address> <vector> [for keys
+/// ( … )] values ( … )` — with the keys the sentence named, or none for the
+/// next keys.
+pub(crate) fn cells(
+    session: &mut Session,
+    node: icelatte_tx::kernel::Address,
+    attr: &str,
+    cells: Vec<(Option<u64>, String)>,
+) -> Result<Reply, CliError> {
+    let mut words = vec![node.0, attr.to_string()];
+    for (k, value) in cells {
+        words.push(match k {
+            Some(k) => format!("{k}={value}"),
+            None => value,
+        });
+    }
+    append_cells(session, &words)
+}
+
+/// The rows of a sentence — `append rows to <address> in <table_set> rows
+/// ( … )`.
+pub(crate) fn rows(
+    session: &mut Session,
+    to: &str,
+    set: &str,
+    rows: &[icelatte_cli::sentence::Row],
+) -> Result<Reply, CliError> {
+    let mut parsed = Vec::new();
+    for row in rows {
+        let mut cells = Vec::new();
+        for (attr, value) in &row.cells {
+            cells.push(attr_value(session, &format!("{attr}={value}"))?);
+        }
+        parsed.push(Row {
+            k_skip: row.skip,
+            cells,
+        });
+    }
+    if parsed.is_empty() {
+        return Err(usage("`rows ( … )` names no row"));
+    }
+    session.execute(Command::RowAppend {
+        node: parse_node(to)?,
+        set: parse_key(set)?,
+        rows: parsed,
+    })
+}
+
 /// `append-cells <id> <attr> [k=]value …`: a bare value takes the next `k`
 /// (one past the attribute's greatest), `k=value` names it.
-fn append_cells(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
+pub(crate) fn append_cells(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
     let args = Args::parse(words, &[], &[]).map_err(arg)?;
     let positionals = args.positional();
     if positionals.len() < 3 {
@@ -506,7 +568,7 @@ pub fn grant(args: &Args) -> Result<Grant, CliError> {
 /// §19 DEC-70 (1), (11)) — alone in a pipe and in JSON Lines; on a
 /// terminal with its alias and its path beside it, where they are known
 /// (TERMINAL-PRESENTATION §9).
-fn reply_record(reply: &Reply, out: &mut Out, session: &Session) {
+pub(crate) fn reply_record(reply: &Reply, out: &mut Out, session: &Session) {
     let named = |node: &icelatte_core::ids::NodeRef| {
         let reference = node.text();
         if !out.is_terminal() || out.is_json() {

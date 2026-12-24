@@ -23,7 +23,7 @@ Host → database → graph → node
 | **Graph** | A namespace inside a database — a *graph schema* — with node types, state models, rules and indices of its own. |
 | **Node** | One thing tracked by the database: a project, a task, a server, an order. |
 
-A database is created while the Host runs, over the wire (`database create`), and is served from that moment; nothing in the Host is restarted for it.
+A database is created while the Host runs, over the wire (`create database`), and is served from that moment; nothing in the Host is restarted for it.
 
 ## A kernel and a clock per database
 

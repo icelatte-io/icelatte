@@ -5,11 +5,13 @@
 //! a file — because every kernel tunable comes from it (SPEC-03 §9.13) and a
 //! default profile would be a silent default.
 
+use crate::command::Mode;
 use icelatte::config::HostConfig;
 use icelatte::host::Host;
 use icelatte::kernel_options::{kernel_options, monotonic_clock};
 use icelatte_cli::args::Args;
 use icelatte_cli::output::{Dual, Format, FormatError, Out};
+use icelatte_cli::sentence::{self, Line, Lives};
 use icelatte_storage::manifest::{self, ManifestError};
 use icelatte_tx::KernelError;
 use serde_json::Value;
@@ -20,55 +22,61 @@ pub const USAGE: &str = "\
 icelatte-cli — drives an IcelatteDB database (network client or embedded)
 
 USAGE:
-    icelatte-cli [GLOBAL] <command> [flags] [args]        one command, one process
-    icelatte-cli [GLOBAL] script <file> | script -        many commands, one session
-    icelatte-cli [GLOBAL] shell                           interactive session
+    icelatte-cli [GLOBAL] <sentence>                  one command, one process
+    icelatte-cli [GLOBAL] script <file> | script -    many commands, one session
+    icelatte-cli [GLOBAL] shell                       interactive session
 
-DATABASES                            SUBJECTS
-    database create <key>                 user create <name> [--password-stdin]
-    database list                         user passwd <name> [--password-stdin]
-    database status <key>                 user drop <name> --db <key>
-    database drop <key>                   user list
-    database export <key> --to <dir>
-    database import <key> --from <dir>
+A command is a sentence: a verb and its slots, every slot introduced by a word, in a fixed
+order; a value is one token, a string in single quotes, a node by its address — a UUID,
+@alias, /path, ./… — and the comma is the one separator. `help <command>` prints a sentence
+with its slots, an address, a value and one example.
 
-BACKUP AND AUDIT
-    audit export --log <file>… --to <file>   the security channel's events of a JSON log
-    audit verify <file>                       an audit export: count and digest
+WRITES                                    READS AND WATCHES
+    create node <name> of type <type>        snapshot [in graph <graph>] [under <address>]
+        [under <address>] [in graph <graph>]        [at epoch <lsn>]
+        [with alias <alias>]                   read node <address>
+        [with reference <uuid>]                blockers of <address>
+        [set <scalar> <value> {, …}]           history of <address> [from <lsn>] [to <lsn>]
+    set node <address> <scalar> <value> {, …} cursor of column <attr> [of type <type>] …
+    delete node <address> [with cascade]      cursor of key type <key_type> [showing <attr> {, …}] …
+    rename node <address> to <name>           watch [since <lsn>] [kinds <kind> {, …}] [under <address>]
+    move node <address> under <address>
+    alias <alias> <address> · alias <alias> none
+    link <address> to <address> as <kind>    RIGHTS AND TIME
+        [with aux <n>] [with guard <sigma>, <tau>]        grant <role> to <subject> on <target>
+        [with lag <ms>] [with predicate <key>]            revoke <role> from <subject> on <target>
+    unlink edge <edge_id>                     advance time to <µs>
+    append cells to <address> <vector>
+        [for keys ( <k> {, <k>} )] values ( <value> {, <value>} )
+    append rows to <address> in <set> rows ( <row> {, <row>} )
+    fire <transition> on <address> [as human | agent] [with <payload>]
 
-WRITES                               READS
-    create-node --graph g --type t         snapshot [--graph g] [--subtree id]
-             [--parent id] [attr=v …]               [--at-epoch lsn]
-    delete-node <id> [--cascade]           read-node <id>
-    link <src> <dst> --kind k               cursor --attr a [sel] [filter] [--kernel k]
-          [--aux n] [--guard s,t[,lag=ms][,predicate=<key>]]  [--max-rows n]
-    unlink <edge>                            cursor --key-type kt[--attrs a,b]
-    set-attr <id> <attr> <value>                   [--scope all|node:id|subtree:id]
-    append-rows <id> --set s                       [--where a=min..max] …
-             --rows \"a=1,b=2;skip=1,a=3\"   blockers <id>
-    append-cells <id> <attr> [k=]v …       history <id> [--from lsn] [--to lsn]
-    action <id> <transition>              watch [--since lsn] [--kinds state,attr,…]
-            [--actor human|agent]                 [--subtree id]
-            [--payload <record>]
-    grant | revoke --role r --subject s --target graph:<key>|node:<id>
+SCHEMA                                   OPS
+    plan schema <file> [with explain]        checkpoint · reindex · status
+        [in compact | verbose]               verify — on the Host: it opens the database's files
+    apply schema <file>
+    reconcile schema <spec> [with apply]
+    advise schema · dump schema
+    install bundle <name> · list bundles
 
-SCHEMA                               OPS
-    schema plan <file> [--explain] [--format compact|verbose]
-    schema apply <file>                    reindex
-    schema reconcile <spec> [--apply]      advance-time <to_us>
-    schema advise                          status
-    schema bundle install <name>           status
-    schema bundle list                     verify
-    schema dump
+DATABASES — on the Host, or the shell over the wire      SUBJECTS AND AUDIT — on the Host
+    create database <key> · list databases               create user <name>
+    drop database <key> · status of database <key>       set password for user <name>
+    export database <key> to <dir>                       drop user <name> [of database <key>]
+    import database <key> from <dir>                     list users
+    rebuild database <key> from snapshot [with confirm]  export audit from <file> {, <file>} to <file>
+                                                        verify audit <file>
 
 SCRIPT / SHELL (one process = one session)
-    txn begin | txn commit | txn rollback
-    cursor open <flags> · cursor fetch <id> [--rows n] [--bytes n] · cursor close <id>
-    watch sub [--since lsn] [--kinds …] [--subtree id] · watch unsub <id> · watch list   (shell)
-    .help · .format [text|json] · .watches · .quit | .exit                                (shell)
-    .timing on|off · .headers on|off · .theme [plain|color]                               (shell)
+    context [<key> [<value>]] · begin txn | commit txn | rollback txn
+    open cursor … · fetch cursor <cursor_id> [rows <n>] [bytes <n>] · close cursor <cursor_id>
+    watch … subscribes and stays open · end watch <watch_id> · list watches    (shell)
+    help [<command>] · exit | quit                                           (shell)
+    .help · .format [text|json] · .watches · .quit | .exit                   (shell)
+    .timing on|off · .headers on|off · .theme [plain|color]                  (shell)
     on a terminal: arrows and Ctrl keys edit the line, history is kept across sessions,
-    Tab completes verbs, dot-commands and catalog keys, a line ending in \\ continues
+    Tab completes a verb, its introducers, a choice's word and a value's key out of the
+    catalog, a line ending in \\ continues
 
 GLOBAL:
     --dir <dir>         the Host's data directory, instead of the one the configuration
@@ -80,6 +88,8 @@ GLOBAL:
     --no-color          plain text on a terminal too (what NO_COLOR in the environment asks)
     --subject <name>    the author named in ACTION records (default: host): a label, not a login
     --secrets <file>    the secrets file (default: the config's auth.verifier_path)
+    --password-stdin    with `create user <name>` and `set password for user <name>`: the
+                        password is read from standard input, once, instead of typed twice
     --connect \"<s>\"     the client mode: the connection string
                         icelatte://[user@][host][:port][/database][?key=value…] or
                         key=value words; ICELATTE_URL when the flag is absent. A password
@@ -90,7 +100,8 @@ GLOBAL:
     --help              this text
 
 THE CONFIGURATION AND THE DATA. Every command that creates or opens a database —
-and every `user` command, which is audited — needs a host config; the config
+and every command of the subjects, `create user`, `set password for user` and
+`drop user`, which is audited — needs a host config; the config
 names the data directory (host.data_dir), and --dir overrides it. The config is
 found by the search order, the first found taken: --config <file>, then
 ICELATTE_CONFIG, then /etc/icelatte/config.toml, then
@@ -105,23 +116,9 @@ examples/audit-log.toml.
 Embedded mode trusts the operating-system user. The tool works on the database's
 files directly, with the rights of the user running it: it asks for no password
 and checks no grant — what that user may do to the directory, the tool does.
-`--subject` only names the author of an action. `user` and `grant` define
-subjects and rights that act on network sessions (`icelatte serve`), not here.
-
-`--guard …,predicate=<key>` takes a rule's key: a rule declared once in a
-schema file (`rule create <key> <predicate>`), never a predicate call —
-`--guard` separates its parts with commas.
-
-`snapshot --at-epoch <lsn>` reads the past back to the last checkpoint; an
-older epoch is refused and names the oldest one still readable.
-
-A password is read from the tty, or from stdin with --password-stdin; never
-from an argument. Exit status: 0 ok · 1 refused · 2 usage · 3 i/o or internal.
-
-Values are parsed against the attribute's declared type: `true` · `42` ·
-`1.5` · `12.34` (decimal, at its scale) · text as written · `0x…` (bytes) ·
-an RFC 3339 timestamp · `1h30m` / `300ms` (a duration) · `node:<id>` · an
-enum value key · `{ f0 = 1, f1 = \"x\" }` (a record for `action --payload`, quoted as one word).";
+`--subject` only names the author of an action. `create user` and `grant`
+define subjects and rights that act on network sessions (`icelatte serve`), not here.
+";
 
 /// One failure of a verb; reported on stderr with its exit status.
 #[derive(Debug)]
@@ -389,9 +386,20 @@ fn dispatch(argv: &[String], sink: &mut dyn std::io::Write) -> Result<(), CliErr
     let leading = Args::parse(
         &global_words(argv)?,
         &GLOBAL_VALUES,
-        &["help", "version", "no-color"],
+        &["help", "version", "no-color", "password-stdin"],
     )
     .map_err(|e| CliError::Usage(e.to_string()))?;
+    if leading.has("password-stdin")
+        && !matches!(
+            argv.get(global_len(argv)).map(String::as_str),
+            Some("create" | "set")
+        )
+    {
+        return Err(CliError::Usage(
+            "--password-stdin goes with `create user <name>` and `set password for user <name>`"
+                .into(),
+        ));
+    }
     if leading.has("version") {
         return write_text(
             sink,
@@ -456,24 +464,42 @@ fn dispatch(argv: &[String], sink: &mut dyn std::io::Write) -> Result<(), CliErr
     let Some((verb, rest)) = command.split_first() else {
         return Err(CliError::Usage(format!("no command; try --help\n{USAGE}")));
     };
-    if verb == "help" {
-        return write_text(sink, &usage_text());
-    }
     let mut stream = Out::for_process(format, leading.has("no-color"));
+    // `<command> --help` is the usage of that command, wherever it stands
+    // (T-430.15): the words before the flag are the command's.
+    if let Some(at) = rest
+        .iter()
+        .position(|word| word == "--help" || word == "-h")
+        && verb != "script"
+        && verb != "shell"
+    {
+        let shown = crate::command::help(&command[..=at], &mut stream);
+        let flushed = stream
+            .flush_to(sink)
+            .map_err(|e| CliError::Internal(format!("stdout: {e}")));
+        return shown.and(flushed);
+    }
     let result = match verb.as_str() {
-        "database" => database(&global, rest, &mut stream),
-        "audit" => crate::audit::run(rest, &mut stream),
-        "user" => crate::user::run(&global, rest, &mut stream),
+        "help" if rest.is_empty() => write_text(sink, &usage_text()),
+        "help" => crate::command::help(rest, &mut stream),
         "script" => crate::script::run(&global, rest, &mut stream, sink),
         "shell" => crate::shell::run(&global, rest, &mut stream, sink),
-        "verify" => {
-            Args::parse(rest, &[], &[]).map_err(|e| CliError::Usage(e.to_string()))?;
-            crate::ops::verify(&global, &mut stream)
-        }
-        // Every data command: opened for the command, closed with it.
-        _ => crate::session::Session::once_embedded(&global, |session| {
-            crate::command::dispatch(session, crate::command::Mode::OneShot, command, &mut stream)
-        }),
+        // Every sentence: read by the one grammar, then run where it lives.
+        _ => sentence::parse(command)
+            .map_err(|usage| CliError::Usage(usage.to_string()))
+            .and_then(|line| match line.verb.lives {
+                Lives::Host => {
+                    host_sentence(&global, &line, leading.has("password-stdin"), &mut stream)
+                }
+                // `status` alone is the open database's; with `of database` it is the
+                // registry's, and lives with the database's verbs.
+                Lives::Database if line.verb.id != "status" || line.has("database") => {
+                    database(&global, &database_words(&line), &mut stream)
+                }
+                _ => crate::session::Session::once_embedded(&global, |session| {
+                    crate::compile::run(session, Mode::OneShot, &line, &mut stream)
+                }),
+            }),
     };
     // What ran is printed whatever happens to the rest: e.g. `schema plan`
     // prints its rejection table before returning exit 1.
@@ -544,13 +570,16 @@ fn client_mode(
     let Some((verb, rest)) = command.split_first() else {
         return Err(CliError::Usage(format!("no command; try --help\n{USAGE}")));
     };
-    if verb == "help" {
+    if verb == "help" && rest.is_empty() {
         return write_text(sink, &usage_text());
     }
-    if let Some(what) = local_only(verb) {
-        return Err(CliError::Usage(format!(
-            "`{verb}` works on the server's files and is not a client-mode command: {what}"
-        )));
+    if verb == "help" {
+        let mut stream = Out::for_process(format, leading.has("no-color"));
+        let shown = crate::command::help(rest, &mut stream);
+        let flushed = stream
+            .flush_to(sink)
+            .map_err(|e| CliError::Internal(format!("stdout: {e}")));
+        return shown.and(flushed);
     }
     let target = crate::connect::ClientTarget {
         connection,
@@ -560,24 +589,8 @@ fn client_mode(
     let result = match verb.as_str() {
         "script" => crate::script::run_client(&target, rest, &mut stream, sink),
         "shell" => crate::shell::run_client(&target, rest, &mut stream, sink),
-        "database" => {
-            if rest.first().is_some_and(|sub| {
-                matches!(sub.as_str(), "export" | "import" | "rebuild-from-snapshot")
-            }) {
-                return Err(CliError::Usage(
-                    "`database export|import|rebuild-from-snapshot` work on the server's files \
-                     and are not client-mode commands: run them on the Host"
-                        .into(),
-                ));
-            }
-            let mut client = crate::connect::open(&target)?;
-            let outcome = database_client(&mut client, rest, &mut stream);
-            let closed = client.bye().map_err(crate::connect::client_error);
-            outcome.and(closed)
-        }
-        _ => crate::session::Session::once_client(&target, |session| {
-            crate::command::dispatch(session, crate::command::Mode::OneShot, command, &mut stream)
-        }),
+        // Every sentence: read by the one grammar, then run where it lives.
+        _ => sentence_over_the_wire(&target, command, &mut stream),
     };
     let flushed = stream
         .flush_to(sink)
@@ -586,15 +599,142 @@ fn client_mode(
     flushed
 }
 
-/// A verb that stays local in the client mode, and the way out.
-fn local_only(verb: &str) -> Option<&'static str> {
-    match verb {
-        "verify" => Some("it opens the database's files as no writer — run it on the Host"),
-        "user" => {
-            Some("subjects are made out of band, on the Host — `icelatte-cli --dir <dir> user …`")
+/// A sentence in the client mode (SPEC-02 §12.43): the commands of the data
+/// and of the session through one connection; the databases' create, list,
+/// drop and status over the wire; what works on the server's files refuses
+/// by name.
+fn sentence_over_the_wire(
+    target: &crate::connect::ClientTarget,
+    command: &[String],
+    stream: &mut Out,
+) -> Result<(), CliError> {
+    if let Some(at) = command[1..]
+        .iter()
+        .position(|word| word == "--help" || word == "-h")
+    {
+        return crate::command::help(&command[..=at], stream);
+    }
+    let line = sentence::parse(command).map_err(|usage| CliError::Usage(usage.to_string()))?;
+    let written = line.verb.words.join(" ");
+    if line.verb.lives == Lives::Host {
+        return Err(CliError::Usage(format!(
+            "`{written}` works on the server's files and is not a client-mode command: \
+             run it on the Host"
+        )));
+    }
+    let of_the_host =
+        line.verb.lives == Lives::Database && (line.verb.id != "status" || line.has("database"));
+    if !of_the_host {
+        return crate::session::Session::once_client(target, |session| {
+            crate::compile::run(session, Mode::OneShot, &line, stream)
+        });
+    }
+    if matches!(
+        line.verb.id,
+        "export-database" | "import-database" | "rebuild-database"
+    ) {
+        return Err(CliError::Usage(
+            "`export database`, `import database` and `rebuild database` work on the server's \
+             files and are not client-mode commands: run them on the Host"
+                .into(),
+        ));
+    }
+    let mut client = crate::connect::open(target)?;
+    let outcome = database_client(&mut client, &database_words(&line), stream);
+    let closed = client.bye().map_err(crate::connect::client_error);
+    outcome.and(closed)
+}
+
+/// The words the handlers of a database's frames have always taken.
+fn database_words(line: &Line) -> Vec<String> {
+    let one = |name: &str| line.one(name).unwrap_or_default().to_string();
+    match line.verb.id {
+        "create-database" => vec!["create".to_string(), one("key")],
+        "list-databases" => vec!["list".to_string()],
+        "drop-database" => vec!["drop".to_string(), one("key")],
+        "status" => vec!["status".to_string(), one("database")],
+        "export-database" => vec![
+            "export".to_string(),
+            one("key"),
+            format!("--to={}", one("to")),
+        ],
+        "import-database" => vec![
+            "import".to_string(),
+            one("key"),
+            format!("--from={}", one("from")),
+        ],
+        "rebuild-database" => {
+            let mut words = vec!["rebuild-from-snapshot".to_string(), one("key")];
+            if line.has("confirm") {
+                words.push("--yes".to_string());
+            }
+            words
         }
-        "audit" => Some("an audit export reads the Host's log files — run it on the Host"),
-        _ => None,
+        // Not a sentence of the databases: the handler refuses the empty line.
+        _ => Vec::new(),
+    }
+}
+
+/// A sentence of the Host's files: run on the Host, in one process, with no
+/// session — the databases' export, import and rebuild, the subjects, the
+/// audit export and the replay identity.
+fn host_sentence(
+    global: &Global,
+    line: &Line,
+    password_stdin: bool,
+    stream: &mut Out,
+) -> Result<(), CliError> {
+    let one = |name: &str| line.one(name).unwrap_or_default().to_string();
+    let words = |items: &[&str]| items.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+    match line.verb.id {
+        "export-database" | "import-database" | "rebuild-database" => {
+            database(global, &database_words(line), stream)
+        }
+        "verify" => crate::ops::verify(global, stream),
+        "create-user" | "set-password" => {
+            let sub = if line.verb.id == "create-user" {
+                "create"
+            } else {
+                "passwd"
+            };
+            let mut argv = words(&[sub, &one("name")]);
+            if password_stdin {
+                argv.push("--password-stdin".to_string());
+            }
+            crate::user::run(global, &argv, stream)
+        }
+        "drop-user" => {
+            // `of database <key>` names the database whose grants are
+            // checked — the one-shot's `--db` when the sentence does not.
+            let mut global = Global {
+                db: global.db.clone(),
+                subject: global.subject.clone(),
+                secrets: global.secrets.clone(),
+                said: std::cell::Cell::new(false),
+                request: global.request.clone(),
+                located: std::cell::OnceCell::new(),
+            };
+            if let Some(key) = line.one("database") {
+                global.db = Some(key.to_string());
+            }
+            crate::user::run(&global, &words(&["drop", &one("name")]), stream)
+        }
+        "list-users" => crate::user::run(global, &words(&["list"]), stream),
+        "export-audit" => {
+            let mut argv = vec!["export".to_string()];
+            for file in line.list("from") {
+                argv.push(format!("--log={file}"));
+            }
+            argv.push(format!("--to={}", one("to")));
+            crate::audit::run(&argv, stream)
+        }
+        "verify-audit" => crate::audit::run(&words(&["verify", &one("file")]), stream),
+        other => Err(CliError::Usage(format!(
+            "`{}` is not a sentence of the Host's files",
+            sentence::verb(other)
+                .map(|verb| verb.words.join(" "))
+                .unwrap_or_else(|| other.to_string())
+        ))),
     }
 }
 

@@ -1,4 +1,4 @@
-//! `user create|passwd|drop|list` (SPEC-02 §12.15): the host operator's
+//! `create user`, `set password for user`, `drop user`, `list users` (SPEC-02 §12.15): the host operator's
 //! subjects — SCRAM verifiers in the secrets file. Out of band by design:
 //! never over the data plane, never on the admin plane.
 //!

@@ -988,7 +988,7 @@ impl Shape {
         };
         if explain && shape == Self::Compact {
             return Err(
-                "`--explain` and `--format compact` ask for two outputs: one of them".to_string(),
+                "`with explain` and `in compact` ask for two outputs: one of them".to_string(),
             );
         }
         Ok(if explain { Self::Explain } else { shape })

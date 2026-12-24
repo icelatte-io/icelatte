@@ -59,8 +59,8 @@ certificate   /home/alex/my-host/tls/server-cert.pem   SELF-SIGNED, for developm
 
 to start:   icelatte serve --dir /home/alex/my-host
 to connect: database `demo` as `admin`, by scram_sha_256 with its password, on the socket above, or on 127.0.0.1:7432 after STARTTLS (trust the certificate above, or ask a client for tls = require)
-a second subject: icelatte-cli --dir /home/alex/my-host user create <name>
-starter schemas:  icelatte-cli --dir /home/alex/my-host --db demo schema bundle list
+a second subject: icelatte-cli --dir /home/alex/my-host create user <name>
+starter schemas: icelatte-cli --dir /home/alex/my-host --db demo list bundles
 ```
 
 A second terminal starts the Host:
@@ -111,11 +111,11 @@ transition add fail --model task_flow --from running --to failed --actor human
 node-type create project "Project" --model task_flow --key-type ordinal --set task_meta
 ```
 
-`schema plan` is the dry run — one verdict per operation, nothing written; `schema apply` commits the whole file as one transaction:
+`plan schema` is the dry run — one verdict per operation, nothing written; `apply schema` commits the whole file as one transaction:
 
 ```sh
-icelatte-cli schema plan schema.txt
-icelatte-cli schema apply schema.txt
+icelatte-cli plan schema schema.txt
+icelatte-cli apply schema schema.txt
 ```
 
 ```text
@@ -127,22 +127,23 @@ ops           10
 schema_epoch  3
 ```
 
-A node is named by its *reference*: a UUID in the layout of version 4, drawn by the kernel when the node is created, or given to it with `--reference`. Every command that names a node — an action, a read, a parent — takes the reference, and every answer names the node by it.
+A node is named by its *reference*: a UUID in the layout of version 4, drawn by the kernel when the node is created, or given to it `with reference`. Every command that names a node takes an address — the reference, a path such as `/pm/second`, or an alias — and every answer names the node by its reference.
 
-A *script* runs many commands in one session, one per line. This one creates two projects with references of their own, stores an attribute, fires the action `start` on the second project, and reads it back:
+A *script* runs many commands in one session, one per line. This one creates two projects, named and given references of their own, stores an attribute, fires the transition `start` on the second project, and reads it back by its path:
 
 <!-- include: examples/quickstart/tour.txt -->
 ```icelatte-script
-# A first database in one session. After `schema apply schema.txt`:
+# A first database in one session. After `apply schema schema.txt`:
 #   icelatte-cli --connect "<url>" script tour.txt
-# The projects are named by the references they were given — a UUID in
-# version 4's layout: `00000000-0000-4000-8000-000000000001` the first, `00000000-0000-4000-8000-000000000002` the second.
-create-node --reference 00000000-0000-4000-8000-000000000001 --graph pm --type project title="First project"
-create-node --reference 00000000-0000-4000-8000-000000000002 --graph pm --type project title="Second project"
-set-attr 00000000-0000-4000-8000-000000000002 amount 10
-action 00000000-0000-4000-8000-000000000002 start
-read-node 00000000-0000-4000-8000-000000000002
-history 00000000-0000-4000-8000-000000000002
+# The projects are named — `first` and `second` — and a node is named again
+# by its path, `/<graph>/<name>` for a root of a graph. A creation may give
+# its reference too — a UUID in version 4's layout.
+create node first of type project in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'First project'
+create node second of type project in graph pm with reference 00000000-0000-4000-8000-000000000002 set title 'Second project'
+set node /pm/second amount 10
+fire start on /pm/second
+read node /pm/second
+history of /pm/second
 ```
 
 ```sh
@@ -173,12 +174,12 @@ lsn  kind        detail                           author
 
 The first two lines are the references the two creations were answered with — the references the script gave. The action moved the second project from `open` to `running`, and `history` shows what the journal holds for it — each line with the log sequence number that committed it.
 
-`read-node` shows a node's state and its scalar attributes; `snapshot` shows a whole graph as of one epoch; `cursor` lists every cell of one attribute:
+`read node` shows a node's state and its scalar attributes; `snapshot` shows a whole graph as of one epoch; `cursor of column` lists every cell of one attribute:
 
 ```sh
-icelatte-cli read-node 00000000-0000-4000-8000-000000000002
-icelatte-cli snapshot --graph pm
-icelatte-cli cursor --attr title
+icelatte-cli read node 00000000-0000-4000-8000-000000000002
+icelatte-cli snapshot in graph pm
+icelatte-cli cursor of column title
 ```
 
 ```text
@@ -224,9 +225,9 @@ export ICELATTE_INIT_PASSWORD=change-me
 docker/up.sh up -d --wait
 
 docker/up.sh run --rm client status
-docker/up.sh run --rm client schema apply /work/schema.txt
+docker/up.sh run --rm client apply schema /work/schema.txt
 docker/up.sh run --rm client script /work/tour.txt
-docker/up.sh run --rm client read-node 00000000-0000-4000-8000-000000000002
+docker/up.sh run --rm client read node 00000000-0000-4000-8000-000000000002
 ```
 
 Data persists in the named volumes across `docker compose down`; `docker/up.sh down -v` deletes it. An interactive session opens with `docker/up.sh run --rm client shell`.

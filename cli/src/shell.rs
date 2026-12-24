@@ -24,6 +24,7 @@ use crate::session::{LiveEvent, LiveNotice, Session, TxnPrompt};
 use icelatte_cli::args::Args;
 use icelatte_cli::lineedit::{self, Action, History, LineEditor, RawMode};
 use icelatte_cli::output::{Format, FormatError, Out, Theme};
+use icelatte_cli::sentence::{Lives, Next, Of};
 use icelatte_cli::syntax::split_line;
 use serde_json::Value as Json;
 use std::io::{self, BufRead, Write};
@@ -41,11 +42,11 @@ const POLL_PUSH: Duration = Duration::from_millis(1);
 pub const SHELL_HELP: &str = "\
 THE SESSION — its commands are words, and no flag carries a dash
     help | ? | --help                        this list
-    help <command> | <command> --help        the usage of one command
+    help <command> | <command> --help        one sentence: its slots, an address, a value, an example
     exit | quit                             close the session and leave
 
 SHELL COMMANDS — the dotted forms are the same commands
-    .help                                   this list; `.help <command>` — the usage of one command
+    .help                                   this list; `.help <command>` — one sentence of the grammar
     .format [text|json]                     show or switch output format
     .timing on|off                          show how long each command took
     .headers on|off                         name the columns of the tables
@@ -56,25 +57,36 @@ SHELL COMMANDS — the dotted forms are the same commands
 ON A TERMINAL
     arrows · Home/End · Ctrl-A/Ctrl-E       move · Backspace/Delete · Ctrl-W/U/K edit
     Up/Down · Ctrl-P/Ctrl-N                 the history ($XDG_STATE_HOME/icelatte/shell_history)
-    Tab                                     verbs, dot-commands, catalog keys
+    Tab                                     a verb, its introducers, a choice's word, a value's key
     a line ending in \\ continues · Ctrl-L clears · Ctrl-C drops the line · Ctrl-D leaves
 
+A COMMAND IS A SENTENCE — a verb and its slots, every slot introduced by a word
+    create node <name> of type <type> [under <address>] [in graph <graph>] [set <scalar> <value> {, …}]
+    set node <address> <scalar> <value> {, …} · delete node <address> [with cascade]
+    rename node <address> to <name> · move node <address> under <address>
+    alias <alias> <address> | none · alias of <address>
+    link <address> to <address> as <kind> … · unlink edge <edge_id>
+    append cells to <address> <vector> [for keys ( … )] values ( … )
+    append rows to <address> in <set> rows ( <row> {, <row>} )
+    fire <transition> on <address> [as human | agent] [with <payload>]
+    read node <address> · snapshot [in graph <graph>] [under <address>] [at epoch <lsn>]
+    blockers of <address> · history of <address> [from <lsn>] [to <lsn>]
+    cursor of column <attr> … · cursor of key type <key_type> …
+    grant <role> to <subject> on <target> · revoke <role> from <subject> on <target>
+    advance time to <µs> · checkpoint · reindex · status
+    plan schema <file> [with explain] [in compact | verbose] · apply schema <file>
+    reconcile schema <spec> [with apply] · advise schema · dump schema
+    install bundle <name> · list bundles
+    create database <key> · list databases · drop database <key> · status of database <key>
+    context [<key> [<value>]]               the session's context; `root` is the base of a relative path
+
 LIVE WATCHES
-    watch sub [--since lsn] [--kinds state,attr,struct,action,enabled,timer] [--subtree <address>]
-    watch unsub <watch_id>
-    watch list
-    watch [--since lsn] [--kinds …] [--subtree <address>] [--max n]   one-shot drain
+    watch [since <lsn>] [kinds <kind> {, …}] [under <address>]   subscribes and stays open
+    end watch <watch_id> · list watches
 
 TRANSACTIONS & CURSORS
-    txn begin | txn commit | txn rollback
-    cursor open <flags> · cursor fetch <id> [--rows n] [--bytes n] · cursor close <id>
-
-WRITES, READS, SCHEMA & OPS
-    create-node · delete-node · link · unlink · set-attr · append-rows · append-cells
-    action · grant · revoke · advance-time
-    snapshot · read-node · cursor · blockers · history
-    schema plan <file> · schema apply <file> · schema bundle install|list · schema dump
-    checkpoint · reindex · status · database list|status|create|drop (client mode)
+    begin txn | commit txn | rollback txn
+    open cursor … · fetch cursor <cursor_id> [rows <n>] [bytes <n>] · close cursor <cursor_id>
 ";
 
 pub fn run(
@@ -457,11 +469,9 @@ fn handle_line(
     // prose inside a session.
     match words[0].as_str() {
         "help" | "?" | "-h" | "--help" => {
-            if let [_, verb, extra @ ..] = words.as_slice() {
-                if !extra.is_empty() {
-                    eprintln!("icelatte-cli: `help` takes one command at most: `help <command>`");
-                    return Ok(Control::Continue);
-                }
+            if let [_, verb @ ..] = words.as_slice()
+                && !verb.is_empty()
+            {
                 return help_of(verb, out, sink);
             }
             sink.write_all(SHELL_HELP.as_bytes())
@@ -514,14 +524,14 @@ fn handle_line(
 /// The usage of one command — `help <command>` and `.help <command>` — the
 /// same lines `<command> --help` prints; a command nobody knows is refused
 /// with the nearest, as an unknown line is.
-fn help_of(verb: &str, out: &mut Out, sink: &mut dyn Write) -> Result<Control, CliError> {
-    if let Some(usage) = command::usage_of(verb) {
-        out.note(usage);
-        out.flush_to(sink)
-            .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
-        return Ok(Control::Continue);
+fn help_of(words: &[String], out: &mut Out, sink: &mut dyn Write) -> Result<Control, CliError> {
+    match command::help(words, out) {
+        Ok(()) => {
+            out.flush_to(sink)
+                .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
+        }
+        Err(e) => eprintln!("icelatte-cli: {e}"),
     }
-    eprintln!("icelatte-cli: {}", command::unknown_in_session(verb));
     Ok(Control::Continue)
 }
 
@@ -542,11 +552,7 @@ fn handle_dot(
                     .map_err(|e| CliError::Internal(format!("stdout: {e}")))?;
                 Ok(Control::Continue)
             }
-            [verb] => help_of(verb, out, sink),
-            _ => {
-                eprintln!("icelatte-cli: `.help` takes one command at most: `.help <command>`");
-                Ok(Control::Continue)
-            }
+            verb => help_of(verb, out, sink),
         },
         ".quit" | ".exit" => {
             if !rest.is_empty() {
@@ -671,78 +677,115 @@ fn setting(
     Ok(Control::Continue)
 }
 
-/// The names a `watch --kinds` takes.
-const EVENT_KINDS: [&str; 6] = ["state", "attr", "struct", "action", "enabled", "timer"];
-
-/// What Tab offers for `word` once `before` it: the verbs and the
-/// dot-commands first, a flag's catalog keys after it, the transitions for
-/// an action's second word, and the event kinds of a watch.
+/// What Tab offers for `word` once `before` it, read off the table
+/// (SPEC-02 §12.67: completion comes from the grammar): a verb's next word,
+/// an introducer, a choice's word, or a value by its slot — a graph's, a
+/// node type's, an attribute's, a set's, a state's, a role's, a transition's
+/// or a key type's key, out of the catalog.
 fn completions(session: &Session, word: &str, before: &[String]) -> Vec<String> {
     let catalog = session.catalog();
-    let flag = before
-        .iter()
-        .rev()
-        .find(|word| word.starts_with("--"))
-        .map(String::as_str);
-    let named: Vec<String> = match flag {
-        Some("--graph") => catalog
-            .graphs
-            .keys()
-            .map(|k| k.as_str().to_string())
-            .collect(),
-        Some("--type") => catalog
-            .node_types
-            .keys()
-            .map(|k| k.as_str().to_string())
-            .collect(),
-        Some("--set") => catalog
-            .attr_sets
-            .keys()
-            .map(|k| k.as_str().to_string())
-            .collect(),
-        Some("--attr") => catalog
-            .attributes
-            .keys()
-            .map(|k| k.as_str().to_string())
-            .collect(),
-        Some("--model") => catalog
-            .state_models
-            .keys()
-            .map(|k| k.as_str().to_string())
-            .collect(),
-        Some("--role") => catalog
-            .roles
-            .keys()
-            .map(|k| k.as_str().to_string())
-            .collect(),
-        Some("--kinds") => return list_values(word, &EVENT_KINDS),
-        Some(_) => Vec::new(),
-        None => match before {
-            [] => offered_first(),
-            // An action's node is an address — a reference by its shape
-            // (SPEC-02 §12.66): the transitions are offered after it.
-            [verb, node] if verb == "action" && crate::session::parse_node(node).is_ok() => catalog
-                .transitions
-                .keys()
-                .map(|k| k.as_str().to_string())
-                .collect(),
-            _ => Vec::new(),
-        },
-    };
-    let mut found: Vec<String> = named
-        .into_iter()
-        .filter(|name| name.starts_with(word))
-        .collect();
+    let mut found: Vec<String> = Vec::new();
+    if before.is_empty() {
+        return offered_first()
+            .into_iter()
+            .filter(|offered| offered.starts_with(word))
+            .collect();
+    }
+    for next in icelatte_cli::sentence::expecting(before) {
+        match next {
+            Next::Word(wanted) => {
+                if wanted.starts_with(word) {
+                    found.push(wanted.to_string());
+                }
+            }
+            Next::OneOf(words) => found.extend(list_values(word, words.iter().copied())),
+            Next::Value(of) => {
+                let keys: Vec<String> = match of {
+                    Of::Graph => catalog
+                        .graphs
+                        .keys()
+                        .map(|k| k.as_str().to_string())
+                        .collect(),
+                    Of::Type => catalog
+                        .node_types
+                        .keys()
+                        .map(|k| k.as_str().to_string())
+                        .collect(),
+                    Of::Attr => catalog
+                        .attributes
+                        .keys()
+                        .map(|k| k.as_str().to_string())
+                        .collect(),
+                    Of::Set => catalog
+                        .attr_sets
+                        .keys()
+                        .map(|k| k.as_str().to_string())
+                        .collect(),
+                    Of::State => states_of(catalog, before),
+                    Of::Role => catalog
+                        .roles
+                        .keys()
+                        .map(|k| k.as_str().to_string())
+                        .collect(),
+                    Of::Transition => catalog
+                        .transitions
+                        .keys()
+                        .map(|k| k.as_str().to_string())
+                        .collect(),
+                    Of::KeyType => catalog
+                        .key_types
+                        .keys()
+                        .map(|k| k.as_str().to_string())
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                found.extend(list_values(word, keys.iter().map(String::as_str)));
+            }
+        }
+    }
     found.sort();
     found.dedup();
     found
 }
 
+/// The states a line's `in state <state>` may take: those of the node type
+/// the line names `of type <type>`, else every state of the catalog.
+fn states_of(catalog: &icelatte_schema::catalog::Catalog, before: &[String]) -> Vec<String> {
+    let named = before
+        .windows(3)
+        .find(|w| w[0] == "of" && w[1] == "type")
+        .and_then(|w| icelatte_schema::key::Key::parse(&w[2]).ok())
+        .and_then(|key| catalog.node_types.get(&key));
+    let models: Vec<&icelatte_schema::entities::StateModel> = match named {
+        Some(named) => catalog
+            .state_models
+            .get(&named.state_model)
+            .into_iter()
+            .collect(),
+        None => catalog.state_models.values().collect(),
+    };
+    models
+        .iter()
+        .flat_map(|model| {
+            model
+                .states
+                .iter()
+                .map(|state| state.key.as_str().to_string())
+        })
+        .collect()
+}
+
 /// What the first word of a line may be: every verb, and the dot-commands.
 fn offered_first() -> Vec<String> {
-    let mut all: Vec<String> = command::VERBS.iter().map(|v| v.to_string()).collect();
-    // The session's own words, offered apart from the verbs of the data.
-    all.extend(command::SESSION_WORDS.iter().map(|w| w.to_string()));
+    // The first word of every sentence the shell may run; `help`, `exit`
+    // and `quit` are sentences of the shell.
+    let mut all: Vec<String> = icelatte_cli::sentence::VERBS
+        .iter()
+        .filter(|verb| verb.lives != Lives::Host)
+        .map(|verb| verb.words[0].to_string())
+        .collect();
+    all.sort();
+    all.dedup();
     all.extend(
         [
             ".help", ".format", ".timing", ".headers", ".theme", ".watches", ".quit", ".exit",
@@ -754,17 +797,22 @@ fn offered_first() -> Vec<String> {
 
 #[cfg(test)]
 mod session_words {
+    use icelatte_cli::sentence::Lives;
+
     #[test]
     fn the_first_words_offered_are_the_verbs_and_the_sessions_words() {
         let offered = super::offered_first();
-        for word in crate::command::SESSION_WORDS {
+        for word in ["help", "exit", "quit"] {
             assert!(
                 offered.contains(&word.to_string()),
                 "{word} is offered: {offered:?}"
             );
         }
-        for verb in crate::command::VERBS {
-            assert!(offered.contains(&verb.to_string()), "{verb}");
+        for verb in icelatte_cli::sentence::VERBS
+            .iter()
+            .filter(|verb| verb.lives != Lives::Host)
+        {
+            assert!(offered.contains(&verb.words[0].to_string()), "{verb:?}");
         }
         assert!(offered.contains(&".help".to_string()) && offered.contains(&".quit".to_string()));
         // A verb and the session's words share a start: `he` offers `help`.
@@ -773,25 +821,26 @@ mod session_words {
     }
 }
 
-/// The candidates for the last value of a comma-separated list.
-fn list_values(word: &str, values: &[&str]) -> Vec<String> {
+/// The candidates for the last value of a comma-separated list: what
+/// matches the part after the last comma, the list before it kept.
+fn list_values<'a>(word: &str, values: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let (head, last) = word
         .rsplit_once(',')
         .map_or((None, word), |(head, last)| (Some(head), last));
     values
-        .iter()
+        .into_iter()
         .filter(|value| value.starts_with(last))
         .map(|value| match head {
             Some(head) => format!("{head},{value}"),
-            None => (*value).to_string(),
+            None => value.to_string(),
         })
         .collect()
 }
 
 fn reads_stdin(words: &[String]) -> bool {
     words.len() >= 3
-        && words[0] == "schema"
-        && matches!(words[1].as_str(), "plan" | "apply")
+        && words[1] == "schema"
+        && matches!(words[0].as_str(), "plan" | "apply")
         && words[2..].iter().any(|w| w == "-")
 }
 
@@ -842,6 +891,7 @@ fn render_live(events: &[LiveEvent], notices: &[LiveNotice], out: &mut Out) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use icelatte_cli::sentence::Lives;
 
     #[test]
     fn a_duration_reads_as_a_timing_footer() {
@@ -856,12 +906,22 @@ mod tests {
     fn every_verb_is_offered_and_the_dot_commands_with_them() {
         let mut first = offered_first();
         first.sort();
-        for verb in command::VERBS {
+        for verb in icelatte_cli::sentence::VERBS
+            .iter()
+            .filter(|verb| verb.lives != Lives::Host)
+        {
+            let first_word = verb.words[0];
             assert!(
-                first.iter().any(|found| found == verb),
-                "`{verb}` is offered"
+                first.iter().any(|found| found == first_word),
+                "`{first_word}` is offered"
             );
         }
+        // The first word of a sentence of the Host's files alone is not offered.
+        assert!(
+            !first
+                .iter()
+                .any(|found| found == "export" || found == "import")
+        );
         for dot in [
             ".help", ".format", ".timing", ".headers", ".theme", ".watches", ".quit", ".exit",
         ] {
@@ -879,7 +939,8 @@ mod tests {
 
     #[test]
     fn a_kind_list_completes_its_last_value() {
-        let kinds = |word: &str| list_values(word, &EVENT_KINDS);
+        const EVENT_KINDS: [&str; 6] = ["state", "attr", "struct", "action", "enabled", "timer"];
+        let kinds = |word: &str| list_values(word, EVENT_KINDS.iter().copied());
         assert_eq!(kinds("sta"), ["state"]);
         assert_eq!(
             kinds("st"),
@@ -902,9 +963,5 @@ mod tests {
         );
         assert!(kinds("state,zz").is_empty());
         assert!(kinds("zz").is_empty());
-        assert_eq!(
-            EVENT_KINDS,
-            ["state", "attr", "struct", "action", "enabled", "timer"]
-        );
     }
 }

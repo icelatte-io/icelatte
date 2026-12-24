@@ -757,8 +757,8 @@ def set_readme(item, gaps, status):
             "",
             "1. **The time window** — every log line's RFC 3339 timestamp falls between the "
             "launch's recorded start and end.",
-            "2. **The event sequence against the argv** — e.g. `database create` logs "
-            "`kernel.created`; `database export` logs `kernel.opened` then `kernel.checkpoint`.",
+            "2. **The event sequence against the argv** — e.g. `create database` logs "
+            "`kernel.created`; `export database` logs `kernel.opened` then `kernel.checkpoint`.",
             "3. **The ids** — what the product answered (`database_id`, `generation`, `last_lsn`…) "
             "against what it logged.",
             "",
