@@ -394,7 +394,8 @@
    first. **Path rule (the owner, after a stall):** the `workdir` parameter alone, no
    `cd` to a typed path, nothing touched outside the workspace and `/tmp/opencode`.
    **2026-12-26 — `T-430.26.1` closed on `main`** (`3861a80`, CI green; the workspace
-   1152). **`T-430.27` — unique values, `none`, and the holders — in review:** the stash
+   1152). **`T-430.27` — unique values, `none`, and the holders — in review** (`5242d4f`,
+   CI green; the workspace 1166): the stash
    resumed; `unique` by a scan of the cells with the batch's own writes compared, a
    duplicate refused by name, the tightening refused with the count by the plan and by the
    commit, `vector<node_ref>` refused; `none` by a journaled `ClearAttr` record and a
@@ -403,7 +404,15 @@
    `dump schema` and `reconcile schema`; nine kernel tests, WPT-7.8, WPT-7.9, two of the
    binary; 17 of 17 mutants — the first run left the tombstone alive: a checkpoint cleared
    the staging and the next clear wrote no tombstone, so a part's cell stood; fixed and
-   pinned. **Next: `T-430.28`**, then `T-430.29`, the cut of `v0.1.0-alpha.3`, `T-430.30`.
+   pinned. **`T-430.28` — the indices of the first SDK — its contract review, begun:** the
+   frozen specs do not yet carry the four kinds — SPEC-01 §12 names `by_state |
+   attr_presence | set_presence` alone; no `attr_value`, `attr_order`, name or trigram
+   index in SPEC-01, SPEC-02 or SPEC-03; `DEC-71` (3) lets a checkpoint carry a view and
+   `DEC-75` fixes the set, and SPEC-03 §7 has no view file yet. As `T-430.23` wrote
+   `DEC-70` into the four specs before `T-430.24`, `T-430.28` writes `DEC-71`/`DEC-75`
+   first: the kinds and their params, the wire's op kinds and the indices table, the view
+   a checkpoint carries, `explain`'s words — then the views. **Next: `T-430.28`**, then
+   `T-430.29`, the cut of `v0.1.0-alpha.3`, `T-430.30`.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the
