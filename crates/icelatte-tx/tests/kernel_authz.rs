@@ -58,6 +58,7 @@ fn roles() -> Vec<SchemaOp> {
             monotonicity: Monotonicity::None,
             // DEC-06: a second scope on the same node.
             write_scope: Some(String::from("administer")),
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateAttributeSet(AttributeSet {
             key: key_of("task_secret"),

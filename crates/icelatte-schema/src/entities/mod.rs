@@ -137,6 +137,77 @@ pub enum Monotonicity {
     Decreasing,
 }
 
+/// The scope in which an attribute's values are unique (SPEC-01 §7; §19
+/// DEC-70 (5)). `none` is the default. For a member of a `scalar_set` — a
+/// scalar, an enum, a record or a `node_ref` — `parent`, among the nodes
+/// that are children of one parent (a root's group is the roots of its
+/// graph), or `graph`, among the nodes of one graph; for a member of a
+/// `table_set` — a vector — `node`, among the cells of one node's vector,
+/// or `shared_key`, among the cells at one `k` across the KeyType's group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UniqueScope {
+    #[default]
+    None,
+    Parent,
+    Graph,
+    Node,
+    SharedKey,
+}
+
+impl UniqueScope {
+    /// The word the schema file and the wire carry.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            UniqueScope::None => "none",
+            UniqueScope::Parent => "parent",
+            UniqueScope::Graph => "graph",
+            UniqueScope::Node => "node",
+            UniqueScope::SharedKey => "shared_key",
+        }
+    }
+
+    /// The scope a word names; `None` for a word that names none.
+    pub fn parse(word: &str) -> Option<Self> {
+        Some(match word {
+            "none" => UniqueScope::None,
+            "parent" => UniqueScope::Parent,
+            "graph" => UniqueScope::Graph,
+            "node" => UniqueScope::Node,
+            "shared_key" => UniqueScope::SharedKey,
+            _ => return None,
+        })
+    }
+
+    /// Whether the scope is legal for the attribute's type: a vector takes
+    /// `none | node | shared_key`, every other type `none | parent | graph`.
+    pub fn legal_for(self, ty: &AttrType) -> bool {
+        match ty {
+            AttrType::Vector { .. } => matches!(
+                self,
+                UniqueScope::None | UniqueScope::Node | UniqueScope::SharedKey
+            ),
+            _ => matches!(
+                self,
+                UniqueScope::None | UniqueScope::Parent | UniqueScope::Graph
+            ),
+        }
+    }
+
+    /// The scopes the attribute's type takes, as the file writes them.
+    pub fn allowed_for(ty: &AttrType) -> &'static str {
+        match ty {
+            AttrType::Vector { .. } => "none | node | shared_key",
+            _ => "none | parent | graph",
+        }
+    }
+}
+
+impl std::fmt::Display for UniqueScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// AttributeDef (SPEC-01 §7).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttributeDef {
@@ -150,6 +221,8 @@ pub struct AttributeDef {
     pub monotonicity: Monotonicity,
     /// Extra scope required to write, beyond write-attribute (SGT-7.2).
     pub write_scope: Option<String>,
+    /// The scope in which the attribute's values are unique (DEC-70 (5)).
+    pub unique: UniqueScope,
 }
 
 /// Attribute type: scalar | enum | record | vector<T> (SPEC-01 §7).

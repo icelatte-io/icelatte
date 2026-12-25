@@ -272,7 +272,16 @@ mod tests {
         assert_eq!(words("icelatte-schema", "kind").len(), 13);
         assert_eq!(
             words("icelatte-schema", "verb"),
-            ["add", "alter", "create", "deprecate", "drop", "remove"]
+            [
+                "add",
+                "alter",
+                "alter-codec",
+                "alter-unique",
+                "create",
+                "deprecate",
+                "drop",
+                "remove"
+            ]
         );
         let commands = words("icelatte-script", "command");
         assert_eq!(commands.len(), sentence::VERBS.len());

@@ -124,6 +124,7 @@ fn sgt_17_4_active_meta_schema_across_live_facts() {
             codec_override: None,
             monotonicity: Monotonicity::Increasing,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateAttributeSet(AttributeSet {
             key: key("task_priority"),
@@ -243,6 +244,7 @@ fn active_meta_schema_evolve_and_drain() {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     })])
     .expect("temp attr added");
     st.commit(vec![SchemaOp::CreateRule(NamedRule {
@@ -288,6 +290,7 @@ fn ops_log_is_append_only() {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     })])
     .expect("attr added");
     st.commit(vec![SchemaOp::AlterAttributeCodec {

@@ -18,6 +18,8 @@
     "verb": [
       "add",
       "alter",
+      "alter-codec",
+      "alter-unique",
       "create",
       "deprecate",
       "drop",

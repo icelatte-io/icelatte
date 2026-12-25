@@ -46,6 +46,7 @@ fn attr(k: &str, ty: AttrType, codec: Option<&str>) -> SchemaOp {
         codec_override: codec.map(str::to_string),
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     })
 }
 

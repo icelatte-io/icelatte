@@ -17,14 +17,14 @@ This page is generated from the kernel's own registry of codes.
 | `0x0301` | `AUTH_FAILED` | Authentication did not succeed — the same answer for an unknown subject, a wrong password and a method the policy does not admit. |
 | `0x0302` | `FORBIDDEN` | The subject holds no grant for what the command needs, or a state lock refuses the write. |
 | `0x0303` | `NOT_FOUND` | Nothing by that name: a node, an edge, a graph, an attribute, a database, a cursor or a watch — or an epoch older than the oldest readable one. |
-| `0x0304` | `ALREADY_EXISTS` | A key, or a directory, that would be created is already taken. |
+| `0x0304` | `ALREADY_EXISTS` | A key, or a directory, that would be created is already taken — or a value declared unique, which another node already holds in the same scope. |
 | `0x0305` | `INVALID_KEY` | A name or a value outside its grammar: a key, an epoch ahead of the current one, malformed cursor parameters. |
 | `0x0306` | `SCHEMA` | A schema operation, or a schema file, that does not hold: an unresolved reference, a type mismatch, a malformed rule. |
 | `0x0307` | `INVALID_KIND_PARAMS` | Parameters that the edge kind, or the command, does not take. |
 | `0x0308` | `CYCLE` | A dependency edge that would close a cycle. |
 | `0x0309` | `MULTI_PARENT` | A node cannot be created under a second parent. |
 | `0x030A` | `CONTAINMENT` | A child of a type the parent's type does not declare as its child type, or a child in another graph. |
-| `0x030B` | `HAS_DEPENDENTS` | Something live depends on what would be removed: a node with children or dependency edges, a subject with a grant. |
+| `0x030B` | `HAS_DEPENDENTS` | Something live depends on what would be removed: a node with children or dependency edges, a node that a reference of another node names, a subject with a grant. |
 | `0x030C` | `REQUIREMENTS_UNMET` | A transition whose requirement rules do not all hold; the hint lists the rules that fail. |
 | `0x030D` | `TERMINAL` | An action on a node in a terminal state. |
 | `0x030E` | `NOT_APPENDABLE` | An append at a key that is not past the vector's last cell. |

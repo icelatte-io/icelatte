@@ -31,7 +31,7 @@ use icelatte_engine::propagation::{Derivation, Propagator};
 use icelatte_schema::catalog::Catalog;
 use icelatte_schema::compile::compile_with_lineage;
 use icelatte_schema::entities::{
-    ActorClass, AttrType, AttributeDef, ElemType, Monotonicity, SetKind,
+    ActorClass, AttrType, AttributeDef, ElemType, Monotonicity, SetKind, UniqueScope,
 };
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::{OpResult, R13Violation, SchemaOp, SchemaState};
@@ -301,7 +301,40 @@ struct WriteCtx<'a> {
 /// The staging tail: cells written since the last checkpoint, by
 /// `(node, attr id)` → `k → (lsn, value)`. Parts hold everything up to the
 /// checkpoint; a column read is parts ⊕ staging (ARCHITECTURE §8 "staging").
-pub type Staging = BTreeMap<(u32, u16), BTreeMap<u64, (u64, Value)>>;
+/// A value of `None` is a cleared cell (SPEC-03 §9.17 (d)): it suppresses
+/// the part's cell of that `k`, as a staged cell would override it.
+pub type Staging = BTreeMap<(u32, u16), BTreeMap<u64, (u64, Option<Value>)>>;
+
+/// The group a value is unique in (SPEC-01 §19 DEC-70 (5)): the children of
+/// one parent — a root's group is the roots of its graph —, the nodes of one
+/// graph, the cells of one node's vector, or the cells at one key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum UniqueGroup {
+    None,
+    Parent { parent: Option<u32>, graph: u16 },
+    Graph(u16),
+    Node(u32),
+    AtKey(u64),
+}
+
+/// How many holders a refusal names at most (SPEC-02 §12.68): a shape of
+/// the message, not a tunable.
+const HOLDERS_SHOWN: usize = 5;
+
+/// A text inside a JSON string: its quotes and backslashes escaped.
+fn quoted(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// The values one batch has already written: `(attribute, group, value)`.
+type UniqueSeen = BTreeSet<(Key, UniqueGroup, Vec<u8>)>;
+
+/// The bytes a value is compared by — the journal's own encoding.
+fn value_key(value: &Value) -> Vec<u8> {
+    let mut out = Vec::new();
+    icelatte_core::value_codec::encode_value(value, &mut out);
+    out
+}
 
 /// The source a new node's reference is drawn from (SPEC-01 §19 DEC-70 (1);
 /// SPEC-03 §9.17 (e)) — an option, as the clock is. The operating system's
@@ -1092,7 +1125,7 @@ impl EngineState {
                 });
                 (checked, v)
             }
-            Command::AttrSet { node, attr, .. } => {
+            Command::AttrSet { node, attr, .. } | Command::ClearAttr { node, attr } => {
                 let mut checked = Checked::empty("ATTR_SET");
                 let v = check(
                     &auth,
@@ -1207,6 +1240,7 @@ impl EngineState {
                 guard,
             } => self.plan_link(*src, *dst, *kind, *aux, guard.as_ref()),
             Command::Unlink { edge } => self.plan_unlink(*edge),
+            Command::ClearAttr { node, attr } => self.plan_clear_attr(*node, attr),
             Command::AttrSet { node, attr, value } => {
                 let (type_key, state_key) = self.node_ctx(*node)?;
                 self.check_cell(
@@ -1219,6 +1253,7 @@ impl EngineState {
                     CellK::Scalar,
                     value,
                 )?;
+                self.check_unique_of(*node, attr, 0, value, &mut BTreeSet::new())?;
                 Ok(Planned {
                     records: vec![Record::new(RecordData::SetAttr {
                         node: self.reference_of(*node)?,
@@ -1245,8 +1280,10 @@ impl EngineState {
                 // The axis max so far: the first appended k must clear it.
                 let current = self.machine().max_k(*node, attr);
                 let mut after: Option<&u64> = current.as_ref();
+                let mut seen = BTreeSet::new();
                 for (k, value) in cells {
                     self.check_cell(&ctx, attr, CellK::Append { k: *k, after }, value)?;
+                    self.check_unique_of(*node, attr, *k, value, &mut seen)?;
                     after = Some(k);
                 }
                 Ok(Planned {
@@ -1465,6 +1502,204 @@ impl EngineState {
         }
     }
 
+    /// `ATTR_SET` with `none` (SPEC-01 §19 DEC-70 (6); SPEC-02 §12.68): the
+    /// `node_ref` cell of an attribute that is not `required` is cleared —
+    /// by a journaled record, absent from its LSN on (SPEC-03 §9.17 (d)).
+    /// On a `required` attribute, on another type than a `node_ref`, and
+    /// through a state lock it is refused, naming the rule; the checks a
+    /// write meets are the same here.
+    fn plan_clear_attr(&self, node: NodeId, attr: &Key) -> Result<Planned, KernelError> {
+        let (type_key, state_key) = self.node_ctx(node)?;
+        let catalog = &self.schema.catalog;
+        let Some(def) = catalog.attributes.get(attr) else {
+            return Err(KernelError::new(
+                codes::SCHEMA,
+                KernelError::name_hint(
+                    "attribute",
+                    catalog.attributes.keys().map(|k| k.as_str().to_string()),
+                ),
+                format!("attribute `{attr}` is not declared in the catalog (R6)"),
+            ));
+        };
+        let compiled = self.machine().compiled_ref();
+        let Some(attr_id) = compiled.attr_ids.get(attr) else {
+            return Err(KernelError::new(
+                codes::INTERNAL,
+                "",
+                format!("attribute `{attr}` has no compiled id"),
+            ));
+        };
+        let bit = usize::from(attr_id.0);
+        if !compiled
+            .effective_attrs
+            .get(&type_key)
+            .is_some_and(|mask| mask.test(bit))
+        {
+            return Err(KernelError::new(
+                codes::SCHEMA,
+                "",
+                format!("attribute `{attr}` is not part of type `{type_key}`"),
+            ));
+        }
+        if let Some(mask) = compiled
+            .write_masks
+            .get(&(type_key.clone(), state_key.clone()))
+            && !mask.test(bit)
+        {
+            return Err(KernelError::new(
+                codes::FORBIDDEN,
+                format!(
+                    "state lock: `{attr}` is not writable while the node is in state `{state_key}`"
+                ),
+                format!("clearing `{attr}` refused by the state lock"),
+            ));
+        }
+        if !matches!(
+            def.attr_type,
+            AttrType::Scalar(icelatte_schema::entities::ScalarType::NodeRef)
+        ) {
+            return Err(KernelError::new(
+                codes::SCHEMA,
+                format!("`none` clears a `node_ref` — `{attr}` is of another type"),
+                format!("attribute `{attr}` is not a `node_ref`: `none` clears a reference alone"),
+            ));
+        }
+        if def.required {
+            return Err(KernelError::new(
+                codes::SCHEMA,
+                format!("`{attr}` is required — its cell is never absent"),
+                format!("attribute `{attr}` is `required`: `none` is refused by that rule"),
+            ));
+        }
+        Ok(Planned {
+            records: vec![Record::new(RecordData::ClearAttr {
+                node: self.reference_of(node)?,
+                attr: attr.clone(),
+            })],
+            reply: Reply::Attr { node },
+        })
+    }
+
+    /// The group a write falls in under its attribute's uniqueness scope
+    /// (SPEC-01 §19 DEC-70 (5)): the children of one parent — the roots of
+    /// a graph for a root —, the nodes of one graph, the cells of one node's
+    /// vector, or the cells at one key.
+    fn unique_group(&self, node: NodeId, scope: UniqueScope, k: u64) -> UniqueGroup {
+        match scope {
+            UniqueScope::None => UniqueGroup::None,
+            UniqueScope::Parent => UniqueGroup::Parent {
+                parent: self.arrays().parent_of(node).map(|p| p.0),
+                graph: self.arrays().graph_of(node).0,
+            },
+            UniqueScope::Graph => UniqueGroup::Graph(self.arrays().graph_of(node).0),
+            UniqueScope::Node => UniqueGroup::Node(node.0),
+            UniqueScope::SharedKey => UniqueGroup::AtKey(k),
+        }
+    }
+
+    /// How many values of `attr` its live cells hold more than once under
+    /// `scope` (SPEC-01 §19 DEC-70 (5)): the tightening's guard — a value
+    /// held twice or more counts once.
+    fn unique_duplicates(&self, attr: &Key, scope: UniqueScope) -> Result<usize, KernelError> {
+        if scope == UniqueScope::None {
+            return Ok(0);
+        }
+        let Some(attr_id) = self.machine().compiled_attr_id(attr) else {
+            return Ok(0);
+        };
+        let mut held: BTreeMap<(UniqueGroup, Vec<u8>), usize> = BTreeMap::new();
+        for ((node, written, k), cell) in self.machine().cells() {
+            if written != attr_id || !self.arrays().is_alive(node) {
+                continue;
+            }
+            *held
+                .entry((self.unique_group(node, scope, k.0), value_key(&cell.value)))
+                .or_default() += 1;
+        }
+        Ok(held.values().filter(|count| **count > 1).count())
+    }
+
+    /// The uniqueness rule of the attribute a write names (SPEC-01 §19
+    /// DEC-70 (5)): a value is unique among the live holders of the
+    /// attribute in the group the write falls in. A write that would make a
+    /// second holder is refused `ALREADY_EXISTS`, naming the holder, before
+    /// anything is journaled. A cell overwriting itself meets no rule. The
+    /// holders are read from the cells — a scan, never a journaled view.
+    fn check_unique_of(
+        &self,
+        node: NodeId,
+        attr: &Key,
+        k: u64,
+        value: &Value,
+        seen: &mut UniqueSeen,
+    ) -> Result<(), KernelError> {
+        let Some(def) = self.catalog().attributes.get(attr) else {
+            return Ok(());
+        };
+        let group = self.unique_group(node, def.unique, k);
+        self.check_unique_at(Some(node), attr, def.unique, group, k, value, seen)
+    }
+
+    /// [`Self::check_unique_of`] for a node not made yet — a creation's
+    /// first cells — whose group is known from the creation's own facts.
+    #[allow(clippy::too_many_arguments)] // a write's place, its rule and its batch
+    fn check_unique_at(
+        &self,
+        writer: Option<NodeId>,
+        attr: &Key,
+        scope: UniqueScope,
+        group: UniqueGroup,
+        k: u64,
+        value: &Value,
+        seen: &mut UniqueSeen,
+    ) -> Result<(), KernelError> {
+        if group == UniqueGroup::None {
+            return Ok(());
+        }
+        let said = scope.as_str();
+        let key = value_key(value);
+        if !seen.insert((attr.clone(), group, key.clone())) {
+            return Err(KernelError::new(
+                codes::ALREADY_EXISTS,
+                format!(
+                    "`{attr}` is unique ({said}): the value is held by another write of this command"
+                ),
+                format!(
+                    "{{\"attr\":\"{}\",\"scope\":\"{said}\",\"holder\":null}}",
+                    attr.as_str()
+                ),
+            ));
+        }
+        let Some(attr_id) = self.machine().compiled_attr_id(attr) else {
+            return Ok(());
+        };
+        let alive = self.arrays();
+        for ((holder, written, at), cell) in self.machine().cells() {
+            if written != attr_id || !alive.is_alive(holder) {
+                continue;
+            }
+            if writer == Some(holder) && at.0 == k {
+                continue;
+            }
+            if self.unique_group(holder, scope, at.0) == group && value_key(&cell.value) == key {
+                // The holder, by its path and its reference (SPEC-02 §12.68).
+                let reference = self.reference_of(holder)?;
+                let path = self.path_of(holder).unwrap_or_default();
+                let shown = format!("the value is held by {path} ({reference})");
+                return Err(KernelError::new(
+                    codes::ALREADY_EXISTS,
+                    format!("`{attr}` is unique ({said}): {shown}"),
+                    format!(
+                        "{{\"attr\":\"{}\",\"scope\":\"{said}\",\"holder\":{{\"node\":\"{reference}\",\"path\":\"{}\"}}}}",
+                        attr.as_str(),
+                        path.replace('\\', "\\\\").replace('"', "\\\"")
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn plan_create_node(
         &self,
         graph: &Key,
@@ -1558,6 +1793,7 @@ impl EngineState {
             name,
             authored: Author::User,
         })];
+        let mut unique_seen = BTreeSet::new();
         for (attr, value) in attrs {
             self.check_cell(
                 &WriteCtx {
@@ -1569,6 +1805,20 @@ impl EngineState {
                 CellK::Scalar,
                 value,
             )?;
+            // The group the node will hold in, from the creation's own facts.
+            if let Some(def) = self.catalog().attributes.get(attr) {
+                let group = match def.unique {
+                    UniqueScope::None => UniqueGroup::None,
+                    UniqueScope::Parent => UniqueGroup::Parent {
+                        parent: parent.map(|p| p.0),
+                        graph: graph_id,
+                    },
+                    UniqueScope::Graph => UniqueGroup::Graph(graph_id),
+                    UniqueScope::Node => UniqueGroup::Node(u32::MAX),
+                    UniqueScope::SharedKey => UniqueGroup::AtKey(0),
+                };
+                self.check_unique_at(None, attr, def.unique, group, 0, value, &mut unique_seen)?;
+            }
             records.push(Record::new(RecordData::SetAttr {
                 node: reference,
                 attr: attr.clone(),
@@ -1747,6 +1997,45 @@ impl EngineState {
         {
             return Err(name_held(name, &self.reference_of(holder)?));
         }
+        // A value unique among the children of one parent meets the new
+        // parent's group (SPEC-01 §19 DEC-70 (5)): the node's own cells are
+        // checked against the children it joins.
+        let group = UniqueGroup::Parent {
+            parent: Some(parent.0),
+            graph: arrays.graph_of(node).0,
+        };
+        let compiled = self.machine().compiled_ref();
+        let own: Vec<(Key, u64, Value)> = self
+            .machine()
+            .cells()
+            .filter(|((holder, _, _), _)| *holder == node)
+            .filter_map(|((_, attr, k), cell)| {
+                compiled
+                    .attr_ids
+                    .iter()
+                    .find(|(_, id)| **id == attr)
+                    .map(|(key, _)| (key.clone(), k.0, cell.value.clone()))
+            })
+            .collect();
+        let mut unique_seen = BTreeSet::new();
+        for (attr, k, value) in own {
+            if self
+                .catalog()
+                .attributes
+                .get(&attr)
+                .is_some_and(|def| def.unique == UniqueScope::Parent)
+            {
+                self.check_unique_at(
+                    Some(node),
+                    &attr,
+                    UniqueScope::Parent,
+                    group,
+                    k,
+                    &value,
+                    &mut unique_seen,
+                )?;
+            }
+        }
         let mut path = self.path_of(parent)?;
         path.push('/');
         path.push_str(name);
@@ -1801,6 +2090,40 @@ impl EngineState {
         })
     }
 
+    /// The nodes outside `targets` whose `node_ref` cells name a node of it
+    /// (SPEC-01 §19 DEC-70 (7)): a holder once by the attribute that holds
+    /// the reference, in slot order.
+    fn node_ref_holders(&self, targets: &BTreeSet<NodeId>) -> Vec<(NodeId, Key)> {
+        let compiled = self.machine().compiled_ref();
+        let references: BTreeMap<AttrId, Key> = compiled
+            .attr_ids
+            .iter()
+            .filter(|(key, _)| {
+                self.catalog().attributes.get(*key).is_some_and(|def| {
+                    matches!(
+                        def.attr_type,
+                        AttrType::Scalar(icelatte_schema::entities::ScalarType::NodeRef)
+                    )
+                })
+            })
+            .map(|(key, id)| (*id, key.clone()))
+            .collect();
+        self.machine()
+            .cells()
+            .filter_map(|((node, attr, _), cell)| {
+                let key = references.get(&attr)?;
+                if !self.arrays().is_alive(node) || targets.contains(&node) {
+                    return None;
+                }
+                let Value::NodeRef(target) = &cell.value else {
+                    return None;
+                };
+                let slot = self.arrays().slot_of(target)?;
+                targets.contains(&slot).then_some((node, key.clone()))
+            })
+            .collect()
+    }
+
     fn plan_delete_node(&self, node: NodeId, cascade: bool) -> Result<Planned, KernelError> {
         self.type_key_of(node)?;
         let subtree = self.subtree_of(node);
@@ -1816,17 +2139,37 @@ impl EngineState {
                 ));
             }
         }
-        // node_ref integrity (SPEC-01 §3): a reference from OUTSIDE the
-        // subtree keeps the delete refused even with cascade.
+        // A `node_ref` from OUTSIDE the subtree keeps the delete refused,
+        // with or without cascade (SPEC-01 §19 DEC-70 (7); SPEC-02 §12.68):
+        // the holders are counted and named, with the command that clears
+        // the first.
         let targets: BTreeSet<NodeId> = subtree.iter().copied().collect();
-        if let Some(holder) = self.machine().node_ref_holder(&targets) {
+        let holders = self.node_ref_holders(&targets);
+        if !holders.is_empty() {
+            let count = holders.len();
+            let mut shown = Vec::new();
+            for (holder, attr) in holders.iter().take(HOLDERS_SHOWN) {
+                shown.push(format!(
+                    "{{\"node\":\"{}\",\"path\":\"{}\",\"attr\":\"{}\"}}",
+                    self.reference_of(*holder)?,
+                    quoted(&self.path_of(*holder).unwrap_or_default()),
+                    attr.as_str()
+                ));
+            }
+            let (first, attr) = &holders[0];
+            let address = self.path_of(*first).unwrap_or_else(|_| {
+                self.reference_of(*first)
+                    .map(|r| r.text())
+                    .unwrap_or_default()
+            });
             return Err(KernelError::new(
                 codes::HAS_DEPENDENTS,
+                format!("referenced by {count} nodes — clear the references first"),
                 format!(
-                    "node {} holds a node_ref into the subtree — clear the reference first",
-                    self.arrays().text_of(holder)
+                    "{{\"holders\":{{\"count\":{count},\"shown\":[{}],\"clear\":\"set node {address} {} none\"}}}}",
+                    shown.join(","),
+                    attr.as_str()
                 ),
-                format!("node {} is referenced", self.arrays().text_of(node)),
             ));
         }
         let mut records = Vec::new();
@@ -2045,7 +2388,10 @@ impl EngineState {
             type_key: &type_key,
             state_key: &state_key,
         };
-        for row in rows {
+        // The keys the rows take: a rule by key reads them.
+        let ks = self.row_ks(node, rows)?;
+        let mut unique_seen = BTreeSet::new();
+        for (row, k) in rows.iter().zip(&ks) {
             let mut seen = BTreeSet::new();
             for (attr, value) in &row.cells {
                 if !attr_set.members.contains(attr) {
@@ -2071,9 +2417,9 @@ impl EngineState {
                     ));
                 }
                 self.check_cell(&ctx, attr, CellK::Row, value)?;
+                self.check_unique_of(node, attr, *k, value, &mut unique_seen)?;
             }
         }
-        let ks = self.row_ks(node, rows)?;
         Ok(Planned {
             records: vec![Record::new(RecordData::RowAppend {
                 node: self.reference_of(node)?,
@@ -2124,6 +2470,7 @@ impl EngineState {
                 codec_override: None,
                 monotonicity: Monotonicity::None,
                 write_scope: None,
+                unique: icelatte_schema::entities::UniqueScope::None,
             };
             if let Err(v) = Validators::r6_attr_type(
                 &as_record,
@@ -3233,6 +3580,10 @@ impl EngineState {
                 let node = self.slot_of(node)?;
                 self.write_cell(node.0, attr, 0, value.clone(), lsn)?;
             }
+            RecordData::ClearAttr { node, attr } => {
+                let node = self.slot_of(node)?;
+                self.clear_cell(node.0, attr, lsn)?;
+            }
             RecordData::AppendCells { node, attr, cells } => {
                 let node = self.slot_of(node)?.0;
                 for (k, value) in cells {
@@ -3484,7 +3835,7 @@ impl EngineState {
         self.staging
             .entry((node.0, attr_id.0))
             .or_default()
-            .insert(k, (lsn, value));
+            .insert(k, (lsn, Some(value)));
         self.touch(node);
         if first {
             let count = self
@@ -3508,6 +3859,63 @@ impl EngineState {
         self.prop
             .mark_cell(node, attr)
             .map_err(|e| invariant(format!("dirty mark failed: {e}")))?;
+        self.pending.push(Event {
+            kind: EventKind::Attr,
+            node,
+            transition: None,
+            enabled: None,
+            refs: References {
+                attr: Some(attr.clone()),
+                ..Default::default()
+            },
+        });
+        Ok(())
+    }
+
+    /// A scalar cell cleared (SPEC-03 §9.17 (d)): absent from the store, a
+    /// tombstone in the staging tail — the part's cell of that `k` is
+    /// suppressed until the next checkpoint writes the column without it —,
+    /// the node's epoch moved, its attribute count one less when the
+    /// attribute holds no cell of the node any more.
+    fn clear_cell(&mut self, node: u32, attr: &Key, lsn: u64) -> Result<(), TxError> {
+        let node = NodeId(node);
+        let Some(attr_id) = self.prop.machine.compiled_attr_id(attr) else {
+            return Err(invariant(format!("clear `{attr}`: no compiled id")));
+        };
+        let had = self.prop.machine.clear_cell(node, attr, KeyIndex(0));
+        if !had {
+            return Ok(());
+        }
+        // A part may still hold the cell: a tombstone in the staging tail
+        // suppresses it until the next checkpoint writes the column without
+        // it — and a staged write of the cell gives way to it.
+        self.staging
+            .entry((node.0, attr_id.0))
+            .or_default()
+            .insert(0, (lsn, None));
+        self.touch(node);
+        self.prop
+            .mark_cell(node, attr)
+            .map_err(|e| invariant(format!("dirty mark failed: {e}")))?;
+        if self.prop.machine.max_k(node, attr).is_none() {
+            let count = self
+                .prop
+                .machine
+                .arrays
+                .attr_count_of(node)
+                .saturating_sub(1);
+            self.prop
+                .machine
+                .arrays
+                .set_attr_count(node, count)
+                .map_err(|e| invariant(format!("attr count update failed: {e}")))?;
+        } else {
+            self.prop
+                .machine
+                .arrays
+                .touch_node(node)
+                .map_err(|e| invariant(format!("epoch bump failed: {e}")))?;
+        }
         self.pending.push(Event {
             kind: EventKind::Attr,
             node,
@@ -3682,6 +4090,7 @@ impl EngineState {
                     }
                 }
                 RecordData::SetAttr { node, .. }
+                | RecordData::ClearAttr { node, .. }
                 | RecordData::AppendCells { node, .. }
                 | RecordData::RowAppend { node, .. }
                 | RecordData::Action { node, .. } => {
@@ -3779,14 +4188,16 @@ impl EngineState {
                 .or_else(|| self.check_live_references(one).err());
             if let Some(e) = refusal {
                 result.accepted = false;
-                result.r13 = Some(R13Violation {
-                    rule: if e.code == codes::R13_IN_USE {
-                        "R13_IN_USE"
-                    } else {
-                        "R6_INVALID_DEFAULT"
-                    },
-                    path: e.hint,
-                });
+                // A tightening refused for its duplicates says how many
+                // stand (SPEC-02 §12.68): the detail is the entry's word.
+                let (rule, path) = if e.detail.contains("\"duplicates\":") {
+                    ("UNIQUE_DUPLICATES", e.detail)
+                } else if e.code == codes::R13_IN_USE {
+                    ("R13_IN_USE", e.hint)
+                } else {
+                    ("R6_INVALID_DEFAULT", e.hint)
+                };
+                result.r13 = Some(R13Violation { rule, path });
             }
         }
     }
@@ -3801,6 +4212,26 @@ impl EngineState {
         };
         for (index, op) in ops.iter().enumerate() {
             match op {
+                // A tightening (SPEC-01 §19 DEC-70 (5); AGENTS rule 12): to
+                // declare `unique` on an attribute whose live cells hold a
+                // value twice is refused, naming how many stand; nothing is
+                // deleted. Any scope back to `none` is free.
+                SchemaOp::AlterAttributeUnique { attr_key, unique } => {
+                    let duplicates = self.unique_duplicates(attr_key, *unique)?;
+                    if duplicates > 0 {
+                        return Err(KernelError::new(
+                            codes::SCHEMA,
+                            format!(
+                                "`{attr_key}` would be `unique {}`: {duplicates} of its values are held twice — drain the duplicates first; nothing is deleted",
+                                unique.as_str()
+                            ),
+                            format!(
+                                "op[{index}]: {{\"duplicates\":{duplicates},\"attr\":\"{}\"}}",
+                                attr_key.as_str()
+                            ),
+                        ));
+                    }
+                }
                 SchemaOp::DropGraph { key } => {
                     let Some(&graph) = self.schema.graph_ids().get(key) else {
                         continue; // unknown graph: the schema layer reports it

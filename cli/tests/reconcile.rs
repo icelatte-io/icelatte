@@ -646,3 +646,74 @@ fn two_outputs_are_refused_by_name() {
     );
     assert_eq!(code, 2, "{err}");
 }
+
+/// T-430.27 (SPEC-01 §19 DEC-70 (5); SPEC-02 §12.68; DEC-62): a spec that
+/// names another `unique` scope than the catalog compiles `alter-unique`,
+/// the one op, and converges in one apply; a converged spec is in sync.
+#[test]
+fn a_unique_scope_the_spec_names_another_way_is_altered() {
+    let _g = alone();
+    let host = fresh("unique");
+    let spec = file(host.path(), "spec.lschema", SPEC);
+    let (code, out, err) = run(
+        host.path(),
+        &[
+            "--format",
+            "json",
+            "reconcile",
+            "schema",
+            &spec,
+            "with",
+            "apply",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(epoch(host.path()), 1);
+
+    // The same spec, the title unique among the children of one parent.
+    let grown = file(
+        host.path(),
+        "grown.lschema",
+        &SPEC.replace(
+            "attr create title string",
+            "attr create title string --unique parent",
+        ),
+    );
+    let (code, out, err) = run(host.path(), &["reconcile", "schema", &grown]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("1 op(s) to commit") && out.contains("1 altered (attribute `title`)"),
+        "the scope alone is altered: {out}"
+    );
+    let (code, out, err) = run(
+        host.path(),
+        &[
+            "--format",
+            "json",
+            "reconcile",
+            "schema",
+            &grown,
+            "with",
+            "apply",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let rows = json_lines(&out);
+    assert_eq!(
+        (rows[0]["in_sync"].as_bool(), rows[0]["ops"].as_u64()),
+        (Some(false), Some(1)),
+        "{out}"
+    );
+    assert_eq!(epoch(host.path()), 2);
+    let (code, out, err) = run(
+        host.path(),
+        &["--format", "json", "reconcile", "schema", &grown],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let rows = json_lines(&out);
+    assert_eq!(
+        (rows[0]["in_sync"].as_bool(), rows[0]["ops"].as_u64()),
+        (Some(true), Some(0)),
+        "converged: {out}"
+    );
+}

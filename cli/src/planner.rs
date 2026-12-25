@@ -419,7 +419,7 @@ fn describe(op: &SchemaOp) -> (&'static str, String) {
         SchemaOp::CreateAttribute(a) => (
             "create",
             format!(
-                "the attribute `{}` ({}){}{}{}",
+                "the attribute `{}` ({}){}{}{}{}",
                 a.key,
                 attr_type(&a.attr_type),
                 if a.required { ", required" } else { "" },
@@ -435,12 +435,26 @@ fn describe(op: &SchemaOp) -> (&'static str, String) {
                     icelatte_schema::entities::Monotonicity::Decreasing => {
                         ", monotonicity decreasing"
                     }
+                },
+                if matches!(a.unique, icelatte_schema::entities::UniqueScope::None) {
+                    String::new()
+                } else {
+                    format!(", unique by {}", a.unique)
                 }
             ),
         ),
         SchemaOp::AlterAttributeCodec { attr_key, codec } => (
             "set",
             format!("the codec of the attribute `{attr_key}` to `{codec}`"),
+        ),
+        SchemaOp::AlterAttributeUnique { attr_key, unique } => (
+            "set",
+            match unique {
+                icelatte_schema::entities::UniqueScope::None => {
+                    format!("the attribute `{attr_key}` no longer unique")
+                }
+                other => format!("the attribute `{attr_key}` unique by {other}"),
+            },
         ),
         SchemaOp::CreateAttributeSet(s) => (
             "create",
@@ -757,6 +771,7 @@ fn references(op: &SchemaOp) -> Uses {
         SchemaOp::GrantOp(g) => uses.push(("role", g.role.clone())),
         SchemaOp::Revoke { role, .. } => uses.push(("role", role.clone())),
         SchemaOp::AlterAttributeCodec { attr_key, .. }
+        | SchemaOp::AlterAttributeUnique { attr_key, .. }
         | SchemaOp::DeprecateAttribute { attr_key }
         | SchemaOp::RemoveAttribute { attr_key } => uses.push(("attribute", attr_key.clone())),
         SchemaOp::DeprecateNodeType { type_key } => uses.push(("node type", type_key.clone())),
@@ -1199,6 +1214,7 @@ mod tests {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         })
     }
 
@@ -1417,6 +1433,7 @@ mod tests {
                 codec_override: None,
                 monotonicity: Monotonicity::None,
                 write_scope: None,
+                unique: icelatte_schema::entities::UniqueScope::None,
             },
         );
         let ops = vec![SchemaOp::RemoveAttribute {

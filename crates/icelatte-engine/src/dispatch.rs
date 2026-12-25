@@ -517,6 +517,46 @@ impl Machine {
         Ok(())
     }
 
+    /// Clear one scalar cell (SPEC-03 §9.17 (d)): absent from now on, until
+    /// a later write stands. `true` when a cell stood.
+    pub fn clear_cell(&mut self, node: NodeId, attr: &Key, k: KeyIndex) -> bool {
+        let Some(AttrId(id)) = self.compiled.attr_ids.get(attr) else {
+            return false;
+        };
+        self.cells.remove(&(node.0, *id, k.0)).is_some()
+    }
+
+    /// The cell of `(node, attr)` at `k`, when one stands.
+    pub fn cell_at(&self, node: NodeId, attr: &Key, k: KeyIndex) -> Option<&StoredCell> {
+        let id = self.compiled.attr_ids.get(attr)?;
+        let AttrId(id) = id;
+        self.cells.get(&(node.0, *id, k.0))
+    }
+
+    /// Every live node that holds a `node_ref` cell naming one of `targets`,
+    /// with the attribute that holds it (SPEC-01 §19 DEC-70 (7)), in store
+    /// order.
+    pub fn node_ref_holders(
+        &self,
+        targets: &std::collections::BTreeSet<NodeId>,
+    ) -> Vec<(NodeId, AttrId)> {
+        self.cells
+            .iter()
+            .filter_map(|((node, attr, _), cell)| match &cell.value {
+                Value::NodeRef(t)
+                    if self
+                        .arrays
+                        .slot_of(t)
+                        .is_some_and(|target| targets.contains(&target))
+                        && self.arrays.is_alive(NodeId(*node)) =>
+                {
+                    Some((NodeId(*node), AttrId(*attr)))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Greatest k written for an attr on a node (R12 append gate).
     pub fn max_k(&self, node: NodeId, attr: &Key) -> Option<u64> {
         let id = self.compiled.attr_ids.get(attr)?;

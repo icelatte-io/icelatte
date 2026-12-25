@@ -23,6 +23,7 @@ fn attr(k: &str, ty: AttrType) -> AttributeDef {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     }
 }
 

@@ -116,6 +116,7 @@ fn attribute(k: &str, ty: AttrType, monotonicity: Monotonicity) -> SchemaOp {
         codec_override: None,
         monotonicity,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     })
 }
 
@@ -1610,6 +1611,7 @@ fn sgt_5_2_a_declared_default_is_returned_for_an_absent_cell_and_never_stored() 
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     };
     let mut ops = vec![SchemaOp::CreateAttribute(with_default.clone())];
     ops.extend(attach("task_triage", &[with_default]));
@@ -1717,6 +1719,7 @@ fn dec_06_a_default_must_conform_to_its_type() {
                 codec_override: None,
                 monotonicity: Monotonicity::None,
                 write_scope: None,
+                unique: icelatte_schema::entities::UniqueScope::None,
             })],
         ),
         codes::SCHEMA,
@@ -1733,6 +1736,7 @@ fn dec_06_a_default_must_conform_to_its_type() {
                 codec_override: None,
                 monotonicity: Monotonicity::None,
                 write_scope: None,
+                unique: icelatte_schema::entities::UniqueScope::None,
             })],
         ),
         codes::SCHEMA,
@@ -1754,6 +1758,7 @@ fn dec_06_a_default_must_conform_to_its_type() {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         })],
     )
     .expect("a conforming default");
@@ -1773,6 +1778,7 @@ fn dec_06_required_means_a_value_before_leaving_the_initial_state() {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     };
     let mut ops = vec![SchemaOp::CreateAttribute(ticket.clone())];
     ops.extend(attach("task_ticket", &[ticket]));
@@ -1885,6 +1891,7 @@ fn dec_06_write_scope_names_a_kernel_scope() {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: Some(scope.to_string()),
+        unique: icelatte_schema::entities::UniqueScope::None,
     };
     let before = epoch(&kernel);
     refused(

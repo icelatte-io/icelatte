@@ -64,12 +64,21 @@ pub fn dispatch(
             let args = Args::parse(words, &[], &[]).map_err(arg)?;
             let [node, attr, literal] = positionals::<3>(&args, ["node id", "attribute", "value"])?;
             let (_, ty) = session.attr_type(attr)?;
-            let value = session.value(literal, &ty)?;
-            session.execute(Command::AttrSet {
-                node: parse_node(node)?,
-                attr: parse_key(attr)?,
-                value,
-            })?
+            // `none` clears a `node_ref`'s cell (SPEC-02 §12.68): where that
+            // is refused — `required`, another type — the kernel says so.
+            if literal == "none" {
+                session.execute(Command::ClearAttr {
+                    node: parse_node(node)?,
+                    attr: parse_key(attr)?,
+                })?
+            } else {
+                let value = session.value(literal, &ty)?;
+                session.execute(Command::AttrSet {
+                    node: parse_node(node)?,
+                    attr: parse_key(attr)?,
+                    value,
+                })?
+            }
         }
         "append-rows" => append_rows(session, words)?,
         "append-cells" => append_cells(session, words)?,
@@ -200,7 +209,10 @@ pub(crate) fn create_node(session: &mut Session, words: &[String]) -> Result<Rep
     };
     let mut attrs = Vec::new();
     for word in args.positional() {
-        attrs.push(attr_value(session, word)?);
+        // `none` on a `node_ref` leaves the cell out (SPEC-02 §12.68).
+        if let Some(pair) = attr_value(session, word)? {
+            attrs.push(pair);
+        }
     }
     // A node under a parent is made in the parent's graph when the sentence
     // does not name one (SPEC-02 §12.67: `in graph` defaults to the parent's).
@@ -225,8 +237,11 @@ pub(crate) fn create_node(session: &mut Session, words: &[String]) -> Result<Rep
     })
 }
 
-/// `attr=value` — the value parsed against the attribute's declared type.
-fn attr_value(session: &mut Session, word: &str) -> Result<(Key, Value), CliError> {
+/// `attr=value` — the value parsed against the attribute's declared type;
+/// `None` for `none` on a `node_ref`: a creation leaves the cell out, and a
+/// cell is cleared by `set node <address> <attr> none` alone (SPEC-02
+/// §12.68).
+fn attr_value(session: &mut Session, word: &str) -> Result<Option<(Key, Value)>, CliError> {
     let Some((attr, literal)) = word.split_once('=') else {
         return Err(usage(format!(
             "`{word}` is not an attribute: expected attr=value"
@@ -245,8 +260,16 @@ fn attr_value(session: &mut Session, word: &str) -> Result<(Key, Value), CliErro
         } => value::unquote(literal).map_err(|e| usage(e.to_string()))?,
         _ => literal.to_string(),
     };
+    if literal == "none"
+        && matches!(
+            ty,
+            AttrType::Scalar(icelatte_schema::entities::ScalarType::NodeRef)
+        )
+    {
+        return Ok(None);
+    }
     let value = session.value(&literal, &ty)?;
-    Ok((key, value))
+    Ok(Some((key, value)))
 }
 
 /// `--guard <sigma>,<tau>[,lag=<ms>][,predicate=<key>]` — a GUARD edge's
@@ -378,7 +401,9 @@ fn append_rows(session: &mut Session, words: &[String]) -> Result<Reply, CliErro
                 k_skip = u32::try_from(parse_u64(skip, "a k_skip")?)
                     .map_err(|_| usage("`skip` is over u32"))?;
             } else {
-                cells.push(attr_value(session, cell)?);
+                cells.push(attr_value(session, cell)?.ok_or_else(|| {
+                    usage("`none` clears a `node_ref`'s cell: `set node <address> <attr> none`")
+                })?);
             }
         }
         rows.push(Row { k_skip, cells });
@@ -420,7 +445,11 @@ pub(crate) fn rows(
     for row in rows {
         let mut cells = Vec::new();
         for (attr, value) in &row.cells {
-            cells.push(attr_value(session, &format!("{attr}={value}"))?);
+            cells.push(
+                attr_value(session, &format!("{attr}={value}"))?.ok_or_else(|| {
+                    usage("`none` clears a `node_ref`'s cell: `set node <address> <attr> none`")
+                })?,
+            );
         }
         parsed.push(Row {
             k_skip: row.skip,

@@ -132,6 +132,15 @@ pub enum SchemaOp {
         add_sets: Vec<Key>,
         remove_sets: Vec<Key>,
     },
+    /// `AlterAttributeUnique {attr_key, unique}` — DEC-70 (5): the scope in
+    /// which a live attribute's values are unique. Declaring a scope on an
+    /// attribute whose live cells hold a duplicate is a tightening, refused
+    /// with the count (the kernel checks cells); any scope back to `none`
+    /// is free.
+    AlterAttributeUnique {
+        attr_key: Key,
+        unique: UniqueScope,
+    },
 }
 
 /// Per-op outcome of a plan/commit validation pass.
@@ -628,6 +637,15 @@ fn apply_op_inner(staged: &mut SchemaState, op: &SchemaOp) -> Result<(), OpError
         SchemaOp::CreateKeyType(k) => catalog.create_key_type(k.clone()).map_err(|e| (e, None)),
         SchemaOp::CreateAttribute(a) => {
             check_write_scope(&a.key, a.write_scope.as_deref())?;
+            check_unique_scope(&a.key, a.unique, &a.attr_type)?;
+            if matches!(
+                a.attr_type,
+                AttrType::Vector {
+                    elem: ElemType::Scalar(ScalarType::NodeRef)
+                }
+            ) {
+                return Err((SchemaError::VectorOfNodeRef { key: a.key.clone() }, None));
+            }
             catalog.create_attribute(a.clone()).map_err(|e| (e, None))
         }
         SchemaOp::AlterAttributeCodec { attr_key, codec } => {
@@ -641,6 +659,20 @@ fn apply_op_inner(staged: &mut SchemaState, op: &SchemaOp) -> Result<(), OpError
                 )
             })?;
             a.codec_override = Some(codec.clone());
+            Ok(())
+        }
+        SchemaOp::AlterAttributeUnique { attr_key, unique } => {
+            let a = catalog.attributes.get_mut(attr_key).ok_or_else(|| {
+                (
+                    SchemaError::NotFound {
+                        namespace: "attribute",
+                        key: attr_key.clone(),
+                    },
+                    None,
+                )
+            })?;
+            check_unique_scope(attr_key, *unique, &a.attr_type)?;
+            a.unique = *unique;
             Ok(())
         }
         SchemaOp::CreateAttributeSet(s) => {
@@ -1043,6 +1075,21 @@ fn check_write_scope(key: &Key, scope: Option<&str>) -> Result<(), OpError> {
             None,
         )),
     }
+}
+
+/// `unique` names a scope the attribute's type takes (SPEC-01 §19 DEC-70 (5)).
+fn check_unique_scope(key: &Key, scope: UniqueScope, ty: &AttrType) -> Result<(), OpError> {
+    if scope.legal_for(ty) {
+        return Ok(());
+    }
+    Err((
+        SchemaError::InvalidUniqueScope {
+            key: key.clone(),
+            scope: scope.as_str().to_string(),
+            allowed: UniqueScope::allowed_for(ty),
+        },
+        None,
+    ))
 }
 
 /// Every attribute key a predicate form reads.

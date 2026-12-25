@@ -68,6 +68,7 @@ fn tiny_schema() -> Vec<SchemaOp> {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateStateModel(
             StateModel::new(

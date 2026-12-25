@@ -100,6 +100,7 @@ fn every_op() -> Vec<SchemaOp> {
             codec_override: Some("zstd".into()),
             monotonicity: Monotonicity::Increasing,
             write_scope: Some("administer".into()),
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::AlterAttributeCodec {
             attr_key: key("title"),
@@ -212,6 +213,10 @@ fn every_op() -> Vec<SchemaOp> {
             type_key: key("task"),
             add_sets: vec![key("audit")],
             remove_sets: vec![key("scores")],
+        },
+        SchemaOp::AlterAttributeUnique {
+            attr_key: key("title"),
+            unique: icelatte_schema::entities::UniqueScope::Parent,
         },
     ]
 }
@@ -438,6 +443,7 @@ fn types_and_values_cross_as_the_read_side_writes_them() {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     });
     let entry = TlvMap::decode(&encode_op(&op)).expect("tlv");
     assert_eq!(entry.get_str(op_fields::TYPE), Some("record:evidence"));
@@ -466,6 +472,7 @@ fn types_and_values_cross_as_the_read_side_writes_them() {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         });
         let entry = TlvMap::decode(&encode_op(&op)).expect("tlv");
         assert_eq!(entry.get_str(op_fields::TYPE), Some(name));

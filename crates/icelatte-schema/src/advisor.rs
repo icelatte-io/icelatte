@@ -379,6 +379,7 @@ mod tests {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: crate::entities::UniqueScope::None,
         }
     }
 

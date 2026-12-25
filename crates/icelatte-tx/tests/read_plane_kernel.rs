@@ -555,6 +555,7 @@ fn a_dry_run_says_what_the_commit_would() {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     })];
     let plan = kernel.schema_plan(&bad_default);
     assert!(!plan[0].accepted, "{plan:?}");

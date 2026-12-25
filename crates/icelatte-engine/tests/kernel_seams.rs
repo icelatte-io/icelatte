@@ -93,6 +93,7 @@ fn fixture() -> (SchemaState, Machine) {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateAttribute(AttributeDef {
             key: key("amount"),
@@ -102,6 +103,7 @@ fn fixture() -> (SchemaState, Machine) {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateAttributeSet(AttributeSet {
             key: key("meta"),
@@ -521,6 +523,7 @@ fn record_fields_are_addressed_by_declaration_order() {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         })
     };
     let ops = vec![

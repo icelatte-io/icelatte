@@ -100,6 +100,7 @@ fn fixture() -> (SchemaState, Machine) {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateAttribute(AttributeDef {
             key: key("amount"),
@@ -109,6 +110,7 @@ fn fixture() -> (SchemaState, Machine) {
             codec_override: None,
             monotonicity: Monotonicity::Increasing,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateAttribute(AttributeDef {
             key: key("evidence"),
@@ -121,6 +123,7 @@ fn fixture() -> (SchemaState, Machine) {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateRecord(
             RecordType::new(

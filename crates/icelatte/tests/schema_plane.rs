@@ -35,6 +35,7 @@ fn scalar(k: &str, monotonicity: Monotonicity) -> SchemaOp {
         codec_override: None,
         monotonicity,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     })
 }
 
@@ -93,6 +94,7 @@ fn guard_schema() -> Vec<SchemaOp> {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateRule(NamedRule {
             key: key("rep_amount_lte_1000"),

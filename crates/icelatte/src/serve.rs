@@ -5962,10 +5962,21 @@ fn decode_command(
                 .ok_or_else(|| invalid("UNLINK", "an edge id (u64)"))?,
         },
         FrameType::AttrSet => {
-            let value = decode_inline_value(
-                t.get(wire::VALUE)
-                    .ok_or_else(|| invalid("ATTR_SET", "a VALUE"))?,
-            )?;
+            let value = t
+                .get(wire::VALUE)
+                .ok_or_else(|| invalid("ATTR_SET", "a VALUE"))?;
+            // `none` is the inline value of type byte `0` (SPEC-02 §12.68):
+            // the cell is cleared, and the kernel says where that is refused.
+            if value.first() == Some(&icelatte_wire::value::NONE) {
+                if value.len() != 1 {
+                    return Err(invalid("ATTR_SET", "`none` is the type byte `0` alone"));
+                }
+                return Ok(Command::ClearAttr {
+                    node: node(wire::NODE)?,
+                    attr: key(wire::ATTR)?,
+                });
+            }
+            let value = decode_inline_value(value)?;
             Command::AttrSet {
                 node: node(wire::NODE)?,
                 attr: key(wire::ATTR)?,

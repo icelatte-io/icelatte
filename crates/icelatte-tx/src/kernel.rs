@@ -2115,6 +2115,10 @@ impl Kernel {
                 attr: attr.clone(),
                 value: value.clone(),
             },
+            Command::ClearAttr { node, attr } => Command::ClearAttr {
+                node: slot(node)?,
+                attr: attr.clone(),
+            },
             Command::CellsAppend { node, attr, cells } => Command::CellsAppend {
                 node: slot(node)?,
                 attr: attr.clone(),

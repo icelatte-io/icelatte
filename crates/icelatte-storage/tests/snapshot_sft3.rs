@@ -57,6 +57,7 @@ fn fixture() -> (SchemaState, GraphArrays) {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     })])
     .expect("attr");
     st.commit(vec![SchemaOp::CreateRole(Role {

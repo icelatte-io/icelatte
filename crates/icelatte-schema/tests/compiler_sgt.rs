@@ -34,6 +34,7 @@ fn attr(k: &str, vector: bool, monotone: Monotonicity) -> AttributeDef {
         codec_override: None,
         monotonicity: monotone,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     }
 }
 

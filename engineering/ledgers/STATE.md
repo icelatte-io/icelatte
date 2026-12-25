@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-25 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-26 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -393,6 +393,17 @@
    `none` for a `node_ref` (written in `T-430.26`): `T-430.27` lands it and comes
    first. **Path rule (the owner, after a stall):** the `workdir` parameter alone, no
    `cd` to a typed path, nothing touched outside the workspace and `/tmp/opencode`.
+   **2026-12-26 — `T-430.26.1` closed on `main`** (`3861a80`, CI green; the workspace
+   1152). **`T-430.27` — unique values, `none`, and the holders — in review:** the stash
+   resumed; `unique` by a scan of the cells with the batch's own writes compared, a
+   duplicate refused by name, the tightening refused with the count by the plan and by the
+   commit, `vector<node_ref>` refused; `none` by a journaled `ClearAttr` record and a
+   tombstone in the staging tail; `DELETE_NODE` of a referenced node refused with the
+   count, five holders and the clearing command; the wire, the client, the sentence,
+   `dump schema` and `reconcile schema`; nine kernel tests, WPT-7.8, WPT-7.9, two of the
+   binary; 17 of 17 mutants — the first run left the tombstone alive: a checkpoint cleared
+   the staging and the next clear wrote no tombstone, so a part's cell stood; fixed and
+   pinned. **Next: `T-430.28`**, then `T-430.29`, the cut of `v0.1.0-alpha.3`, `T-430.30`.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the

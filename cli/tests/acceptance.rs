@@ -1514,3 +1514,121 @@ fn a_line_that_gives_a_reference_for_a_new_node_is_a_usage_error() {
         "a reference of the kernel's own: {made}"
     );
 }
+
+/// T-430.27 through the binary (SPEC-01 §19 DEC-70 (5)–(7); SPEC-02 §12.68).
+/// `none` clears a reference and a creation leaves the cell out; on another
+/// type it is refused naming the rule. A value `unique parent` has one
+/// holder among the children of one parent and the second is refused,
+/// naming the holder; `attr alter-unique` on a value held twice is refused
+/// by the plan and by the commit, naming the count, and lands once drained;
+/// `dump schema` carries the scope. A node that two cells reference is not
+/// deleted — the refusal counts the holders and says the command — and is,
+/// once they are cleared.
+#[test]
+fn unique_values_none_and_the_holders_through_the_binary() {
+    let lab = Lab::tracker("unique-none", "pm");
+    let create = |lab: &Lab, name: &str, parent: Option<&str>, rest: &[&str]| {
+        let mut args = vec!["create", "node", name, "of", "type", "task"];
+        if let Some(parent) = parent {
+            args.extend(["under", parent]);
+        }
+        args.extend(["in", "graph", "pm", "set", "title", name]);
+        args.extend_from_slice(rest);
+        lab.ok(&args);
+    };
+    let read = |lab: &Lab, path: &str| record(&lab.ok(&["--format", "json", "read", "node", path]));
+    lab.ok(&[
+        "create", "node", "root", "of", "type", "project", "in", "graph", "pm", "set", "title", "R",
+    ]);
+    create(&lab, "t1", Some("/pm/root"), &[",", "owner", "/pm/root"]);
+    create(&lab, "t2", Some("/pm/root"), &[]);
+    create(&lab, "t3", Some("/pm/root"), &[",", "owner", "none"]);
+
+    // `none`: cleared by a write, left out by a creation, refused on
+    // another type.
+    assert!(
+        read(&lab, "/pm/root/t1")["scalars"]["owner"]
+            .as_str()
+            .is_some_and(|owner| owner.ends_with("t1") || !owner.is_empty()),
+        "the owner reads"
+    );
+    lab.ok(&["set", "node", "/pm/root/t1", "owner", "none"]);
+    assert!(
+        read(&lab, "/pm/root/t1")["scalars"]["owner"].is_null(),
+        "cleared: the node reads none"
+    );
+    assert!(
+        read(&lab, "/pm/root/t3")["scalars"]["owner"].is_null(),
+        "a creation leaves the cell out"
+    );
+    let stderr = lab.fails(1, &["set", "node", "/pm/root/t1", "title", "none"]);
+    assert!(
+        stderr.contains("SCHEMA") && stderr.contains("`node_ref`"),
+        "{stderr}"
+    );
+
+    // `unique parent`.
+    let schema = lab.write(
+        "unique.schema",
+        "attr create code string --unique parent\nset create extra scalar code\nnode-type alter task --add-set extra\n",
+    );
+    lab.ok(&["apply", "schema", &schema]);
+    lab.ok(&["set", "node", "/pm/root/t1", "code", "x"]);
+    let stderr = lab.fails(1, &["set", "node", "/pm/root/t2", "code", "x"]);
+    assert!(
+        stderr.contains("ALREADY_EXISTS") && stderr.contains("held by /pm/root/t1 ("),
+        "the holder by its path: {stderr}"
+    );
+    let dump = lab.ok(&["dump", "schema"]);
+    assert!(
+        dump.contains("code") && dump.contains("parent"),
+        "the dump carries the scope: {dump}"
+    );
+
+    // The tightening: refused with the count while a value stands twice.
+    lab.ok(&["set", "node", "/pm/root/t1", "title", "same"]);
+    lab.ok(&["set", "node", "/pm/root/t2", "title", "same"]);
+    let tighten = lab.write("tighten.schema", "attr alter-unique title parent\n");
+    let (code, plan, err) = lab.db(&["plan", "schema", &tighten]);
+    assert_eq!(code, 1, "a plan that would be rejected: {plan}{err}");
+    assert!(
+        plan.contains("UNIQUE_DUPLICATES") && plan.contains(r#""duplicates":1"#),
+        "the plan names the rule and the count: {plan}"
+    );
+    let stderr = lab.fails(1, &["apply", "schema", &tighten]);
+    assert!(
+        stderr.contains("SCHEMA") && stderr.contains(r#""duplicates":1"#),
+        "the commit says what the plan said: {stderr}"
+    );
+    lab.ok(&["set", "node", "/pm/root/t2", "title", "other"]);
+    lab.ok(&["apply", "schema", &tighten]);
+    let stderr = lab.fails(1, &["set", "node", "/pm/root/t2", "title", "same"]);
+    assert!(stderr.contains("ALREADY_EXISTS"), "unique now: {stderr}");
+
+    // The holders.
+    lab.ok(&["set", "node", "/pm/root/t1", "owner", "/pm/root/t3"]);
+    lab.ok(&["set", "node", "/pm/root/t2", "owner", "/pm/root/t3"]);
+    for cascade in [false, true] {
+        let mut args = vec!["delete", "node", "/pm/root/t3"];
+        if cascade {
+            args.extend(["with", "cascade"]);
+        }
+        let stderr = lab.fails(1, &args);
+        assert!(
+            stderr.contains("HAS_DEPENDENTS") && stderr.contains("referenced by 2 nodes"),
+            "the count: {stderr}"
+        );
+        assert!(
+            stderr.contains("set node /pm/root/t1 owner none"),
+            "the command that clears the first: {stderr}"
+        );
+    }
+    assert!(
+        read(&lab, "/pm/root/t3")["scalars"]["title"].as_str() == Some("t3"),
+        "nothing is deleted"
+    );
+    lab.ok(&["set", "node", "/pm/root/t1", "owner", "none"]);
+    lab.ok(&["set", "node", "/pm/root/t2", "owner", "none"]);
+    lab.ok(&["delete", "node", "/pm/root/t3"]);
+    lab.fails(1, &["read", "node", "/pm/root/t3"]);
+}

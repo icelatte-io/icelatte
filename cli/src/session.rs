@@ -708,6 +708,19 @@ impl Session {
                             })?,
                         }
                     }
+                    Command::ClearAttr { node, attr } => {
+                        let req = Request::ClearAttr {
+                            node: client_node(&node),
+                            attr: attr.as_str().to_string(),
+                        };
+                        let ack = ack_of(&req.send_with(c).map_err(client_error)?)
+                            .map_err(client_error)?;
+                        Reply::Attr {
+                            node: ack.node.ok_or_else(|| {
+                                CliError::Internal("ATTR_SET ACK carried no node".into())
+                            })?,
+                        }
+                    }
                     Command::RowAppend { node, set, rows } => {
                         let req = Request::RowAppend {
                             node: client_node(&node),

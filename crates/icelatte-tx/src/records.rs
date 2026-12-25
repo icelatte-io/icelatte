@@ -117,6 +117,15 @@ pub enum RecordData {
         attr: Key,
         value: Value,
     },
+    /// `CLEAR_ATTR {node, attr}` (SPEC-03 §9.17 (d); SPEC-01 §19 DEC-70 (6)):
+    /// the scalar cell of `(node, attr)` at `k = 0` is absent from its LSN
+    /// on — it suppresses every earlier cell of that `(node, k)` and a later
+    /// `SET_ATTR` writes over it. Legal for a `node_ref` attribute that is
+    /// not `required`, and refused at the command otherwise.
+    ClearAttr {
+        node: NodeRef,
+        attr: Key,
+    },
     AppendCells {
         node: NodeRef,
         attr: Key,
@@ -193,6 +202,7 @@ impl Record {
             AddEdge { .. } => RecordKind::AddEdge,
             DelEdge { .. } => RecordKind::DelEdge,
             SetAttr { .. } => RecordKind::SetAttr,
+            ClearAttr { .. } => RecordKind::ClearAttr,
             AppendCells { .. } => RecordKind::AppendCells,
             RowAppend { .. } => RecordKind::RowAppendBatch,
             Action { .. } => RecordKind::Action,
@@ -281,6 +291,10 @@ impl Record {
                 out.extend_from_slice(&node.0);
                 put_key(&mut out, attr);
                 put_value(&mut out, value);
+            }
+            ClearAttr { node, attr } => {
+                out.extend_from_slice(&node.0);
+                put_key(&mut out, attr);
             }
             AppendCells { node, attr, cells } => {
                 out.extend_from_slice(&node.0);
@@ -390,7 +404,11 @@ impl Record {
             pos: 0,
         };
         let data = match kind {
-            RecordKind::ClearAttr => return Err(RecordError::UnknownKind(kind as u8)),
+            RecordKind::ClearAttr => {
+                let node = r.reference()?;
+                let attr = r.key()?;
+                RecordData::ClearAttr { node, attr }
+            }
             RecordKind::AddVertex => {
                 let node = r.reference()?;
                 let parent = r.reference()?;

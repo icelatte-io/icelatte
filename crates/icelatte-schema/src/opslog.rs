@@ -342,6 +342,7 @@ fn encode_one(w: &mut W, op: &SchemaOp) {
                 }
                 None => w.bool(false),
             }
+            w.u8(unique_tag(a.unique));
         }
         AlterAttributeCodec { attr_key, codec } => {
             w.u16(12);
@@ -514,7 +515,35 @@ fn encode_one(w: &mut W, op: &SchemaOp) {
                 w.key(s);
             }
         }
+        SchemaOp::AlterAttributeUnique { attr_key, unique } => {
+            w.u16(32);
+            w.key(attr_key);
+            w.u8(unique_tag(*unique));
+        }
     }
+}
+
+/// The op-log's byte for a `unique` scope: `0` for `none`, then the scopes
+/// in the order the schema file writes them.
+fn unique_tag(scope: UniqueScope) -> u8 {
+    match scope {
+        UniqueScope::None => 0,
+        UniqueScope::Parent => 1,
+        UniqueScope::Graph => 2,
+        UniqueScope::Node => 3,
+        UniqueScope::SharedKey => 4,
+    }
+}
+
+fn scope_of_tag(tag: u8) -> Result<UniqueScope, OpsError> {
+    Ok(match tag {
+        0 => UniqueScope::None,
+        1 => UniqueScope::Parent,
+        2 => UniqueScope::Graph,
+        3 => UniqueScope::Node,
+        4 => UniqueScope::SharedKey,
+        other => return Err(OpsError::UnknownValueTag { tag: other }),
+    })
 }
 
 fn encode_transition(w: &mut W, t: &Transition) {
@@ -1061,6 +1090,7 @@ fn decode_one(r: &mut R) -> Result<SchemaOp, OpsError> {
                 other => return Err(OpsError::UnknownValueTag { tag: other }),
             };
             let write_scope = r.opt_str()?;
+            let unique = scope_of_tag(r.u8()?)?;
             SchemaOp::CreateAttribute(AttributeDef {
                 key,
                 attr_type,
@@ -1069,6 +1099,7 @@ fn decode_one(r: &mut R) -> Result<SchemaOp, OpsError> {
                 codec_override,
                 monotonicity,
                 write_scope,
+                unique,
             })
         }
         12 => SchemaOp::AlterAttributeCodec {
@@ -1294,6 +1325,10 @@ fn decode_one(r: &mut R) -> Result<SchemaOp, OpsError> {
                 remove_sets,
             }
         }
+        32 => SchemaOp::AlterAttributeUnique {
+            attr_key: r.key()?,
+            unique: scope_of_tag(r.u8()?)?,
+        },
         other => return Err(OpsError::UnknownOpTag { tag: other }),
     })
 }

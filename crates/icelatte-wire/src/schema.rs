@@ -82,9 +82,10 @@ pub mod op_kinds {
     pub const DEPRECATE_ATTRIBUTE: u16 = 28;
     pub const REMOVE_ATTRIBUTE: u16 = 29;
     pub const ALTER_NODE_TYPE: u16 = 30;
+    pub const ALTER_ATTRIBUTE_UNIQUE: u16 = 31;
 
     /// How many kinds the registry holds.
-    pub const COUNT: u16 = 31;
+    pub const COUNT: u16 = 32;
 
     /// The kind's name, as the catalog's tables would spell it.
     pub fn name(kind: u16) -> Option<&'static str> {
@@ -120,6 +121,7 @@ pub mod op_kinds {
             DEPRECATE_ATTRIBUTE => "deprecate_attribute",
             REMOVE_ATTRIBUTE => "remove_attribute",
             ALTER_NODE_TYPE => "alter_node_type",
+            ALTER_ATTRIBUTE_UNIQUE => "alter_attribute_unique",
             _ => return None,
         })
     }
@@ -275,6 +277,10 @@ pub mod op_fields {
     pub const SCOPES: u16 = 0x0243;
     /// `string` — a state's display name.
     pub const STATE_NAME: u16 = 0x0244;
+    /// `string` — the scope in which an attribute's values are unique, a
+    /// token by its name: `none | parent | graph | node | shared_key` (SPEC-02
+    /// §12.68): on `create_attribute` and `alter_attribute_unique`.
+    pub const UNIQUE: u16 = 0x0245;
 }
 
 fn invalid(hint: String, detail: String) -> CommandError {
@@ -356,6 +362,7 @@ fn field_name(tag: u16) -> String {
         (op_fields::REMOVE_SETS, "remove_sets"),
         (op_fields::SCOPES, "scopes"),
         (op_fields::STATE_NAME, "state_name"),
+        (op_fields::UNIQUE, "unique"),
     ];
     all.iter()
         .find(|(tag_, _)| *tag_ == tag)
@@ -565,6 +572,20 @@ impl<'a> Fields<'a> {
         }
         Ok(())
     }
+}
+
+/// The `unique` scope a token names (SPEC-02 §12.68): a token by its name.
+fn unique_scope(f: &Fields<'_>, tag: u16, text: &str) -> Result<UniqueScope, CommandError> {
+    UniqueScope::parse(text).ok_or_else(|| {
+        invalid(
+            format!(
+                "{}: {}: none | parent | graph | node | shared_key",
+                f.op,
+                field_name(tag)
+            ),
+            format!("{text:?} is not a unique scope"),
+        )
+    })
 }
 
 fn state_of(fields: &Fields<'_>) -> Result<State, CommandError> {
@@ -907,6 +928,7 @@ pub fn decode_op(entry: &TlvMap) -> Result<SchemaOp, CommandError> {
                 o::CODEC,
                 o::MONOTONICITY,
                 o::WRITE_SCOPE,
+                o::UNIQUE,
             ])?;
             SchemaOp::CreateAttribute(AttributeDef {
                 key: f.key(o::KEY)?,
@@ -922,7 +944,19 @@ pub fn decode_op(entry: &TlvMap) -> Result<SchemaOp, CommandError> {
                     _ => Monotonicity::Decreasing,
                 },
                 write_scope: f.opt_text(o::WRITE_SCOPE)?,
+                unique: unique_scope(
+                    &f,
+                    o::UNIQUE,
+                    f.opt_text(o::UNIQUE)?.as_deref().unwrap_or("none"),
+                )?,
             })
+        }
+        op_kinds::ALTER_ATTRIBUTE_UNIQUE => {
+            f.only(&[o::KEY, o::UNIQUE])?;
+            SchemaOp::AlterAttributeUnique {
+                attr_key: f.key(o::KEY)?,
+                unique: unique_scope(&f, o::UNIQUE, &f.text(o::UNIQUE)?)?,
+            }
         }
         op_kinds::ALTER_ATTRIBUTE_CODEC => {
             f.only(&[o::KEY, o::CODEC])?;
@@ -1285,10 +1319,15 @@ fn fields_of(op: &SchemaOp) -> TlvMap {
             if let Some(w) = &a.write_scope {
                 t.put_str(o::WRITE_SCOPE, w);
             }
+            t.put_str(o::UNIQUE, a.unique.as_str());
         }
         SchemaOp::AlterAttributeCodec { attr_key, codec } => {
             t.put_str(o::KEY, attr_key.as_str());
             t.put_str(o::CODEC, codec);
+        }
+        SchemaOp::AlterAttributeUnique { attr_key, unique } => {
+            t.put_str(o::KEY, attr_key.as_str());
+            t.put_str(o::UNIQUE, unique.as_str());
         }
         SchemaOp::CreateAttributeSet(s) => {
             t.put_str(o::KEY, s.key.as_str());
@@ -1501,6 +1540,7 @@ pub fn kind_of(op: &SchemaOp) -> u16 {
         SchemaOp::DeprecateAttribute { .. } => k::DEPRECATE_ATTRIBUTE,
         SchemaOp::RemoveAttribute { .. } => k::REMOVE_ATTRIBUTE,
         SchemaOp::AlterNodeType { .. } => k::ALTER_NODE_TYPE,
+        SchemaOp::AlterAttributeUnique { .. } => k::ALTER_ATTRIBUTE_UNIQUE,
     }
 }
 

@@ -1116,6 +1116,7 @@ pub fn catalog_batches(view: &SchemaView) -> Result<Vec<RecordBatch>, PayloadErr
                 utf8("monotonicity", false),
                 utf8("codec", true),
                 utf8("write_scope", true),
+                utf8("unique", false),
                 Arc::new(Field::new("deprecated", DataType::Boolean, false)),
             ],
             rows: c
@@ -1136,6 +1137,7 @@ pub fn catalog_batches(view: &SchemaView) -> Result<Vec<RecordBatch>, PayloadErr
                             .map(Cell::Str)
                             .unwrap_or(Cell::Null),
                         a.write_scope.clone().map(Cell::Str).unwrap_or(Cell::Null),
+                        Cell::Str(a.unique.as_str().into()),
                         Cell::Bool(view.deprecations.attributes.contains(&a.key)),
                     ]
                 })
@@ -1712,6 +1714,7 @@ pub fn decode_catalog(
                 let mono = col_str(batch, "monotonicity")?;
                 let codecs = col_str(batch, "codec")?;
                 let write_scopes = col_str(batch, "write_scope")?;
+                let uniques = col_str(batch, "unique")?;
                 let dep = col_bool(batch, "deprecated")?;
                 for i in 0..n {
                     let key = parse_key(keys.value(i))?;
@@ -1744,6 +1747,9 @@ pub fn decode_catalog(
                             codec_override,
                             monotonicity,
                             write_scope,
+                            unique: UniqueScope::parse(uniques.value(i)).ok_or(
+                                PayloadError::Frame("catalog attributes: unknown unique scope"),
+                            )?,
                         },
                     );
                 }

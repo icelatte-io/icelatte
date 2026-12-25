@@ -241,7 +241,7 @@ const DECLARATIONS: [(&str, &str); 13] = [
 /// added to the table and to the parser together, and the keywords a site
 /// colours the language by are read off the table (`command::keywords`).
 #[cfg(test)]
-pub(crate) const SCHEMA_OPERATIONS: [(&str, &str); 25] = [
+pub(crate) const SCHEMA_OPERATIONS: [(&str, &str); 27] = [
     ("graph", "create"),
     ("graph", "drop"),
     ("enum", "create"),
@@ -251,6 +251,8 @@ pub(crate) const SCHEMA_OPERATIONS: [(&str, &str); 25] = [
     ("record", "create"),
     ("key-type", "create"),
     ("attr", "create"),
+    ("attr", "alter-codec"),
+    ("attr", "alter-unique"),
     ("attr", "deprecate"),
     ("attr", "remove"),
     ("set", "create"),
@@ -675,6 +677,15 @@ fn monotonicity(text: &str) -> Result<Monotonicity, CliError> {
     })
 }
 
+/// The scope a schema file names for `unique` (SPEC-01 §19 DEC-70 (5)).
+fn unique_scope(text: &str) -> Result<UniqueScope, CliError> {
+    UniqueScope::parse(text).ok_or_else(|| {
+        usage(format!(
+            "`{text}` is not a unique scope: none | parent | graph | node | shared_key"
+        ))
+    })
+}
+
 fn actor(text: &str) -> Result<ActorClass, CliError> {
     Ok(match text {
         "human" => ActorClass::Human,
@@ -821,8 +832,12 @@ fn parse_op(
             })
         }
         ("attr", "create") => {
-            let args = Args::parse(words, &["default", "codec", "monotonicity"], &["required"])
-                .map_err(arg)?;
+            let args = Args::parse(
+                words,
+                &["default", "codec", "monotonicity", "unique"],
+                &["required"],
+            )
+            .map_err(arg)?;
             let [k, ty] = two(args.positional(), "a key", "a type")?;
             let ty = parse_attr_type(ty)?;
             let default = match args.flag("default") {
@@ -843,6 +858,10 @@ fn parse_op(
                     None => Monotonicity::None,
                 },
                 write_scope: None,
+                unique: match args.flag("unique") {
+                    Some(text) => unique_scope(text)?,
+                    None => UniqueScope::None,
+                },
             })
         }
         ("attr", "deprecate") => SchemaOp::DeprecateAttribute {
@@ -856,6 +875,13 @@ fn parse_op(
             SchemaOp::AlterAttributeCodec {
                 attr_key: key(a)?,
                 codec: codec.to_string(),
+            }
+        }
+        ("attr", "alter-unique") => {
+            let [a, scope] = two(words, "an attribute", "a unique scope")?;
+            SchemaOp::AlterAttributeUnique {
+                attr_key: key(a)?,
+                unique: unique_scope(scope)?,
             }
         }
         ("set", "create") => {
@@ -1523,6 +1549,7 @@ fn dump(session: &Session, out: &mut Out) {
             "required",
             "monotonicity",
             "codec",
+            "unique",
             "deprecated",
         ],
         catalog
@@ -1547,6 +1574,7 @@ fn dump(session: &Session, out: &mut Out) {
                     .to_string()
                     .into(),
                     a.codec_override.clone().unwrap_or_default().into(),
+                    a.unique.as_str().into(),
                     Json::Bool(deprecated).into(),
                 ]
             })

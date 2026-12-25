@@ -130,7 +130,8 @@ pub fn conflict_domain(cmd: &Command<NodeId>) -> Vec<icelatte_core::ids::NodeId>
         | CellsAppend { node, .. }
         | RowAppend { node, .. }
         | Action { node, .. }
-        | RenameNode { node, .. } => vec![*node],
+        | RenameNode { node, .. }
+        | ClearAttr { node, .. } => vec![*node],
         MoveNode { node, parent } => vec![*node, *parent],
         SetAlias { node, .. } => node.iter().copied().collect(),
         Link { src, dst, .. } => vec![*src, *dst],

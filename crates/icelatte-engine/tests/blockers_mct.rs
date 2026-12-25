@@ -60,6 +60,7 @@ fn fixture() -> (SchemaState, Machine) {
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateRule(NamedRule {
             key: key("has_title"),

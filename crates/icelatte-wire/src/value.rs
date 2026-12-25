@@ -37,6 +37,10 @@ pub const BYTES: u8 = 8;
 pub const NODE_REF: u8 = 9;
 pub const ENUM: u8 = 10;
 pub const RECORD: u8 = 11;
+/// `none` — a cell cleared (SPEC-02 §12.64 (d), §12.68): the type byte
+/// alone, carried by `ATTR_SET` alone and decoded by the host before the
+/// codec is asked for a value.
+pub const NONE: u8 = 0;
 
 /// Every type byte of the registry, in order.
 pub const TYPE_BYTES: [u8; 11] = [

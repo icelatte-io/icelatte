@@ -73,6 +73,7 @@ impl OpKind {
             Command::Link { .. } => OpKind::Link,
             Command::Unlink { .. } => OpKind::Unlink,
             Command::AttrSet { .. } => OpKind::AttrSet,
+            Command::ClearAttr { .. } => OpKind::AttrSet,
             Command::CellsAppend { .. } => OpKind::CellsAppend,
             Command::RowAppend { .. } => OpKind::RowAppend,
             Command::Action { .. } => OpKind::Action,

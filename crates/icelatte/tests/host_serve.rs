@@ -2326,6 +2326,7 @@ fn t424_demand_driven_clock_preserves_deadlines_lags_written_us_and_epoch_gte() 
             codec_override: None,
             monotonicity: Monotonicity::None,
             write_scope: None,
+            unique: icelatte_schema::entities::UniqueScope::None,
         }),
         SchemaOp::CreateAttributeSet(AttributeSet {
             key: key("meta"),

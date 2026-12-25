@@ -649,6 +649,7 @@ fn the_catalog_crosses_table_by_table() {
             codec_override: None,
             monotonicity: Monotonicity::Increasing,
             write_scope: Some("administer".into()),
+            unique: icelatte_schema::entities::UniqueScope::Parent,
         },
     );
     c.attr_sets.insert(
@@ -860,7 +861,12 @@ fn the_catalog_crosses_table_by_table() {
         attributes.column(6).as_string::<i32>().value(0),
         "administer"
     );
-    assert!(attributes.column(7).as_boolean().value(0), "deprecated");
+    assert_eq!(
+        attributes.column(7).as_string::<i32>().value(0),
+        "parent",
+        "the unique scope crosses by its name (SPEC-02 §12.68)"
+    );
+    assert!(attributes.column(8).as_boolean().value(0), "deprecated");
 
     let models = named("state_models");
     let states = models.column(3).as_list::<i32>().value(0);

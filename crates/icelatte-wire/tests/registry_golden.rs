@@ -441,6 +441,11 @@ const OP_KINDS: &[(u16, u16, &str)] = &[
     (op_kinds::DEPRECATE_ATTRIBUTE, 28, "deprecate_attribute"),
     (op_kinds::REMOVE_ATTRIBUTE, 29, "remove_attribute"),
     (op_kinds::ALTER_NODE_TYPE, 30, "alter_node_type"),
+    (
+        op_kinds::ALTER_ATTRIBUTE_UNIQUE,
+        31,
+        "alter_attribute_unique",
+    ),
 ];
 
 /// §12.33: an op's fields — one meaning a number, whatever op it sits on.
@@ -463,6 +468,7 @@ const OP_FIELDS: &[(u16, u16, &str)] = &[
     (op_fields::CODEC, 0x020F, "codec"),
     (op_fields::MONOTONICITY, 0x0210, "monotonicity"),
     (op_fields::WRITE_SCOPE, 0x0211, "write_scope"),
+    (op_fields::UNIQUE, 0x0245, "unique"),
     (op_fields::SET_KIND, 0x0212, "set_kind"),
     (op_fields::MEMBERS, 0x0213, "members"),
     (op_fields::CLASS, 0x0214, "class"),
@@ -644,7 +650,7 @@ fn the_schema_plane_is_the_registry() {
     // Fields sit in their own pool, one meaning a number, contiguous.
     let mut numbers: Vec<u16> = fields.to_vec();
     numbers.sort();
-    assert_eq!(numbers, (0x0200..=0x0244).collect::<Vec<u16>>());
+    assert_eq!(numbers, (0x0200..=0x0245).collect::<Vec<u16>>());
     for n in &fields {
         assert!(
             (0x0200..=0x02FF).contains(n),

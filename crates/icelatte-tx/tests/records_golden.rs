@@ -588,11 +588,11 @@ fn advance_time_layout() {
     }
     assert_eq!(RecordKind::from_u8(0), None);
     assert_eq!(RecordKind::from_u8(20), None);
-    // `CLEAR_ATTR` is reserved to the record that clears a cell: a payload
-    // of that kind is refused as unknown, never skipped as an empty one.
+    // `CLEAR_ATTR` carries a reference and a key (SPEC-03 §9.17 (d)): an
+    // empty payload is refused as short, never read as an empty record.
     assert!(matches!(
         Record::decode(RecordKind::ClearAttr, &[]),
-        Err(RecordError::UnknownKind(16))
+        Err(e) if !matches!(e, RecordError::UnknownKind(_))
     ));
 
     golden(

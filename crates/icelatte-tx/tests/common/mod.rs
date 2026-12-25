@@ -113,6 +113,7 @@ fn attr(k: &str, ty: AttrType, monotonicity: Monotonicity) -> SchemaOp {
         codec_override: None,
         monotonicity,
         write_scope: None,
+        unique: UniqueScope::None,
     })
 }
 

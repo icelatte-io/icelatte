@@ -53,6 +53,7 @@ fn attr_def(k: &str) -> AttributeDef {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     }
 }
 
@@ -79,6 +80,7 @@ fn sgt_16_1_r13_matrix() {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: icelatte_schema::entities::UniqueScope::None,
     })])
     .expect("enum-typed attribute created");
     st.commit(vec![SchemaOp::CreateRule(NamedRule {

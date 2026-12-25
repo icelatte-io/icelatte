@@ -114,6 +114,9 @@ pub enum Request {
         attr: String,
         value: Value,
     },
+    /// `ATTR_SET` with `none` (SPEC-02 §12.68): the `node_ref` cell of an
+    /// attribute that is not `required`, cleared.
+    ClearAttr { node: Node, attr: String },
     /// `ROW_APPEND`: rows of a table set (SPEC-01 §6).
     RowAppend {
         node: Node,
@@ -342,6 +345,12 @@ impl Request {
                 map.put(w::NODE, node.encode());
                 map.put_str(w::ATTR, &attr);
                 map.put(w::VALUE, inline(&value));
+                FrameType::AttrSet
+            }
+            Request::ClearAttr { node, attr } => {
+                map.put(w::NODE, node.encode());
+                map.put_str(w::ATTR, &attr);
+                map.put(w::VALUE, vec![icelatte_wire::value::NONE]);
                 FrameType::AttrSet
             }
             Request::RowAppend {

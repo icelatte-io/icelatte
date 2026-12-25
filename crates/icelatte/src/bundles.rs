@@ -71,6 +71,7 @@ fn attribute(kk: &str, t: AttrType) -> AttributeDef {
         codec_override: None,
         monotonicity: Monotonicity::None,
         write_scope: None,
+        unique: UniqueScope::None,
     }
 }
 
@@ -359,6 +360,7 @@ pub fn analytics() -> Bundle {
                 codec_override: None,
                 monotonicity: Monotonicity::None,
                 write_scope: None,
+                unique: UniqueScope::None,
             }),
         ],
     }
@@ -465,6 +467,10 @@ fn satisfied(
             add_sets.iter().all(|s| nt.attribute_sets.contains(s))
                 && remove_sets.iter().all(|s| !nt.attribute_sets.contains(s))
         }),
+        AlterAttributeUnique { attr_key, unique } => catalog
+            .attributes
+            .get(attr_key)
+            .is_some_and(|a| a.unique == *unique),
     }
 }
 

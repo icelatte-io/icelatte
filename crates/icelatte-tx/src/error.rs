@@ -99,7 +99,9 @@ pub mod codes {
             NOT_FOUND => {
                 "Nothing by that name: a node, an edge, a graph, an attribute, a database, a cursor or a watch — or an epoch older than the oldest readable one."
             }
-            ALREADY_EXISTS => "A key, or a directory, that would be created is already taken.",
+            ALREADY_EXISTS => {
+                "A key, or a directory, that would be created is already taken — or a value declared unique, which another node already holds in the same scope."
+            }
             INVALID_KEY => {
                 "A name or a value outside its grammar: a key, an epoch ahead of the current one, malformed cursor parameters."
             }
@@ -113,7 +115,7 @@ pub mod codes {
                 "A child of a type the parent's type does not declare as its child type, or a child in another graph."
             }
             HAS_DEPENDENTS => {
-                "Something live depends on what would be removed: a node with children or dependency edges, a subject with a grant."
+                "Something live depends on what would be removed: a node with children or dependency edges, a node that a reference of another node names, a subject with a grant."
             }
             REQUIREMENTS_UNMET => {
                 "A transition whose requirement rules do not all hold; the hint lists the rules that fail."

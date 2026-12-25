@@ -1626,3 +1626,346 @@ fn wpt_7_6_no_frame_carries_the_slot() {
         "{sent_fields} node fields sent, {got_fields} received: the tape names nodes"
     );
 }
+
+/// WPT-7.8 (SPEC-02 §12.68): `none` over a socket clears a `node_ref` that
+/// is not `required` — the node reads none —; on a vector it is `SCHEMA`,
+/// naming the rule; the type byte alone is `none`, more is not; and a node
+/// that a cell of another node references is not deleted, with or without
+/// `cascade` — the holders are counted and named by reference, path and
+/// attribute, with the command that clears the first —; cleared, it is.
+#[test]
+fn wpt_7_8_none_clears_a_reference_and_the_holders_hold_the_delete() {
+    use arrow::array::{Array, AsArray};
+    use icelatte_core::value::Value;
+    use icelatte_wire::value::NONE;
+
+    let fx = database_with_finish("wpt-7-8");
+    let tune = Tune::default();
+    let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
+    let mut s = arrow_session(&fx, &tune, 1);
+    let target = node_of(&s.create("project", None));
+    let holders = [0, 1].map(|_| node_of(&s.create("project", None)));
+    // The nodes a snapshot lists a cell of one attribute for. The snapshot's
+    // scalars batch is wide — a column an attribute, a null an absent cell —
+    // and a column is there only while some node holds a cell of it.
+    let holders_of = |s: &mut Session, attr: &str| -> Vec<NodeRef> {
+        let Answer::Arrow(_, streams) = s.read(FrameType::Snapshot, TlvMap::new()) else {
+            panic!("SNAPSHOT answers Arrow")
+        };
+        let batch = &streams[2][0];
+        let nodes = batch
+            .column_by_name("node_id")
+            .expect("node_id")
+            .as_fixed_size_binary();
+        let Some(cells) = batch.column_by_name(attr) else {
+            return Vec::new();
+        };
+        (0..batch.num_rows())
+            .filter(|row| !cells.is_null(*row))
+            .map(|row| {
+                icelatte_wire::handle::decode_reference(nodes.value(row)).expect("a reference")
+            })
+            .collect()
+    };
+    let nodes = |s: &mut Session| -> usize {
+        let Answer::Arrow(_, streams) = s.read(FrameType::Snapshot, TlvMap::new()) else {
+            panic!("SNAPSHOT answers Arrow")
+        };
+        streams[0][0].num_rows()
+    };
+    let set_owner = |s: &mut Session, node: NodeRef| {
+        let mut value = Vec::new();
+        icelatte_wire::value::encode_inline(&Value::NodeRef(target), &mut value);
+        s.request(
+            FrameType::AttrSet,
+            tlv(&[
+                (WRITE_NODE, node_handle(node)),
+                (ATTR, b"owner".to_vec()),
+                (VALUE, value),
+            ]),
+        )
+    };
+    let attr_set = |s: &mut Session, node: NodeRef, attr: &[u8], value: Vec<u8>| {
+        s.request(
+            FrameType::AttrSet,
+            tlv(&[
+                (WRITE_NODE, node_handle(node)),
+                (ATTR, attr.to_vec()),
+                (VALUE, value),
+            ]),
+        )
+    };
+    for holder in holders {
+        assert_eq!(set_owner(&mut s, holder).frame_type, FrameType::Ack);
+    }
+    assert_eq!(
+        holders_of(&mut s, "owner").len(),
+        2,
+        "two cells reference the target"
+    );
+
+    // `none`: the type byte alone.
+    let cleared = attr_set(&mut s, holders[0], b"owner", vec![NONE]);
+    assert_eq!(cleared.frame_type, FrameType::Ack, "{}", describe(&cleared));
+    assert_eq!(
+        holders_of(&mut s, "owner"),
+        vec![holders[1]],
+        "the cleared cell reads none"
+    );
+    // On a vector it is the kernel's word, and so is more than the byte.
+    let task = node_of(&create_under(&mut s, "task", Some(holders[0])));
+    let (code, hint, detail) = error_of(&attr_set(&mut s, task, b"log", vec![NONE]));
+    assert_eq!(code, codes::SCHEMA, "{hint} / {detail}");
+    assert!(hint.contains("`node_ref`"), "the rule is named: {hint}");
+    let (code, hint, detail) = error_of(&attr_set(&mut s, task, b"owner", vec![NONE, 9]));
+    assert_eq!(code, codes::INVALID_KEY, "{hint} / {detail}");
+
+    // The holders hold the delete, with and without cascade.
+    for cascade in [false, true] {
+        let mut map = tlv(&[(WRITE_NODE, node_handle(target))]);
+        if cascade {
+            map.put(CASCADE, vec![1]);
+        }
+        let (code, hint, detail) = error_of(&s.request(FrameType::DeleteNode, map));
+        assert_eq!(code, codes::HAS_DEPENDENTS, "{hint}");
+        assert!(
+            hint.contains("referenced by 1 nodes"),
+            "the count is in the hint: {hint}"
+        );
+        assert!(
+            detail.contains(r#""count":1"#)
+                && detail.contains(&holders[1].text())
+                && detail.contains(r#""attr":"owner""#)
+                && detail.contains(r#""clear":"set node "#),
+            "the holder by reference, path and attribute, and the command: {detail}"
+        );
+    }
+    assert_eq!(nodes(&mut s), 4, "nothing is deleted");
+
+    // Cleared, the delete goes through.
+    assert_eq!(
+        attr_set(&mut s, holders[1], b"owner", vec![NONE]).frame_type,
+        FrameType::Ack
+    );
+    assert!(
+        holders_of(&mut s, "owner").is_empty(),
+        "no cell references it"
+    );
+    let deleted = s.request(
+        FrameType::DeleteNode,
+        tlv(&[(WRITE_NODE, node_handle(target))]),
+    );
+    assert_eq!(deleted.frame_type, FrameType::Ack, "{}", describe(&deleted));
+    s.bye();
+    let kernel = handle.shutdown().expect("kernel back");
+    assert!(kernel.slot_of(&target).is_err(), "the target is gone");
+    assert!(
+        kernel.slot_of(&holders[0]).is_ok() && kernel.slot_of(&holders[1]).is_ok(),
+        "the holders stay"
+    );
+}
+
+/// WPT-7.9 (SPEC-02 §12.68): unique values over a socket. `create_attribute`
+/// carries `0x0245 unique` and `SCHEMA_READ`'s attributes table carries the
+/// column; a second holder is `ALREADY_EXISTS`, naming the holder, and
+/// nothing of the write is in the state; the tightening is `SCHEMA` with the
+/// count, the plan and the commit agreeing, nothing deleted; and
+/// `vector<node_ref>` is `SCHEMA`.
+#[test]
+fn wpt_7_9_unique_values_cross_the_wire() {
+    use arrow::array::{Array, AsArray};
+    use icelatte_schema::entities::{
+        AttrType, AttributeDef, AttributeSet, ElemType, Monotonicity, ScalarType, SetKind,
+        UniqueScope,
+    };
+    use icelatte_schema::key::Key;
+    use icelatte_schema::txn::SchemaOp;
+    use icelatte_wire::schema;
+
+    const SCHEMA_EPOCH: u16 = 0x0123;
+    const A_SCHEMA_EPOCH: u16 = 0x0113;
+    let fx = database("wpt-7-9");
+    let tune = Tune::default();
+    let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
+    let mut s = arrow_session(&fx, &tune, 1);
+    let key = |text: &str| Key::parse(text).expect("a key");
+    // The catalog's epoch, as `SCHEMA_READ`'s header carries it.
+    let catalog_epoch = |s: &mut Session| -> u64 {
+        match s.read(FrameType::SchemaRead, TlvMap::new()) {
+            Answer::Arrow(header, _) => header.get_u64(A_SCHEMA_EPOCH).expect("a schema epoch"),
+            other => panic!("{}", answer_describe(&other)),
+        }
+    };
+    // The nodes a snapshot lists a cell of one attribute for.
+    let holders_of = |s: &mut Session, attr: &str| -> Vec<NodeRef> {
+        let Answer::Arrow(_, streams) = s.read(FrameType::Snapshot, TlvMap::new()) else {
+            panic!("SNAPSHOT answers Arrow")
+        };
+        let batch = &streams[2][0];
+        let nodes = batch
+            .column_by_name("node_id")
+            .expect("node_id")
+            .as_fixed_size_binary();
+        let Some(cells) = batch.column_by_name(attr) else {
+            return Vec::new();
+        };
+        (0..batch.num_rows())
+            .filter(|row| !cells.is_null(*row))
+            .map(|row| {
+                icelatte_wire::handle::decode_reference(nodes.value(row)).expect("a reference")
+            })
+            .collect()
+    };
+    let project = node_of(&s.create("project", None));
+    let a = node_of(&create_under(&mut s, "task", Some(project)));
+    let b = node_of(&create_under(&mut s, "task", Some(project)));
+
+    // A value unique in a graph, on an attribute the task type takes.
+    let ops = vec![
+        SchemaOp::CreateAttribute(AttributeDef {
+            key: key("ticket"),
+            attr_type: AttrType::Scalar(ScalarType::String),
+            required: false,
+            default: None,
+            codec_override: None,
+            monotonicity: Monotonicity::None,
+            write_scope: None,
+            unique: UniqueScope::Graph,
+        }),
+        SchemaOp::CreateAttributeSet(AttributeSet {
+            key: key("tickets"),
+            kind: SetKind::ScalarSet,
+            members: vec![key("ticket")],
+            write_scope: None,
+        }),
+        SchemaOp::AlterNodeType {
+            type_key: key("task"),
+            add_sets: vec![key("tickets")],
+            remove_sets: vec![],
+        },
+    ];
+    let Answer::Ack(ack) = s.read(FrameType::SchemaTxn, ops_frame(&ops)) else {
+        panic!("SCHEMA_TXN is an ACK")
+    };
+    assert!(ack.get_u64(SCHEMA_EPOCH) >= Some(2), "{ack:?}");
+    let Answer::Arrow(_, streams) = s.read(FrameType::SchemaRead, TlvMap::new()) else {
+        panic!("SCHEMA_READ answers Arrow")
+    };
+    let attributes = table_of(&streams, "attributes");
+    let unique = column_strings(attributes, "key")
+        .into_iter()
+        .zip(column_strings(attributes, "unique"))
+        .find(|(k, _)| k == "ticket")
+        .expect("the attribute is listed");
+    assert_eq!(unique.1, "graph", "the `unique` column is carried");
+
+    // A second holder: refused by name, nothing of the write in the state.
+    assert_eq!(
+        set_text(&mut s, a, "ticket", "T-1").frame_type,
+        FrameType::Ack
+    );
+    let (code, hint, detail) = error_of(&set_text(&mut s, b, "ticket", "T-1"));
+    assert_eq!(code, codes::ALREADY_EXISTS, "{hint}");
+    assert!(
+        hint.contains("held by") && hint.contains(&a.text()),
+        "{hint}"
+    );
+    assert!(
+        detail.contains(r#""attr":"ticket""#) && detail.contains(r#""scope":"graph""#),
+        "{detail}"
+    );
+    assert_eq!(
+        holders_of(&mut s, "ticket"),
+        vec![a],
+        "nothing of the write is in the state"
+    );
+
+    // The tightening: the plan and the commit say the same, with the count.
+    assert_eq!(
+        set_text(&mut s, a, "title", "same").frame_type,
+        FrameType::Ack
+    );
+    assert_eq!(
+        set_text(&mut s, b, "title", "same").frame_type,
+        FrameType::Ack
+    );
+    let tighten = SchemaOp::AlterAttributeUnique {
+        attr_key: key("title"),
+        unique: UniqueScope::Parent,
+    };
+    let Answer::Ack(plan) = s.read(
+        FrameType::SchemaPlan,
+        ops_frame(std::slice::from_ref(&tighten)),
+    ) else {
+        panic!("SCHEMA_PLAN is an ACK")
+    };
+    let rows = schema::decode_results(&plan).expect("the report");
+    assert!(!rows[0].accepted, "{:?}", rows[0]);
+    assert_eq!(
+        rows[0].r13,
+        Some((
+            "UNIQUE_DUPLICATES".to_string(),
+            "op[0]: {\"duplicates\":1,\"attr\":\"title\"}".to_string()
+        )),
+        "the entry says how many stand: {:?}",
+        rows[0]
+    );
+    let epoch = catalog_epoch(&mut s);
+    let reply = s.request(
+        FrameType::SchemaTxn,
+        ops_frame(std::slice::from_ref(&tighten)),
+    );
+    let (code, _, detail) = error_of(&reply);
+    assert_eq!(code, codes::SCHEMA, "{detail}");
+    assert!(
+        detail.contains(r#""duplicates":1"#) && detail.contains(r#""attr":"title""#),
+        "the commit says what the plan said: {detail}"
+    );
+    assert_eq!(
+        catalog_epoch(&mut s),
+        epoch,
+        "nothing applied, nothing deleted"
+    );
+
+    // Drained, the tightening goes through and binds the next write.
+    assert_eq!(
+        set_text(&mut s, b, "title", "other").frame_type,
+        FrameType::Ack
+    );
+    let Answer::Ack(_) = s.read(FrameType::SchemaTxn, ops_frame(&[tighten])) else {
+        panic!("SCHEMA_TXN is an ACK")
+    };
+    assert_eq!(catalog_epoch(&mut s), epoch + 1);
+    let (code, hint, _) = error_of(&set_text(&mut s, a, "title", "other"));
+    assert_eq!(code, codes::ALREADY_EXISTS, "{hint}");
+
+    // A vector of references: refused at the transaction, the reason named.
+    let reply = s.request(
+        FrameType::SchemaTxn,
+        ops_frame(&[SchemaOp::CreateAttribute(AttributeDef {
+            key: key("refs"),
+            attr_type: AttrType::Vector {
+                elem: ElemType::Scalar(ScalarType::NodeRef),
+            },
+            required: false,
+            default: None,
+            codec_override: None,
+            monotonicity: Monotonicity::None,
+            write_scope: None,
+            unique: UniqueScope::None,
+        })]),
+    );
+    let (code, _, detail) = error_of(&reply);
+    assert_eq!(code, codes::SCHEMA, "{detail}");
+    assert!(detail.contains("refs"), "the attribute is named: {detail}");
+    s.bye();
+    let kernel = handle.shutdown().expect("kernel back");
+    assert!(
+        !kernel
+            .state()
+            .catalog()
+            .attributes
+            .contains_key(&key("refs")),
+        "nothing of it is in the catalog"
+    );
+}

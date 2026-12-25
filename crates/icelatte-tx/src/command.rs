@@ -61,6 +61,12 @@ pub enum Command<N: NodeArg = NodeRef> {
     Unlink { edge: u64 },
     /// `ATTR_SET {node, attr, value}` — scalar / enum / record cells (k = 0).
     AttrSet { node: N, attr: Key, value: Value },
+    /// `ATTR_SET {node, attr, value: none}` (SPEC-02 §12.68; SPEC-01 §19
+    /// DEC-70 (6)): the `node_ref` cell of an attribute that is not
+    /// `required` is cleared — absent from its LSN on, by a journaled record
+    /// (SPEC-03 §9.17 (d)). On a `required` attribute, a vector or any other
+    /// type it is refused `SCHEMA`, naming the rule.
+    ClearAttr { node: N, attr: Key },
     /// `CELLS_APPEND {node, attr, cells}` — point appends to one column.
     CellsAppend {
         node: N,

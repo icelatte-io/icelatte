@@ -1422,8 +1422,10 @@ pub fn value_bytes(v: &Value) -> usize {
 
 /// One node's merged cells of a column: `(k, lsn, value)`, k-ascending.
 pub type RunCells = Vec<(u64, u64, Value)>;
-/// A node's staged cells of one attribute: `k → (lsn, value)`.
-type StagedCells = BTreeMap<u64, (u64, Value)>;
+/// A node's staged cells of one attribute: `k → (lsn, value)` — `None` a
+/// cell cleared since the part was written, which the part still holds
+/// (SPEC-03 §9.17 (d)).
+type StagedCells = BTreeMap<u64, (u64, Option<Value>)>;
 
 /// The staging key right after `(node, attr)` — the first key not yet
 /// examined once that one is done with.
@@ -1571,6 +1573,10 @@ impl<'a> ColumnReader<'a> {
     /// The next node and its merged cells. `skip_part_run` is the pushdown
     /// hook: it sees the part and the run index and returns whether the run
     /// may be left UNdecoded (the node's staged cells are still merged in).
+    /// The next node and its merged cells — which may be none, when every
+    /// cell the node held of the column is cleared since the part was
+    /// written: the run is the peeked node's, as the caller merged the
+    /// columns by it, and it names nothing.
     pub fn next_run(
         &mut self,
         mut skip_part_run: impl FnMut(&Part, usize) -> bool,
@@ -1604,9 +1610,11 @@ impl<'a> ColumnReader<'a> {
             // at an equal `k` — it is the newer write (ED-43: this was a
             // linear search per staged cell, quadratic in a node's cells).
             cells.sort_by_key(|(k, _, _)| *k);
+            // A cleared cell's tombstone removes the part's cell of its `k`.
+            cells.retain(|(k, _, _)| !staged.get(k).is_some_and(|(_, value)| value.is_none()));
             let staged_cells: RunCells = staged
                 .iter()
-                .map(|(k, (lsn, value))| (*k, *lsn, value.clone()))
+                .filter_map(|(k, (lsn, value))| value.clone().map(|value| (*k, *lsn, value)))
                 .collect();
             cells = merge_by_k(cells, staged_cells);
             self.staged_current = None;

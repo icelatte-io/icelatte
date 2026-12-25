@@ -19,8 +19,9 @@
 //!   stays the explicit discipline `deprecate → drain → remove` (DEC-15).
 //! - **Absent is created, different is altered where an op alters, and
 //!   otherwise the edit is incompatible.** The in-place ops are
-//!   `AlterAttributeCodec`, `AlterNodeType` (its `add_sets`), `AddEnumValue`,
-//!   `AddRecordField`, `AddState` and `AlterTransitionTiming`; an index whose
+//!   `AlterAttributeCodec`, `AlterAttributeUnique`, `AlterNodeType` (its
+//!   `add_sets`), `AddEnumValue`, `AddRecordField`, `AddState` and
+//!   `AlterTransitionTiming`; an index whose
 //!   form differs is dropped and declared again, and so is a rule nothing
 //!   requires. An incompatible edit refuses the spec as a whole — nothing is
 //!   compiled — and names the way out.
@@ -57,11 +58,12 @@ impl Declared {
 }
 
 /// Every flag a declaration can name.
-pub const ALL_FLAGS: [&str; 17] = [
+pub const ALL_FLAGS: [&str; 18] = [
     "required",
     "default",
     "codec",
     "monotonicity",
+    "unique",
     "model",
     "key-type",
     "parent",
@@ -547,6 +549,19 @@ impl Building {
                 },
             );
         }
+        // The scope a value is unique in is altered on a live attribute; the
+        // tightening — a scope over cells that hold a duplicate — is the
+        // kernel's to refuse, with the count (SPEC-01 §19 DEC-70 (5)).
+        if given("unique") && held.unique != declared.unique {
+            self.alter(
+                "attribute",
+                &at,
+                SchemaOp::AlterAttributeUnique {
+                    attr_key: at.clone(),
+                    unique: declared.unique,
+                },
+            );
+        }
     }
 
     /// A state model the catalog holds and the spec declares: states are
@@ -989,6 +1004,7 @@ mod tests {
                     crate::entities::Monotonicity::None
                 },
                 write_scope: None,
+                unique: crate::entities::UniqueScope::None,
             }),
             given,
         )
@@ -1084,6 +1100,7 @@ mod tests {
                     codec_override: None,
                     monotonicity: crate::entities::Monotonicity::None,
                     write_scope: None,
+                    unique: crate::entities::UniqueScope::None,
                 },
             );
         }
@@ -1691,6 +1708,7 @@ mod tests {
                         codec_override: None,
                         monotonicity,
                         write_scope: None,
+                        unique: crate::entities::UniqueScope::None,
                     }),
                     given,
                 )

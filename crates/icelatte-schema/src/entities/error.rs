@@ -112,6 +112,19 @@ pub enum SchemaError {
         key: Key,
         scope: String,
     },
+    /// `unique` names a scope the attribute's type does not take (SPEC-01
+    /// §19 DEC-70 (5)): a vector takes `none | node | shared_key`, every
+    /// other type `none | parent | graph`.
+    InvalidUniqueScope {
+        key: Key,
+        scope: String,
+        allowed: &'static str,
+    },
+    /// A vector of references is not offered in v1 (SPEC-01 §19 DEC-70 (8)):
+    /// a reference inside an append-only vector could not be cleared.
+    VectorOfNodeRef {
+        key: Key,
+    },
     /// A transition's spawn effect creates a type no node of its model can
     /// be a parent of (SPEC-01 §11 containment, ED-17).
     SpawnContainment {
@@ -227,6 +240,20 @@ impl fmt::Display for SchemaError {
                 f,
                 "`{key}` declares write_scope `{scope}`, which is not a kernel scope \
                  (read_subtree, write_structure, write_attribute, invoke_action, administer)"
+            ),
+            SchemaError::InvalidUniqueScope {
+                key,
+                scope,
+                allowed,
+            } => write!(
+                f,
+                "`{key}` declares unique `{scope}`, which its type does not take — {allowed}"
+            ),
+            SchemaError::VectorOfNodeRef { key } => write!(
+                f,
+                "`{key}` would be a vector of references, which v1 does not offer: a reference \
+                 inside an append-only vector could not be cleared, so its target could never \
+                 be deleted"
             ),
             SchemaError::SpawnContainment {
                 transition,

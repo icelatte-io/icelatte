@@ -8,6 +8,26 @@ is involved, its DEC.
 
 ## [Unreleased]
 
+### Added
+
+- **Unique values, `none` for a reference, and the holders named
+  (T-430.27, DEC-70).** An attribute takes `--unique <scope>` in a schema
+  file — `parent`, among the children of one parent; `graph`, among the nodes
+  of one graph; for a vector, `node`, among the cells of one node, and
+  `shared_key`, among the cells at one key — and `attr alter-unique <key>
+  <scope>` alters it on a live attribute. A write that would make a second
+  holder of a value is refused `ALREADY_EXISTS`, naming the holder by its
+  path and its reference; to declare the scope while a value stands twice is
+  refused `SCHEMA` with the count, by the plan and by the commit alike, and
+  nothing is deleted. A vector of references, `vector<node_ref>`, is refused.
+  `set node <address> <attr> none` clears a `node_ref` that is not
+  `required` — a journaled record; on a `required` attribute or another type
+  it is `SCHEMA`, naming the rule. A node that a reference of another node
+  names is not deleted, with or without `with cascade`: `HAS_DEPENDENTS`
+  says how many nodes reference it and names up to five by reference, path
+  and attribute, with the command that clears the first. `dump schema`
+  carries the scope and `reconcile schema` compiles the alteration.
+
 ### Changed
 
 - **BREAKING — a reference is the kernel's alone to draw (T-430.26.1,

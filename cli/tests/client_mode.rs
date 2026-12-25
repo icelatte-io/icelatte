@@ -1852,3 +1852,86 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
         );
     }
 }
+
+/// T-430.27 in both modes (SPEC-01 §19 DEC-70 (5)–(7); SPEC-02 §12.68): `none`
+/// clears a reference, a second holder of a `unique` value is refused
+/// naming the holder, a node that cells reference is not deleted and the
+/// refusal counts the holders — the embedded mode and the wire answer alike.
+#[test]
+fn none_a_duplicate_and_the_holders_answer_alike_in_both_modes() {
+    let _alone = alone();
+    let mut lab = DualLab::new("unique-none");
+    let schema_file = lab.write_file("unique.schema", TRACKER_SCHEMA);
+    lab.same_ok("text", &["apply", "schema", &schema_file]);
+    let more = lab.write_file(
+        "more.schema",
+        "attr create owner node_ref\nattr create code string --unique parent\nset create extra scalar owner code\nnode-type alter task --add-set extra\nnode-type alter project --add-set extra\n",
+    );
+    lab.same_ok("text", &["apply", "schema", &more]);
+    lab.same_ok(
+        "text",
+        &[
+            "create", "node", "n1", "of", "type", "project", "in", "graph", "pm", "set", "title",
+            "P",
+        ],
+    );
+    for (name, code) in [("n2", "x"), ("n3", "y")] {
+        lab.same_ok(
+            "text",
+            &[
+                "create", "node", name, "of", "type", "task", "under", "/pm/n1", "in", "graph",
+                "pm", "set", "title", "T", ",", "owner", "/pm/n1", ",", "code", code,
+            ],
+        );
+    }
+    // A second holder under the same parent.
+    lab.same_err(
+        "text",
+        1,
+        &["set", "node", "/pm/n1/n3", "code", "x"],
+        &["ALREADY_EXISTS", "held by /pm/n1/n2 ("],
+    );
+    // `none`: refused on another type, clearing on a reference.
+    lab.same_err(
+        "text",
+        1,
+        &["set", "node", "/pm/n1/n2", "title", "none"],
+        &["SCHEMA", "`node_ref`"],
+    );
+    lab.same_ok("json", &["set", "node", "/pm/n1/n2", "owner", "none"]);
+    let read = lab.same_json_ignoring_lsns(&["read", "node", "/pm/n1/n2"]);
+    assert!(
+        read.0[0]["owner"].is_null(),
+        "the cleared cell reads none: {:?}",
+        read.0
+    );
+    assert!(
+        read.1[0]["owner"].is_null(),
+        "over the wire too: {:?}",
+        read.1
+    );
+    // The holders: a root outside the subtree references n1.
+    lab.same_ok(
+        "text",
+        &[
+            "create", "node", "n0", "of", "type", "project", "in", "graph", "pm", "set", "owner",
+            "/pm/n1",
+        ],
+    );
+    // With cascade: the children go, a reference from outside stays the refusal.
+    let mut args = vec!["delete", "node", "/pm/n1"];
+    args.extend(["with", "cascade"]);
+    lab.same_err(
+        "text",
+        1,
+        &args,
+        &[
+            "HAS_DEPENDENTS",
+            "referenced by 1 nodes",
+            "set node /pm/n0 owner none",
+        ],
+    );
+    lab.same_ok("text", &["set", "node", "/pm/n0", "owner", "none"]);
+    lab.same_ok("text", &["delete", "node", "/pm/n1", "with", "cascade"]);
+    lab.stop();
+}

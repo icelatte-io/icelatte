@@ -452,7 +452,7 @@ Effects: `spawn:<type>`, `select_branch`, `cancel_siblings`.
 | Key type | `key-type create <key> dense\|sparse ordinal\|temporal` |
 | Enum | `enum create <key> <value> …` |
 | Record | `record create <key> <field>:<type> …` · `record add-field <record> <field>:<type>` · `record remove-field <record> <field>` |
-| Attribute | `attr create <key> <type> [--required] [--default <value>] [--monotonicity increasing\|decreasing]` · `attr deprecate <key>` · `attr remove <key>` · `attr alter-codec <key> <codec>` |
+| Attribute | `attr create <key> <type> [--required] [--default <value>] [--monotonicity increasing\|decreasing] [--unique <scope>]` · `attr deprecate <key>` · `attr remove <key>` · `attr alter-codec <key> <codec>` · `attr alter-unique <key> <scope>` |
 | Set of attributes | `set create <key> scalar <attr> …` · `set create <key> table <attr> …` |
 | State model | `model create <key> finalizing\|endless --initial <state> <state> … [<end>@success\|failure …]` |
 | State | `state add <model> <state> "<name>"` |
@@ -465,6 +465,19 @@ Effects: `spawn:<type>`, `select_branch`, `cancel_siblings`.
 A state lock names the sets that stay **writable** while a node is in the state:
 `--lock running=task_table` leaves only `task_table` writable in `running`; a write to
 any other set is refused `FORBIDDEN` until the node leaves the state.
+
+**A unique value.** `--unique <scope>` declares that a value has one holder in its
+scope. `parent` is among the children of one parent — the roots of a graph for a root —;
+`graph` is among the nodes of one graph; for a vector, `node` is among the cells of one
+node's vector and `shared_key` among the cells at one key across the nodes that hold the
+attribute. A scalar, an enum, a record or a `node_ref` takes `none | parent | graph`; a
+vector takes `none | node | shared_key`. A write that would make a second holder is
+refused `ALREADY_EXISTS`, naming the holder by its path and its reference. `attr
+alter-unique <key> <scope>` alters the scope on a live attribute. To declare it while a
+value stands twice in its scope is refused `SCHEMA` with the count — the plan and the
+commit say the same, and nothing is deleted: drain the duplicates first. Any scope back
+to `none` is free. A vector of references, `vector<node_ref>`, is refused: a reference
+inside an append-only vector could not be cleared.
 
 Timing and actor rules on a transition:
 

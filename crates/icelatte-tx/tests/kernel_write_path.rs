@@ -1037,7 +1037,7 @@ fn node_ref_target_cannot_be_deleted_while_referenced() {
     for cascade in [false, true] {
         let err = refused(delete(&mut kernel, owner, cascade), codes::HAS_DEPENDENTS);
         assert!(
-            err.hint.contains("node_ref"),
+            err.hint.contains("referenced by 1 nodes") && err.detail.contains(r#""attr":"owner""#),
             "cascade does not override a live reference: {err}"
         );
     }

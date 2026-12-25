@@ -416,6 +416,7 @@ fn aggregate_folds_each_node_s_cells() {
                             codec_override: None,
                             monotonicity: icelatte_schema::entities::Monotonicity::None,
                             write_scope: None,
+                            unique: icelatte_schema::entities::UniqueScope::None,
                         },
                     ),
                     icelatte_schema::txn::SchemaOp::CreateAttributeSet(
