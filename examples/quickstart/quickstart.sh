@@ -108,7 +108,7 @@ run_cli --connect "$UDS_URL" list databases
 echo
 echo "### 7. Refused commands change nothing"
 run_cli fire start on /pm/second
-run_cli read node 00000000-0000-4000-8000-000000000099
+run_cli read node /pm/nowhere
 ICELATTE_PASSWORD=wrong run_cli status
 
 echo
@@ -135,4 +135,4 @@ run_cli --config "$WORK/laptop.toml" list users
 run_cli --config "$WORK/laptop.toml" export database demo to "$WORK/backup"
 run_cli --config "$WORK/laptop.toml" --db demo verify
 run_cli --dir "$WORK/restore" --profile dev import database demo from "$WORK/backup"
-run_cli --dir "$WORK/restore" --profile dev --db demo read node 00000000-0000-4000-8000-000000000002
+run_cli --dir "$WORK/restore" --profile dev --db demo read node /pm/second

@@ -137,10 +137,12 @@ fn address(text: &str) -> Vec<u8> {
     icelatte_wire::handle::Handle::Address(text.to_string()).encode()
 }
 
-/// WPT-7.7 (SPEC-02 §12.65): `CREATE_NODE` with a name answers the node,
-/// its name and its path; a name the group holds is `ALREADY_EXISTS`,
-/// naming the holder; `RENAME_NODE` answers the path it made; `SET_ALIAS`
-/// sets an alias, and `@alias` names the node from then on.
+/// WPT-7.7 (SPEC-02 §12.65, §12.71): `CREATE_NODE` with a name answers the
+/// node, its name and its path; a name the group holds is `ALREADY_EXISTS`,
+/// naming the holder; a frame that carries a reference for the new node is
+/// `INVALID_KEY`, naming the tag, and makes no node; `RENAME_NODE` answers
+/// the path it made; `SET_ALIAS` sets an alias, and `@alias` names the node
+/// from then on.
 #[test]
 fn wpt_7_7_the_address_book_frames_name_a_node_rename_it_and_alias_it() {
     let fx = database("wpt-7-7");
@@ -189,6 +191,22 @@ fn wpt_7_7_the_address_book_frames_name_a_node_rename_it_and_alias_it() {
     ));
     assert_eq!(code, codes::ALREADY_EXISTS, "{hint}");
     assert!(hint.contains(&docs.text()), "the holder is named: {hint}");
+    // No surface takes a reference for a new node (DEC-77): the frame that
+    // carries the retired tag is refused by name, the tag named.
+    let (code, hint, detail) = error_of(&s.request(
+        FrameType::CreateNode,
+        tlv(&[
+            (w::GRAPH, b"pm".to_vec()),
+            (w::TYPE_KEY, b"project".to_vec()),
+            (
+                address_book::RETIRED_REFERENCE,
+                icelatte_core::ids::NodeRef::from_random_bits(77).0.to_vec(),
+            ),
+        ]),
+    ));
+    assert_eq!(code, codes::INVALID_KEY, "{hint}");
+    assert!(hint.contains("0x01C1"), "the tag is named: {hint}");
+    assert!(detail.contains("kernel drew"), "the way is said: {detail}");
 
     // RENAME_NODE: the node by its path, answered with the path it has now.
     let renamed = s.request(
@@ -296,6 +314,11 @@ fn wpt_7_7_the_address_book_frames_name_a_node_rename_it_and_alias_it() {
     assert_eq!(kernel.path_of(&docs).expect("a path"), "/pm/other/manual");
     assert_eq!(kernel.name_of(&release).expect("a name"), "release");
     assert_eq!(kernel.alias_of(&docs), None);
+    assert_eq!(
+        kernel.state().arrays().len(),
+        3,
+        "the refused frame made no node: release, docs and other are all"
+    );
 }
 
 /// WPT-5.8 (SPEC-02 §12.66): the context is the session's own — read whole,

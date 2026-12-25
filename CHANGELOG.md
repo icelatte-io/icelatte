@@ -10,6 +10,16 @@ is involved, its DEC.
 
 ### Changed
 
+- **BREAKING — a reference is the kernel's alone to draw (T-430.26.1,
+  DEC-77).** No surface takes a reference for a new node: `create node` has
+  no `with reference`, a `CREATE_NODE` frame that carries `0x01C1` is refused
+  `INVALID_KEY`, and the library's command and the client's request have no
+  field for one. The kernel draws the reference at the creation — from the
+  operating system's own source of random bytes — and the reply prints it; a
+  line that would give one is a usage error. `reference` leaves the reserved
+  words (39). In a value a node is written by its address — a reference,
+  `@<alias>`, a path — as `node:<address>` or bare, as the sentence promises.
+  Every page, tutorial and example names a node by its path or its alias.
 - **BREAKING — a command is a sentence (T-430.26, DEC-70).** The hyphenated
   verbs and the flags retire: `create-node --graph pm --type project
   title="P"` is `create node <name> of type project in graph pm set title 'P'`.
@@ -129,6 +139,14 @@ is involved, its DEC.
 
 ### Fixed
 
+- **A snapshot's `scalars` rows follow its `nodes` (T-430.26.1).** The
+  section had come out in the textual order of the nodes' references —
+  another order in every database, a parent no longer before its children.
+  It is ordered by the node's row in `nodes`, then by the attribute, in both
+  modes.
+- **A `node_ref` takes an address (T-430.26.1).** `set node <address> owner
+  /pm/release` was refused as "not a node_ref" unless the value was a
+  reference's text; an address is resolved before the frame.
 - **The audit kit counts its sessions from the records by a written rule
   (T-430.20).** The kit's summary said that 55 of the recorded launches were
   `shell` or `script -` sessions, and an auditor counted 34: both were right,

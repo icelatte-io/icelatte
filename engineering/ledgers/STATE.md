@@ -1,6 +1,6 @@
 # STATE — Current Session Handoff (Volatile)
 
-> Updated: 2026-12-24, the evening · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
+> Updated: 2026-12-25 · Concise volatile handoff state only (durable rules live in `AGENTS.md`,
 > task history in `engineering/ledgers/TASKS.md` and `CHANGELOG.md`, resolved questions and
 > defects in `engineering/archive/DECISION-AND-DEFECT-REGISTER.md`).
 
@@ -375,6 +375,24 @@
    manifest corrected to `M4.2.1`/`M4.2.2`. **Next: `T-430.27` — unique values, `none`,
    and the refusal that names the holders**, then `T-430.28`, `T-430.29`, the cut of
    `v0.1.0-alpha.3`, `T-430.30`.
+   **2026-12-25 — `DEC-77`, the owner's decision:** a reference is the kernel's alone to
+   draw — no surface takes one for a new node, no test-only field stays, and the tests
+   test the generator first of all. **`T-430.26.1` — in review:** the sentence without
+   `with reference`, `CREATE_NODE` without `0x01C1` (refused by name), the library's
+   command and the client's request without the field; the kernel draws again past a
+   reference a node holds, a deleted node's too; nine tests of the sources and of the
+   kernel's creations; every CLI test names a node by a path or an alias or reads the
+   reference from the reply — the twins of a lab compare their answers with each
+   reference read by its first appearance; the pages, the tutorials, `examples/` and the
+   Docker checks name no reference; two defects of the reference's migration fixed on
+   the way (a snapshot's `scalars` order, a `node_ref`'s value by address — MODEL §11);
+   15 of 15 mutants killed; the site told by the letter `17`. **`T-430.27`'s work in
+   progress is in the stash** (`T-430.27 WIP: unique values`, a patch beside it in
+   `/tmp/opencode/wip/`): the stash's `icelatte-tx` does not compile until
+   `Command::ClearAttr` and the two `match` arms are added. The pages already promise
+   `none` for a `node_ref` (written in `T-430.26`): `T-430.27` lands it and comes
+   first. **Path rule (the owner, after a stall):** the `workdir` parameter alone, no
+   `cd` to a typed path, nothing touched outside the workspace and `/tmp/opencode`.
 1. **`T-430.10` — the rename to IcelatteDB (`DEC-67`): the tree and the
    history are done (2026-12-19); the clean-up and the cut remain.** The owner's direction:
    the former name in no tracked file at all, and none in the history; the

@@ -316,7 +316,6 @@ fn create_node(session: &mut Session, line: &Line, out: &mut Out) -> Result<(), 
     words.flag("name", &one(line, "name"));
     given(line, &mut words, "parent", "parent");
     given(line, &mut words, "graph", "graph");
-    given(line, &mut words, "reference", "reference");
     let mut scalars = Vec::new();
     let mut vectors = Vec::new();
     if let Some(Value::Pairs(pairs)) = line.slots.get("set") {

@@ -41,21 +41,21 @@ A rejected operation is refused with its reason — an operation that would make
 
 Nodes are created under a graph and a node type, with their attributes; an attribute is written with `set node`; and a node's state moves only by `fire` on a transition. There is no command that writes a state.
 
-Every node has a *reference* — a UUID in the layout of version 4, drawn by the kernel at the creation — and every command that names a node takes it, or a path, or an alias. A creation answers with the reference it drew, or takes one `with reference`. A command is a sentence: a verb and its slots, every slot introduced by a word — `of type`, `in graph`, `set` — in a fixed order; a value is one token, and a string is written in single quotes. The commands here give their nodes names and references of their own, so that the lines below can name them again.
+Every node has a *reference* — a UUID in the layout of version 4, drawn by the kernel at the creation — and every command that names a node takes it, or a path, or an alias. A creation answers with the reference the kernel drew for the node; nothing else gives one. A command is a sentence: a verb and its slots, every slot introduced by a word — `of type`, `in graph`, `set` — in a fixed order; a value is one token, and a string is written in single quotes. The commands here give their nodes names, so that the lines below can name them again by their paths.
 
 ```sh
-icelatte-cli create node first of type project in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'First project'
-icelatte-cli create node second of type project in graph pm with reference 00000000-0000-4000-8000-000000000002 set title 'Second project'
+icelatte-cli create node first of type project in graph pm set title 'First project'
+icelatte-cli create node second of type project in graph pm set title 'Second project'
 icelatte-cli set node /pm/second amount 10
 icelatte-cli fire start on /pm/second
 ```
 
 ```text
-node  00000000-0000-4000-8000-000000000001
-node  00000000-0000-4000-8000-000000000002
-node  00000000-0000-4000-8000-000000000002
+node  5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23
+node  c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38
+node  c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38
 set   true
-node       00000000-0000-4000-8000-000000000002
+node       c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38
 from       open
 to         running
 spawned    []
@@ -96,8 +96,8 @@ icelatte-cli --format json snapshot in graph pm at epoch 30
 
 ```text
 {"epoch":30,"kind":"snapshot"}
-{"epoch":3,"graph":"pm","kind":"node","node":"00000000-0000-4000-8000-000000000001","parent":null,"state":"open","type":"project"}
-{"epoch":4,"graph":"pm","kind":"node","node":"00000000-0000-4000-8000-000000000002","parent":null,"state":"open","type":"project"}
+{"epoch":3,"graph":"pm","kind":"node","node":"5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23","parent":null,"state":"open","type":"project"}
+{"epoch":4,"graph":"pm","kind":"node","node":"c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38","parent":null,"state":"open","type":"project"}
 …
 ```
 
@@ -128,7 +128,7 @@ printf 'begin txn\ncreate node streamed of type project in graph pm set title "S
 {"first_lsn":71,"last_lsn":75,"txn":"committed"}
 ```
 
-The creation was given no reference: the kernel drew the one it answered with.
+The kernel drew the reference the creation answered with — a different one in every database.
 
 A line that fails stops the script, names the file and the line, and rolls back an open transaction; what committed before it stands, and its output has already been printed.
 
@@ -151,18 +151,18 @@ watch kinds state
 watch_id       1
 current_epoch  46
 subscribed     true
-create node third of type project in graph pm with reference 00000000-0000-4000-8000-000000000003 set title 'Third project'
-node  00000000-0000-4000-8000-000000000003
+create node third of type project in graph pm set title 'Third project'
+node  a7f3e9d2-5b41-4c68-8d09-e2f7a5b3c104
 begin txn
 txn  open
-[watch 1] lsn=51 kind=state node=00000000-0000-4000-8000-000000000003
-set node 00000000-0000-4000-8000-000000000003 title Renamed
-node  00000000-0000-4000-8000-000000000003
+[watch 1] lsn=51 kind=state node=a7f3e9d2-5b41-4c68-8d09-e2f7a5b3c104
+set node /pm/third title Renamed
+node  a7f3e9d2-5b41-4c68-8d09-e2f7a5b3c104
 set   true
 rollback txn
 txn  rolled_back
-read node 00000000-0000-4000-8000-000000000003
-node    00000000-0000-4000-8000-000000000003
+read node /pm/third
+node    a7f3e9d2-5b41-4c68-8d09-e2f7a5b3c104
 graph   pm
 type    project
 state   open
@@ -175,11 +175,11 @@ open cursor of column title
 cursor  1
 fetch cursor 1 rows 2
 node                                  k  lsn  value
-00000000-0000-4000-8000-000000000001  0  19   "First project"
-00000000-0000-4000-8000-000000000002  0  24   "Second project"
+5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23  0  19   "First project"
+c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38  0  24   "Second project"
 fetch cursor 1 rows 2
 node                                  k  lsn  value
-00000000-0000-4000-8000-000000000003  0  49   "Third project"
+a7f3e9d2-5b41-4c68-8d09-e2f7a5b3c104  0  49   "Third project"
 close cursor 1
 cursor  1
 closed  true
@@ -196,11 +196,11 @@ The rolled-back transaction left the third project's title as it was.
 `--format json` before the command prints one JSON object per record on standard output; diagnostics and logs stay on standard error. Text and JSON carry the same fields.
 
 ```sh
-icelatte-cli --format json read node 00000000-0000-4000-8000-000000000002
+icelatte-cli --format json read node /pm/second
 ```
 
 ```text
-{"epoch":5,"graph":"pm","node":"00000000-0000-4000-8000-000000000002","parent":null,"scalars":{"amount":10,"title":"Second project"},"state":"running","type":"project","vectors":[]}
+{"epoch":5,"graph":"pm","node":"c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38","parent":null,"scalars":{"amount":10,"title":"Second project"},"state":"running","type":"project","vectors":[]}
 ```
 
 ## 7. More databases

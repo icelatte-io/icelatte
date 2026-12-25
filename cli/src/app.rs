@@ -35,7 +35,7 @@ WRITES                                    READS AND WATCHES
     create node <name> of type <type>        snapshot [in graph <graph>] [under <address>]
         [under <address>] [in graph <graph>]        [at epoch <lsn>]
         [with alias <alias>]                   read node <address>
-        [with reference <uuid>]                blockers of <address>
+                                           blockers of <address>
         [set <scalar> <value> {, …}]           history of <address> [from <lsn>] [to <lsn>]
     set node <address> <scalar> <value> {, …} cursor of column <attr> [of type <type>] …
     delete node <address> [with cascade]      cursor of key type <key_type> [showing <attr> {, …}] …

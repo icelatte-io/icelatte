@@ -72,7 +72,6 @@ fn a_kernel(name: &str) -> (icelatte_tests::scratch::Scratch, Kernel, NodeId) {
         0,
         &subject(),
         &Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key("project"),
@@ -103,7 +102,6 @@ fn a_columns_cell_shape_is_its_attributes_and_a_folds_is_its_own() {
         0,
         &subject(),
         &Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key("task"),
@@ -430,7 +428,6 @@ fn a_watch_on_an_uncovered_subtree_is_refused_by_name_and_journaled() {
         0,
         &subject(),
         &Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key("task"),
@@ -511,7 +508,6 @@ fn a_dry_run_says_what_the_commit_would() {
         0,
         &subject(),
         &Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key("task"),

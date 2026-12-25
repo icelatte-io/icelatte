@@ -493,9 +493,6 @@ fn rebuild_from_snapshot_through_the_binary() {
         "in",
         "graph",
         "g",
-        "with",
-        "reference",
-        "00000000-0000-4000-8000-000000000000",
         "set",
         "title",
         "kept",
@@ -515,11 +512,10 @@ fn rebuild_from_snapshot_through_the_binary() {
     let kept_through = by(&checkpoint[0], "created_lsn")
         .as_u64()
         .expect("created_lsn");
-    // Units after the snapshot — lost by the rebuild. The nodes `1`, `2` and
-    // `3`: each its own reference (SPEC-01 §19 DEC-70 (1)) — a reference is
-    // never given twice.
+    // Units after the snapshot — lost by the rebuild. The nodes `lost1`,
+    // `lost2` and `lost3`: each draws a reference of its own (DEC-77), and
+    // each is gone after it.
     for (i, title) in ["lost-1", "lost-2", "lost-3"].into_iter().enumerate() {
-        let lost = format!("00000000-0000-4000-8000-{:012}", i + 1);
         ok(&[
             "--host",
             host,
@@ -536,9 +532,6 @@ fn rebuild_from_snapshot_through_the_binary() {
             "in",
             "graph",
             "g",
-            "with",
-            "reference",
-            &lost,
             "set",
             "title",
             title,
@@ -591,7 +584,7 @@ fn rebuild_from_snapshot_through_the_binary() {
             "pm",
             "read",
             "node",
-            "00000000-0000-4000-8000-000000000001",
+            "/g/lost1",
         ],
     );
     assert!(
@@ -651,7 +644,7 @@ fn rebuild_from_snapshot_through_the_binary() {
         "pm",
         "read",
         "node",
-        "00000000-0000-4000-8000-000000000000",
+        "/g/n1",
     ]);
     assert!(kept.contains("kept"), "{kept}");
     fails(
@@ -665,7 +658,7 @@ fn rebuild_from_snapshot_through_the_binary() {
             "pm",
             "read",
             "node",
-            "00000000-0000-4000-8000-000000000003",
+            "/g/lost3",
         ],
     );
     let status = ok(&[

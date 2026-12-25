@@ -110,10 +110,8 @@ fn every_sentence_of_the_table_parses() {
              set=Pairs([temperature for keys (0, 1, 2) values (20.1, 20.2, 20.9)])",
         ),
         (
-            "create node n1 of type note under @backlog with reference \
-             06c92459-307a-4a60-92e0-35877d28b227 set title 'x', owner none",
-            "create-node name=n1 type=note parent=@backlog \
-             reference=06c92459-307a-4a60-92e0-35877d28b227 set=Pairs([title x; owner none])",
+            "create node n1 of type note under @backlog set title 'x', owner none",
+            "create-node name=n1 type=note parent=@backlog set=Pairs([title x; owner none])",
         ),
         (
             "read node 06c92459-307a-4a60-92e0-35877d28b227",
@@ -352,27 +350,35 @@ fn a_line_that_does_not_parse_is_refused_naming_the_slot() {
     for (text, said) in [
         (
             "create node n of type",
-            "usage: `of type <type>` needs a value — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]",
+            "usage: `of type <type>` needs a value — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]",
         ),
         (
             "create node n under /p",
-            "usage: `of type <type>` is missing — it comes before `under` — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]",
+            "usage: `of type <type>` is missing — it comes before `under` — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]",
         ),
         (
             "create node of type t",
-            "usage: <name> is missing: `of` is a word of the sentence, not a value — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]",
+            "usage: <name> is missing: `of` is a word of the sentence, not a value — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]",
         ),
         (
             "create node n of type t with colour red",
-            "usage: `with` begins a slot and is not written whole here: `with alias`, `with reference` — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]",
+            "usage: `with` begins a slot and is not written whole here: `with alias` — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]",
         ),
         (
             "create node n of type t colour red",
-            "usage: `colour` `red`: unknown here — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]",
+            "usage: `colour` `red`: unknown here — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]",
+        ),
+        (
+            "create node n of type t with reference 06c92459-307a-4a60-92e0-35877d28b227",
+            "usage: `with` begins a slot and is not written whole here: `with alias` — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]",
+        ),
+        (
+            "create node n of type t in graph pm with reference 06c92459-307a-4a60-92e0-35877d28b227 set title x",
+            "usage: `with` begins a slot and is not written whole here: `with alias` — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]",
         ),
         (
             "create node n of type t in graph g under p",
-            "usage: `under <address>` comes earlier in the sentence — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]",
+            "usage: `under <address>` comes earlier in the sentence — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]",
         ),
         (
             "link a to b as guard with aux 1 with aux 2",
@@ -445,7 +451,7 @@ fn a_line_that_does_not_parse_is_refused_naming_the_slot() {
         ),
         (
             "create node n of type t",
-            "usage: a root is made `in graph <graph>` — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]",
+            "usage: a root is made `in graph <graph>` — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]",
         ),
         (
             "cursor of column amount in state open",
@@ -457,7 +463,7 @@ fn a_line_that_does_not_parse_is_refused_naming_the_slot() {
         ),
         (
             "create node n of type t in graph g set log for values (1)",
-            "usage: `keys` is expected here, not `values` — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]",
+            "usage: `keys` is expected here, not `values` — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]",
         ),
         (
             "link a to b as guard with guard running, done with lag 500 with aux 1",
@@ -522,7 +528,6 @@ fn the_reserved_set_is_the_introducers_alone() {
             "of",
             "on",
             "predicate",
-            "reference",
             "rows",
             "set",
             "showing",
@@ -603,7 +608,7 @@ fn the_help_is_the_table() {
         r#"create node — make a node, under a parent or as a root of a graph
 
 USAGE
-  create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]
+  create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]
 
 SLOTS
   <name>            the node's name — the key grammar; unlike the name
@@ -616,9 +621,6 @@ SLOTS
   [with alias <alias>]
                     an alias for the node; unlike any alias, at most one
                     to a node
-  [with reference <uuid>]
-                    the reference the node is given, in place of the one
-                    drawn
   [set <assignment> {, <assignment>}]
                     the node's cells: `<scalar> <value>`, or a vector's
                     `<vector> for keys ( … ) values ( … )`

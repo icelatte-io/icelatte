@@ -70,12 +70,13 @@ impl Node {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
     /// `CREATE_NODE`: a node of a type, under a parent or at the root,
-    /// with its first scalar cells.
+    /// with its first scalar cells. The reference is the kernel's to draw
+    /// (SPEC-02 §12.64 (e), DEC-77): the request takes none, and the ACK's
+    /// `node` carries the one drawn.
     CreateNode {
         graph: String,
         node_type: String,
         parent: Option<Node>,
-        reference: Option<NodeRef>,
         /// The node's name (SPEC-02 §12.65): absent, the kernel names it.
         name: Option<String>,
         attrs: Vec<(String, Value)>,
@@ -248,22 +249,14 @@ impl Request {
                 graph,
                 node_type,
                 parent,
-                reference,
                 name,
                 attrs,
             } => {
                 map.put_str(w::GRAPH, &graph);
                 map.put_str(w::TYPE_KEY, &node_type);
-                // A node is a handle; a caller's reference is 16 bytes
-                // (SPEC-02 §12.64 (a), §12.65).
+                // A node is a handle (SPEC-02 §12.64 (a)).
                 if let Some(parent) = parent {
                     map.put(w::PARENT, parent.encode());
-                }
-                if let Some(reference) = reference {
-                    map.put(
-                        icelatte_wire::handle::address_book::REFERENCE,
-                        reference.0.to_vec(),
-                    );
                 }
                 if let Some(name) = name {
                     map.put_str(icelatte_wire::handle::address_book::NAME, &name);
@@ -463,7 +456,6 @@ impl Request {
             graph: graph.to_string(),
             node_type: node_type.to_string(),
             parent,
-            reference: None,
             name: None,
             attrs: Vec::new(),
         }
@@ -706,7 +698,6 @@ mod tests {
             graph: "pm".into(),
             node_type: "task".into(),
             parent: Some(r(3).into()),
-            reference: Some(r(99)),
             name: None,
             attrs: vec![("title".into(), title.clone())],
         }
@@ -715,10 +706,11 @@ mod tests {
         let frame = sent(&mut session);
         let t = TlvMap::decode(&frame.payload).expect("TLV");
         assert_eq!(t.get(w::PARENT), Some(handle_bytes(3).as_slice()));
-        // The caller's reference: 16 bytes, no form byte (SPEC-02 §12.65).
-        assert_eq!(
-            t.get(icelatte_wire::handle::address_book::REFERENCE),
-            Some(r(99).0.as_slice())
+        // No surface takes a reference for a new node (SPEC-02 §12.65, DEC-77):
+        // the request carries no `0x01C1`; the kernel draws it.
+        assert!(
+            t.get(icelatte_wire::handle::address_book::RETIRED_REFERENCE)
+                .is_none()
         );
         let attrs = t.get(w::INITIAL_ATTRS).expect("the first cells");
         assert_eq!(&attrs[..4], &5u32.to_le_bytes());

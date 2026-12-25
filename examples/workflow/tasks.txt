@@ -1,10 +1,10 @@
-# A node is named by its reference — a UUID in version 4's layout — and by
-# its name, unique among its siblings; a path, `/<graph>/<root>/…/<name>`,
-# reaches it again. The release is `00000000-0000-4000-8000-000000000001`,
-# its tasks `00000000-0000-4000-8000-000000000002` and `00000000-0000-4000-8000-000000000003`.
-create node release of type project in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'Release 1.0'
-create node docs of type task under /pm/release with reference 00000000-0000-4000-8000-000000000002 set title 'Write the docs'
-create node cut of type task under /pm/release with reference 00000000-0000-4000-8000-000000000003 set title 'Cut the release'
+# A node is named by its reference — a UUID in version 4's layout, drawn by
+# the kernel at the creation — and by its name, unique among its siblings;
+# a path, `/<graph>/<root>/…/<name>`, reaches it again. The release is
+# `/pm/release`, its tasks `/pm/release/docs` and `/pm/release/cut`.
+create node release of type project in graph pm set title 'Release 1.0'
+create node docs of type task under /pm/release set title 'Write the docs'
+create node cut of type task under /pm/release set title 'Cut the release'
 fire activate on /pm/release
 link /pm/release/docs to /pm/release as guard with guard done, settle
 link /pm/release/cut to /pm/release as guard with guard done, settle

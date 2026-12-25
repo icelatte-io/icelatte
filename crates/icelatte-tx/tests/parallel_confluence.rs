@@ -48,7 +48,6 @@ fn database(
         roots.push(created(
             &mut kernel,
             Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key("project"),
@@ -62,7 +61,6 @@ fn database(
         nodes.push(created(
             &mut kernel,
             Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key("task"),

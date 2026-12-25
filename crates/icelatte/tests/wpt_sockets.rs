@@ -98,15 +98,18 @@ fn transition(s: &mut Session, node: NodeRef, transition: &str) -> Frame {
 
 // -- WPT-5.1, WPT-2.3 ------------------------------------------------------------------
 
-/// The reference the plan gives the node of logical id `i`: supplied by the
-/// caller in `CREATE_NODE` (SPEC-01 §19 DEC-70 (1)), so the whole log can be
-/// pipelined — a client that draws no reference learns it only from the ACK.
+/// The reference of the node of logical id `i` — the `i`-th creation — as
+/// the fixture's seeded source draws it (SPEC-01 §19 DEC-70 (1), DEC-77;
+/// SPEC-03 §9.17 (e)). No surface takes a reference for a new node: a test
+/// knows the draw in advance as it knows the clock, so the whole log can be
+/// pipelined; a client learns the reference from the ACK.
 fn reference(i: u32) -> NodeRef {
-    NodeRef::from_random_bits(u128::from(i) + 1)
+    icelatte_tx::state::seeded_reference_source(common::TEST_REFERENCE_SEED)(u64::from(i))
+        .expect("the seeded source answers")
 }
 
-/// One planned write: the node it creates is known in advance — the plan
-/// supplies its reference — so the whole log can be pipelined.
+/// One planned write: the reference of the node it creates is known in
+/// advance — the seeded source's draw — so the whole log can be pipelined.
 #[derive(Clone, Debug)]
 enum Step {
     Create {
@@ -171,7 +174,7 @@ fn wire_frame(step: &Step, request_id: u64) -> Frame {
         Step::Create {
             node_type,
             parent,
-            id,
+            id: _,
         } => {
             let mut map = tlv(&[
                 (w::GRAPH, b"pm".to_vec()),
@@ -180,10 +183,6 @@ fn wire_frame(step: &Step, request_id: u64) -> Frame {
             if let Some(p) = parent {
                 map.put(w::PARENT, node_handle(reference(*p)));
             }
-            map.put(
-                icelatte_wire::handle::address_book::REFERENCE,
-                reference(*id).0.to_vec(),
-            );
             (FrameType::CreateNode, map)
         }
         Step::SetAmount { node, value } => {
@@ -220,9 +219,8 @@ fn library_command(step: &Step) -> icelatte_tx::Command<NodeRef> {
         Step::Create {
             node_type,
             parent,
-            id,
+            id: _,
         } => icelatte_tx::Command::CreateNode {
-            reference: Some(reference(*id)),
             name: None,
             graph: key("pm"),
             node_type: key(node_type),
@@ -1558,21 +1556,15 @@ fn wpt_7_6_no_frame_carries_the_slot() {
     let handle = start(&fx, tune.clone(), uds_peer_engine(), false);
     let mut s = arrow_session(&fx, &tune, 1);
 
-    // A drawn reference, a supplied one, a child, a spawn, an edge, and
-    // every read that names a node.
+    // Two roots, a child, a spawn, an edge, and every read that names a node.
     let drawn = node_of(&s.create("project", None));
     let task = node_of(&create_under(&mut s, "task", Some(drawn)));
-    let mut map = tlv(&[
-        (w::GRAPH, b"pm".to_vec()),
-        (w::TYPE_KEY, b"project".to_vec()),
-    ]);
-    map.put(
-        icelatte_wire::handle::address_book::REFERENCE,
-        reference(77).0.to_vec(),
+    let root = node_of(&s.create("project", None));
+    assert_ne!(root, drawn, "a reference of its own");
+    assert!(
+        drawn.is_version4() && task.is_version4() && root.is_version4(),
+        "every reference is in version 4's layout"
     );
-    let supplied = node_of(&s.request(FrameType::CreateNode, map));
-    assert_eq!(supplied, reference(77), "the reference the caller gave");
-    assert!(drawn.is_version4() && task.is_version4());
     assert_eq!(
         set_text(&mut s, task, "title", "t").frame_type,
         FrameType::Ack

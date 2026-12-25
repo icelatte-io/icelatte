@@ -384,14 +384,6 @@ pub static VERBS: &[Verb] = &[
                 "an alias for the node; unlike any alias, at most one to a node"
             ),
             slot!(
-                ["with", "reference"],
-                "reference",
-                Kind::One,
-                Of::Uuid,
-                opt,
-                "the reference the node is given, in place of the one drawn"
-            ),
-            slot!(
                 ["set"],
                 "set",
                 SET_ASSIGNMENTS,

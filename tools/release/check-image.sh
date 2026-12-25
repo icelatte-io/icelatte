@@ -79,7 +79,7 @@ docker cp "$ROOT/examples/quickstart/tour.txt" "$NAME:/tmp/tour.txt" >/dev/null
 cli apply schema /tmp/schema.txt >/dev/null
 cli script /tmp/tour.txt >/dev/null
 # The tour's second project, by the reference it was given.
-SECOND=00000000-0000-4000-8000-000000000002
+SECOND=/pm/second
 before="$(cli read node "$SECOND")"
 # Stopped, removed, started again over the same volumes: what was written is read.
 docker stop "$NAME" >/dev/null

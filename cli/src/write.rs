@@ -64,8 +64,7 @@ pub fn dispatch(
             let args = Args::parse(words, &[], &[]).map_err(arg)?;
             let [node, attr, literal] = positionals::<3>(&args, ["node id", "attribute", "value"])?;
             let (_, ty) = session.attr_type(attr)?;
-            let value =
-                value::parse(literal, &ty, session.catalog()).map_err(|e| usage(e.to_string()))?;
+            let value = session.value(literal, &ty)?;
             session.execute(Command::AttrSet {
                 node: parse_node(node)?,
                 attr: parse_key(attr)?,
@@ -183,12 +182,7 @@ fn positionals_args<'a, const N: usize>(
 }
 
 pub(crate) fn create_node(session: &mut Session, words: &[String]) -> Result<Reply, CliError> {
-    let args = Args::parse(
-        words,
-        &["graph", "type", "parent", "reference", "name"],
-        &[],
-    )
-    .map_err(arg)?;
+    let args = Args::parse(words, &["graph", "type", "parent", "name"], &[]).map_err(arg)?;
     let required = |name: &str| -> Result<String, CliError> {
         args.flag(name)
             .map(str::to_string)
@@ -196,11 +190,6 @@ pub(crate) fn create_node(session: &mut Session, words: &[String]) -> Result<Rep
     };
     let parent = match args.flag("parent") {
         Some(parent) => Some(parse_node(parent)?),
-        None => None,
-    };
-    // The caller's reference (SPEC-02 §12.65): absent, the kernel draws one.
-    let reference = match args.flag("reference") {
-        Some(reference) => Some(parse_reference(reference)?),
         None => None,
     };
     // The caller's name (SPEC-01 §19 DEC-70 (2)): a key; absent, the
@@ -231,14 +220,13 @@ pub(crate) fn create_node(session: &mut Session, words: &[String]) -> Result<Rep
         graph: parse_key(&graph)?,
         node_type: parse_key(&required("type")?)?,
         parent,
-        reference,
         name,
         attrs,
     })
 }
 
 /// `attr=value` — the value parsed against the attribute's declared type.
-fn attr_value(session: &Session, word: &str) -> Result<(Key, Value), CliError> {
+fn attr_value(session: &mut Session, word: &str) -> Result<(Key, Value), CliError> {
     let Some((attr, literal)) = word.split_once('=') else {
         return Err(usage(format!(
             "`{word}` is not an attribute: expected attr=value"
@@ -257,7 +245,7 @@ fn attr_value(session: &Session, word: &str) -> Result<(Key, Value), CliError> {
         } => value::unquote(literal).map_err(|e| usage(e.to_string()))?,
         _ => literal.to_string(),
     };
-    let value = value::parse(&literal, &ty, session.catalog()).map_err(|e| usage(e.to_string()))?;
+    let value = session.value(&literal, &ty)?;
     Ok((key, value))
 }
 

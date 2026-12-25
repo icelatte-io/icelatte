@@ -33,7 +33,6 @@ fn create(kernel: &mut Kernel, graph: &str, node_type: &str, parent: Option<Node
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key_of(graph),
                 node_type: key_of(node_type),
@@ -580,7 +579,6 @@ fn sgt_15_2_composition_never_crosses_graphs() {
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key_of("hr"),
                 node_type: key_of("task"),

@@ -794,47 +794,46 @@ impl EngineState {
             .ok_or_else(|| invariant(format!("no node was given the reference {reference}")))
     }
 
-    /// The reference a new node takes (SPEC-01 §19 DEC-70 (1)): the
-    /// caller's, or one the kernel draws from the source of references — the
-    /// operating system's, or a seeded one through an option, as the clock is
-    /// an option (SPEC-03 §9.17 (e)). A reference that is not one, or one a
-    /// node holds, is refused before anything is journaled.
-    fn new_reference(&self, supplied: Option<NodeRef>) -> Result<NodeRef, KernelError> {
-        let reference = match supplied {
-            Some(r) => r,
-            // A database holds at most 2^32 nodes: the count is a `u64` as it
-            // stands.
-            None => (self.reference_source)(self.arrays().len() as u64).map_err(|e| {
+    /// The reference a new node takes (SPEC-01 §19 DEC-70 (1), DEC-77): the
+    /// kernel's alone to draw, from the source of references — the operating
+    /// system's, or a seeded one through an option, as the clock is an option
+    /// (SPEC-03 §9.17 (e)). No command takes one. A reference the source
+    /// answers that is not one — another layout than version 4's, the nil
+    /// UUID — is a failure inside the kernel: the command is refused
+    /// `INTERNAL` and nothing is journaled, never a default reference. A
+    /// reference a node holds — alive or deleted — is drawn again: the
+    /// database guarantees that no two nodes share one, whoever draws.
+    fn new_reference(&self) -> Result<NodeRef, KernelError> {
+        // A database holds at most 2^32 nodes: the count is a `u64` as it
+        // stands. A held reference is 122 random bits landing on one of at
+        // most 2^32: four draws end the attempt with an error that says so.
+        for _ in 0..4 {
+            let reference = (self.reference_source)(self.arrays().len() as u64).map_err(|e| {
                 KernelError::new(
                     codes::INTERNAL,
                     "",
                     format!("the source of references answered no reference: {e}"),
                 )
-            })?,
-        };
-        if !reference.is_version4() {
-            return Err(KernelError::new(
-                codes::INVALID_KEY,
-                "",
-                format!(
-                    "{} is not a reference: a reference is a UUID in version 4's layout",
-                    reference.text()
-                ),
-            ));
+            })?;
+            if reference.is_nil() || !reference.is_version4() {
+                return Err(KernelError::new(
+                    codes::INTERNAL,
+                    "",
+                    format!(
+                        "the source of references answered {}, which is not a reference: a UUID in version 4's layout, never the nil UUID",
+                        reference.text()
+                    ),
+                ));
+            }
+            if !self.arrays().holds_reference(&reference) {
+                return Ok(reference);
+            }
         }
-        if let Some(holder) = self.arrays().slot_of(&reference) {
-            let holder = self.reference_of(holder)?;
-            return Err(KernelError::new(
-                codes::ALREADY_EXISTS,
-                format!("the reference is held by the node {}", holder.text()),
-                format!(
-                    "node {} already has the reference {}",
-                    holder.text(),
-                    reference.text()
-                ),
-            ));
-        }
-        Ok(reference)
+        Err(KernelError::new(
+            codes::INTERNAL,
+            "",
+            "the source of references answered a reference a node holds four times",
+        ))
     }
 
     /// A new node's name when its creator gives none (SPEC-01 §19 DEC-70
@@ -1193,10 +1192,9 @@ impl EngineState {
                 graph,
                 node_type,
                 parent,
-                reference,
                 name,
                 attrs,
-            } => self.plan_create_node(graph, node_type, *parent, *reference, name.as_ref(), attrs),
+            } => self.plan_create_node(graph, node_type, *parent, name.as_ref(), attrs),
             Command::DeleteNode { node, cascade } => self.plan_delete_node(*node, *cascade),
             Command::RenameNode { node, name } => self.plan_rename_node(*node, name),
             Command::MoveNode { node, parent } => self.plan_move_node(*node, *parent),
@@ -1472,7 +1470,6 @@ impl EngineState {
         graph: &Key,
         node_type: &Key,
         parent: Option<NodeId>,
-        reference: Option<NodeRef>,
         name: Option<&Key>,
         attrs: &[(Key, Value)],
     ) -> Result<Planned, KernelError> {
@@ -1551,7 +1548,7 @@ impl EngineState {
         }
         let initial = self.initial_state_key(node_type)?;
         let id = self.machine().peek_next_node_id();
-        let reference = self.new_reference(reference)?;
+        let reference = self.new_reference()?;
         let name = self.name_for_new(parent, GraphId(graph_id), reference, name)?;
         let mut records = vec![Record::new(RecordData::AddVertex {
             node: reference,

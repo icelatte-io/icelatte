@@ -32,7 +32,6 @@ fn create(kernel: &mut Kernel, node_type: &str, parent: Option<u32>) -> NodeId {
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key(node_type),
@@ -333,7 +332,6 @@ fn a_column_cursor_spans_graphs_in_node_k_order() {
                 0,
                 &subject(),
                 &Command::CreateNode {
-                    reference: None,
                     name: None,
                     graph: key(graph),
                     node_type: key("project"),
@@ -351,7 +349,6 @@ fn a_column_cursor_spans_graphs_in_node_k_order() {
                 0,
                 &subject(),
                 &Command::CreateNode {
-                    reference: None,
                     name: None,
                     graph: key(graph),
                     node_type: key("task"),

@@ -40,7 +40,6 @@ fn create(
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key(node_type),
@@ -130,7 +129,6 @@ fn sample(rng: &mut Rng, world: &World, kernel: &Kernel) -> Command {
     let all = world.all();
     match rng.below(100) {
         0..=5 => Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key("project"),
@@ -138,7 +136,6 @@ fn sample(rng: &mut Rng, world: &World, kernel: &Kernel) -> Command {
             attrs: vec![],
         },
         6..=17 => Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key("task"),
@@ -146,7 +143,6 @@ fn sample(rng: &mut Rng, world: &World, kernel: &Kernel) -> Command {
             attrs: vec![],
         },
         18..=25 if !world.tasks.is_empty() => Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key("subtask"),
@@ -243,7 +239,6 @@ fn run_log(dir: &Path, seed: u64, ops: usize) -> (String, usize) {
     // A deterministic head so every sampler arm has something to pick.
     for _ in 0..2 {
         let cmd = Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key("project"),
@@ -260,7 +255,6 @@ fn run_log(dir: &Path, seed: u64, ops: usize) -> (String, usize) {
     }
     for _ in 0..3 {
         let cmd = Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key("task"),
@@ -654,7 +648,6 @@ fn lineage_of_ids_and_type_codes_survives_schema_growth_and_restart() {
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("g"),
                 node_type: key("zeta"),
@@ -701,7 +694,6 @@ fn lineage_of_ids_and_type_codes_survives_schema_growth_and_restart() {
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("g"),
                 node_type: key("aaa"),

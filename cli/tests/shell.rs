@@ -21,6 +21,9 @@ use icelatte_tests::pty::{self, BACKSPACE, DELETE, DOWN, END, HOME, LEFT, Pty, R
 use icelatte_tx::Kernel;
 use icelatte_wire::auth::{AuthEngine, AuthMethod, PolicyRule, PolicyTable, TlsState};
 
+#[path = "support/references.rs"]
+mod references;
+use references::is_reference;
 use serde_json::Value as Json;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -54,10 +57,29 @@ fn scratch(label: &str) -> icelatte_tests::scratch::Scratch {
     icelatte_tests::scratch::Scratch::made(&format!("t519-{label}"))
 }
 
-/// The reference of the node a test calls `k`: a UUID in version 4's layout
-/// whose random bits are `k` (SPEC-01 §19 DEC-70 (1)).
-fn reference(k: u64) -> String {
-    icelatte_core::ids::NodeRef::from_random_bits(u128::from(k)).text()
+/// A reference no node was ever given.
+const R_MISSING: &str = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+
+/// The node a JSON answer names: a reference the kernel drew (DEC-77), of
+/// its own in the database.
+fn drawn(answer: &Json) -> String {
+    let node = answer["node"]
+        .as_str()
+        .expect("the answer names its node")
+        .to_string();
+    assert!(is_reference(&node), "{node} is a reference");
+    node
+}
+
+/// The reference of the node at `path`, read through a one-shot command on
+/// the connection words `on` — as the kernel drew it (DEC-77).
+fn reference_of(on: &[&str], path: &str) -> String {
+    let mut all: Vec<String> = vec!["--format".into(), "json".into()];
+    all.extend(on.iter().map(|w| (*w).to_string()));
+    all.extend(["read".into(), "node".into(), path.into()]);
+    let (code, out, err) = run_cli(&all);
+    assert_eq!(code, 0, "read {path}: {err}");
+    drawn(&serde_json::from_str::<Json>(out.trim()).expect("json"))
 }
 
 /// The reference a JSON reply line names its node by (SPEC-02 §12.64 (c)).
@@ -339,24 +361,13 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
         assert_eq!(code, 0, "client B {:?}: {err}", args);
     };
     client_b(&[
-        "create",
-        "node",
-        "n1",
-        "of",
-        "type",
-        "project",
-        "in",
-        "graph",
-        "pm",
-        "with",
-        "reference",
-        &reference(0),
-        "set",
-        "title",
+        "create", "node", "n1", "of", "type", "project", "in", "graph", "pm", "set", "title",
         "RemoteP",
     ]);
+    // The nodes by the references the kernel drew for them (DEC-77).
+    let project = reference_of(&["--connect", connect.as_str()], "/pm/n1");
     let pushed_p = shell.recv_json_until("live pushed project event", |v| {
-        v["event"] == "watch" && v["kind"] == "struct" && v["node"] == reference(0)
+        v["event"] == "watch" && v["kind"] == "struct" && v["node"] == project
     });
     assert!(
         pushed_p.iter().all(|v| v["watch_id"] == watch_id),
@@ -364,35 +375,22 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
     );
 
     client_b(&[
-        "create",
-        "node",
-        "n2",
-        "of",
-        "type",
-        "task",
-        "under",
-        &reference(0),
-        "in",
-        "graph",
-        "pm",
-        "with",
-        "reference",
-        &reference(1),
-        "set",
-        "title",
-        "RemoteT",
+        "create", "node", "n2", "of", "type", "task", "under", "/pm/n1", "in", "graph", "pm",
+        "set", "title", "RemoteT",
     ]);
-    client_b(&["fire", "start", "on", &reference(1)]);
+    let task = reference_of(&["--connect", connect.as_str()], "/pm/n1/n2");
+    assert_ne!(task, project);
+    client_b(&["fire", "start", "on", "/pm/n1/n2"]);
     let pushed_act = shell.recv_json_until("live pushed action event", |v| {
         v["event"] == "watch"
             && v["kind"] == "action"
-            && v["node"] == reference(1)
+            && v["node"] == task
             && v["transition"] == "start"
     });
     assert!(
-        pushed_act.iter().any(|v| {
-            v["event"] == "watch" && v["kind"] == "state" && v["node"] == reference(1)
-        }),
+        pushed_act
+            .iter()
+            .any(|v| { v["event"] == "watch" && v["kind"] == "state" && v["node"] == task }),
         "state event also pushed live: {pushed_act:?}"
     );
 
@@ -412,7 +410,7 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
     let unsub = shell.recv_json_until("end watch", |v| v["unsubscribed"] == true);
     assert_eq!(unsub.last().expect("unsub")["watch_id"], watch_id);
 
-    client_b(&["set", "node", &reference(0), "title", "SilentAfterUnsub"]);
+    client_b(&["set", "node", "/pm/n1", "title", "SilentAfterUnsub"]);
     shell.assert_quiet(Duration::from_millis(200), "after watch unsub");
 
     // 6. Transaction spanning multiple lines in the shell.
@@ -421,18 +419,15 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
 "#,
     );
     assert_eq!(shell.recv_json("begin txn")["txn"], "open");
-    shell.send(&format!(
-        r#"create node n3 of type task under {} in graph pm with reference {} set title ShellTxn
+    shell.send(
+        r#"create node n3 of type task under /pm/n1 in graph pm set title ShellTxn
 "#,
-        reference(0),
-        reference(2)
-    ));
-    assert_eq!(shell.recv_json("txn create-node")["node"], reference(2));
-    shell.send(&format!(
-        r#"set node {} amount 77
+    );
+    drawn(&shell.recv_json("txn create-node"));
+    shell.send(
+        r#"set node /pm/n1/n3 amount 77
 "#,
-        reference(2)
-    ));
+    );
     assert_eq!(shell.recv_json("txn set-attr")["set"], true);
     shell.send(
         r#"commit txn
@@ -449,33 +444,30 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
 "#,
     );
     assert_eq!(shell.recv_json("txn2 begin")["txn"], "open");
-    shell.send(&format!(
-        r#"fire nosuch_transition on {}
+    shell.send(
+        r#"fire nosuch_transition on /pm/n1/n3
 "#,
-        reference(2)
-    ));
+    );
     shell.send(
         r#"rollback txn
 "#,
     );
     assert_eq!(shell.recv_json("txn2 rollback")["txn"], "rolled_back");
-    shell.send(&format!("set node {} title \"unterminated\n", reference(2)));
+    shell.send("set node /pm/n1/n3 title \"unterminated\n");
     shell.send(".nonexistent\n");
-    shell.send(&format!(
-        r#"read node {}
+    shell.send(
+        r#"read node /pm/n1/n3
 "#,
-        reference(2)
-    ));
+    );
     let n2 = shell.recv_json("read-node 2 after errors");
     assert_eq!(n2["scalars"]["amount"], 77);
     assert_eq!(n2["scalars"]["title"], "ShellTxn");
 
     // 8. Cursor paged page by page inside the shell.
-    shell.send(&format!(
-        r#"append rows to {} in task_table rows ( ( log 10 ) , ( log 20 ) , ( log 30 ) , ( log 40 ) , ( log 50 ) )
+    shell.send(
+        r#"append rows to /pm/n1/n2 in task_table rows ( ( log 10 ) , ( log 20 ) , ( log 30 ) , ( log 40 ) , ( log 50 ) )
 "#,
-        reference(1)
-    ));
+    );
     let appended = shell.recv_json("append-rows");
     assert_eq!(appended["count"], 5);
 
@@ -536,11 +528,10 @@ fn shell_client_live_watch_pushes_events_while_idle_plus_txn_cursor_and_help() {
     // 9. `.format` live toggle inside the shell.
     shell.send(".format text\n");
     assert!(shell.recv_line(".format text").contains("text"));
-    shell.send(&format!(
-        r#"read node {}
+    shell.send(
+        r#"read node /pm/n1
 "#,
-        reference(0)
-    ));
+    );
     shell.send(".format json\n");
     let mut saw_title = false;
     loop {
@@ -605,18 +596,13 @@ fn shell_embedded_session_txn_cursor_live_watch_and_eof_exit() {
     assert_eq!(sub["subscribed"], true);
     let wid = sub["watch_id"].as_u64().expect("wid");
 
-    shell.send(&format!(
-        r#"create node n4 of type project in graph pm with reference {} set title EmbRoot
+    shell.send(
+        r#"create node n4 of type project in graph pm set title EmbRoot
 "#,
-        reference(0)
-    ));
-    let created = shell.recv_json("embedded create-node");
-    assert_eq!(created["node"], reference(0));
+    );
+    let n4 = drawn(&shell.recv_json("embedded create-node"));
     let evs = shell.recv_json_until("embedded watch struct event", |v| {
-        v["event"] == "watch"
-            && v["watch_id"] == wid
-            && v["kind"] == "struct"
-            && v["node"] == reference(0)
+        v["event"] == "watch" && v["watch_id"] == wid && v["kind"] == "struct" && v["node"] == n4
     });
     let create_lsn = evs
         .last()
@@ -627,13 +613,13 @@ fn shell_embedded_session_txn_cursor_live_watch_and_eof_exit() {
     shell.send(&format!(
         r#"set node {} title EmbRoot2
 "#,
-        reference(0)
+        n4
     ));
     let after_set = shell.recv_json_until("embedded second write attr event", |v| {
         v["event"] == "watch"
             && v["watch_id"] == wid
             && v["kind"] == "attr"
-            && v["node"] == reference(0)
+            && v["node"] == n4
             && v["lsn"].as_u64().is_some_and(|l| l > create_lsn)
     });
     assert!(
@@ -656,18 +642,16 @@ fn shell_embedded_session_txn_cursor_live_watch_and_eof_exit() {
 "#,
     );
     assert_eq!(shell.recv_json("emb txn begin")["txn"], "open");
-    shell.send(&format!(
-        r#"create node n5 of type task under {} in graph pm with reference {} set title EmbTask
+    shell.send(
+        r#"create node n5 of type task under /pm/n4 in graph pm set title EmbTask
 "#,
-        reference(0),
-        reference(1)
-    ));
-    assert_eq!(shell.recv_json("emb txn node")["node"], reference(1));
-    shell.send(&format!(
-        r#"append cells to {} log values ( 100 , 200 , 300 )
+    );
+    let n5 = drawn(&shell.recv_json("emb txn node"));
+    assert_ne!(n5, n4);
+    shell.send(
+        r#"append cells to /pm/n4/n5 log values ( 100 , 200 , 300 )
 "#,
-        reference(1)
-    ));
+    );
     assert_eq!(shell.recv_json("emb append-cells")["set"], true);
     shell.send(
         r#"commit txn
@@ -701,11 +685,10 @@ fn shell_embedded_session_txn_cursor_live_watch_and_eof_exit() {
 
     // Refusal keeps embedded shell open; unknown watch unsub & `database list` keep it open;
     // `watch sub --since 0` delivers backlog immediately; EOF exits cleanly.
-    shell.send(&format!(
-        r#"delete node {}
+    shell.send(
+        r#"delete node {R_MISSING}
 "#,
-        reference(999)
-    ));
+    );
     shell.send(
         r#"end watch 999
 "#,
@@ -722,14 +705,11 @@ fn shell_embedded_session_txn_cursor_live_watch_and_eof_exit() {
     assert_eq!(sub2["subscribed"], true);
     let wid2 = sub2["watch_id"].as_u64().expect("wid2");
     let backlog = shell.recv_json_until("embedded backlog event", |v| {
-        v["event"] == "watch"
-            && v["watch_id"] == wid2
-            && v["kind"] == "struct"
-            && v["node"] == reference(1)
+        v["event"] == "watch" && v["watch_id"] == wid2 && v["kind"] == "struct" && v["node"] == n5
     });
     assert!(
-        backlog.iter().any(|v| v["node"] == reference(0)),
-        "backlog includes earlier node 0 too: {backlog:?}"
+        backlog.iter().any(|v| v["node"] == n4),
+        "backlog includes the earlier root too: {backlog:?}"
     );
     shell.send("status\n");
     let st = shell.recv_json("emb status after refusal");
@@ -756,7 +736,7 @@ fn shell_embedded_session_txn_cursor_live_watch_and_eof_exit() {
         KEY.into(),
         "read".into(),
         "node".into(),
-        reference(1),
+        "/pm/n4/n5".into(),
     ]);
     assert_eq!(code, 0, "{err}");
     let n1: Json = serde_json::from_str(out.trim()).expect("json");
@@ -856,9 +836,11 @@ fn shell_text_live_watch_and_mode_guards() {
     }
     assert!(saw_sub);
 
-    let (code, _, err) = run_cli(&[
+    let (code, out, err) = run_cli(&[
         "--connect".into(),
         connect,
+        "--format".into(),
+        "json".into(),
         "create".into(),
         "node".into(),
         "n6".into(),
@@ -868,20 +850,18 @@ fn shell_text_live_watch_and_mode_guards() {
         "in".into(),
         "graph".into(),
         "pm".into(),
-        "with".into(),
-        "reference".into(),
-        reference(0),
         "set".into(),
         "title".into(),
         "TextPush".into(),
     ]);
     assert_eq!(code, 0, "{err}");
+    let pushed = drawn(&serde_json::from_str::<Json>(out.trim()).expect("json"));
 
     let event_line = shell.recv_line("text pushed event");
     assert!(
         event_line.starts_with("[watch 1]")
             && event_line.contains("kind=struct")
-            && event_line.contains(&format!("node={}", reference(0))),
+            && event_line.contains(&format!("node={pushed}")),
         "compact text watch line: {event_line:?}"
     );
 
@@ -1800,9 +1780,11 @@ fn on_a_terminal_a_pushed_watch_prints_above_the_line_being_edited() {
 
     // While that line waits, another client writes: the event lands above it.
     let before = shell.pty.lines().len();
-    let (code, _, err) = run_cli(&[
+    let (code, out, err) = run_cli(&[
         "--connect".to_string(),
         connect.clone(),
+        "--format".to_string(),
+        "json".to_string(),
         "create".to_string(),
         "node".to_string(),
         "n7".to_string(),
@@ -1812,14 +1794,12 @@ fn on_a_terminal_a_pushed_watch_prints_above_the_line_being_edited() {
         "in".to_string(),
         "graph".to_string(),
         "pm".to_string(),
-        "with".to_string(),
-        "reference".to_string(),
-        reference(0),
         "set".to_string(),
         "title".to_string(),
         "Pushed".to_string(),
     ]);
     assert_eq!(code, 0, "the write that is watched: {err}");
+    let pushed = drawn(&serde_json::from_str::<Json>(out.trim()).expect("json"));
     shell.pty.expect_line("\"kind\":\"struct\"");
     shell.pty.settle();
     let pushed_at = shell.pty.lines()[before..]
@@ -1827,14 +1807,14 @@ fn on_a_terminal_a_pushed_watch_prints_above_the_line_being_edited() {
         .position(|line| line.contains("\"event\":\"watch\""))
         .expect("the pushed event, as a line that ended");
     assert!(
-        shell.pty.lines()[before + pushed_at].contains(&format!("\"node\":\"{}", reference(0))),
+        shell.pty.lines()[before + pushed_at].contains(&format!("\"node\":\"{pushed}\"")),
         "the event names the node: {:?}",
         &shell.pty.lines()[before..]
     );
     shell.pty.expect("icelatte(pm)> read node ");
 
     // The line is still the one being typed: it runs as it stood.
-    shell.pty.type_text(&reference(0));
+    shell.pty.type_text("/pm/n7");
     shell.pty.press(pty::ENTER);
     shell.pty.expect_line("\"title\":\"Pushed\"");
     let lines = shell.pty.lines();
@@ -1939,9 +1919,7 @@ fn on_a_terminal_the_prompt_names_the_transaction_and_the_timing_follows() {
     shell.pty.press(pty::ENTER);
     shell.pty.expect("icelatte(pm) (txn)> ");
     // A node that is not there: the kernel's refusal aborts the transaction.
-    shell
-        .pty
-        .type_text(&format!("delete node {}", reference(99)));
+    shell.pty.type_text(&format!("delete node {R_MISSING}"));
     shell.pty.press(pty::ENTER);
     shell.pty.expect("icelatte(pm) (aborted)> ");
     shell.pty.type_text("rollback txn");

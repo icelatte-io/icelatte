@@ -48,7 +48,6 @@ fn create(
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key(node_type),

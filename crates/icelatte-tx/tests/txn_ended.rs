@@ -24,7 +24,6 @@ fn project(kernel: &mut Kernel) -> u32 {
             SESSION,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key("project"),
@@ -51,7 +50,6 @@ fn set_title(node: u32, text: &str) -> Command {
 /// have. Returns its refusal.
 fn unknown_type() -> Command {
     Command::CreateNode {
-        reference: None,
         name: None,
         graph: key("pm"),
         node_type: key("no_such_type"),

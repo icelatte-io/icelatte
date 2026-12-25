@@ -102,7 +102,6 @@ fn create(kernel: &mut Kernel, node_type: &str, parent: Option<NodeId>, title: &
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key_of("pm"),
                 node_type: key_of(node_type),
@@ -178,7 +177,6 @@ fn set_title(node: NodeId, text: &str) -> Command {
 
 fn create_cmd(node_type: &str, parent: Option<NodeId>) -> Command {
     Command::CreateNode {
-        reference: None,
         name: None,
         graph: key_of("pm"),
         node_type: key_of(node_type),

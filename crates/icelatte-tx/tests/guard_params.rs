@@ -368,7 +368,6 @@ fn node(kernel: &mut Kernel, node_type: &str, attrs: Vec<(&str, Value)>) -> Node
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("g"),
                 node_type: key(node_type),

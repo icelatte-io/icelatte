@@ -30,7 +30,6 @@ fn create(parent: Option<icelatte_core::ids::NodeId>) -> Command {
 
 fn create_of(node_type: &str, parent: Option<icelatte_core::ids::NodeId>) -> Command {
     Command::CreateNode {
-        reference: None,
         name: None,
         graph: key("pm"),
         node_type: key(node_type),

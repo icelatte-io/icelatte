@@ -14,8 +14,9 @@ use icelatte_client::read::{
 };
 use icelatte_client::request::{Actor, Guard, Request, Row as ClientRow, Target, Txn, ack_of};
 use icelatte_core::ids::{NodeId, NodeRef};
+use icelatte_core::value::Value;
 use icelatte_schema::catalog::Catalog;
-use icelatte_schema::entities::{ActorClass, AttrType, GrantTarget};
+use icelatte_schema::entities::{ActorClass, AttrType, GrantTarget, ScalarType};
 use icelatte_schema::key::Key;
 use icelatte_schema::txn::{SchemaOp, SchemaState};
 use icelatte_tx::error::HINT_LIMIT;
@@ -452,6 +453,27 @@ impl Session {
         Ok(self.node_read(node)?.node)
     }
 
+    /// A value as a line writes it (SPEC-02 §12.67 (6)): a node by its
+    /// address — `@alias`, a path, a reference — or as the flags write it,
+    /// `node:<address>`; resolved here, for a frame names a node by its
+    /// reference (§12.66). Every other literal follows its type's grammar.
+    pub fn value(&mut self, literal: &str, ty: &AttrType) -> Result<Value, CliError> {
+        match ty {
+            AttrType::Scalar(ScalarType::NodeRef) => {
+                let address = literal.strip_prefix("node:").unwrap_or(literal);
+                let address = parse_node(address).map_err(|_| {
+                    CliError::Usage(format!(
+                        "`{literal}` is not a node_ref: a node by its address — a reference, a UUID in \
+                         version 4's layout, `@<alias>`, `/…` or `.…` — as `node:<address>` or bare"
+                    ))
+                })?;
+                Ok(Value::NodeRef(self.resolve(address)?))
+            }
+            _ => icelatte_cli::value::parse(literal, ty, self.catalog())
+                .map_err(|e| CliError::Usage(e.to_string())),
+        }
+    }
+
     /// A node's alias (`ALIAS_OF`, DEC-74): `None` when it has none.
     pub fn alias_of(&mut self, node: Address) -> Result<Option<String>, CliError> {
         match &mut self.backend {
@@ -571,7 +593,6 @@ impl Session {
                         graph,
                         node_type,
                         parent,
-                        reference,
                         name,
                         attrs,
                     } => {
@@ -579,7 +600,6 @@ impl Session {
                             graph: graph.as_str().to_string(),
                             node_type: node_type.as_str().to_string(),
                             parent: parent.map(|a| client_node(&a)),
-                            reference,
                             name: name.map(|k| k.as_str().to_string()),
                             attrs: attrs
                                 .into_iter()
@@ -1962,8 +1982,9 @@ pub fn parse_subject(text: &str) -> Result<Key, CliError> {
 }
 
 /// A node's reference, as a line writes it: a UUID in version 4's layout,
-/// read by its shape, with no sign before it (SPEC-02 §12.64) — what
-/// `--reference` and a grant's `node:` target take.
+/// read by its shape, with no sign before it (SPEC-02 §12.64) — what a
+/// grant's `node:` target takes; a reference is read, never written for a new
+/// node (DEC-77).
 pub fn parse_reference(text: &str) -> Result<NodeRef, CliError> {
     NodeRef::parse_text(text).ok_or_else(|| {
         CliError::Usage(format!(

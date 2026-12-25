@@ -111,10 +111,10 @@ pub struct KernelOptions {
     /// with an "expired" hint (SPEC-02 §8: default 60 s).
     pub cursor_idle_ttl_us: u64,
     pub clock: Clock,
-    /// Where a new node's reference is drawn from when its creator gives
-    /// none (SPEC-01 §19 DEC-70 (1); SPEC-03 §9.17 (e)): the operating
-    /// system's secure source in a Host, a seeded one under the determinism
-    /// oracle — an option, as the clock is.
+    /// Where a new node's reference is drawn from (SPEC-01 §19 DEC-70 (1),
+    /// DEC-77; SPEC-03 §9.17 (e)): the operating system's secure source in a
+    /// Host, a seeded one under the determinism oracle — an option, as the
+    /// clock is. The kernel draws alone: no command takes a reference.
     pub reference_source: crate::state::ReferenceSource,
 }
 
@@ -2069,14 +2069,12 @@ impl Kernel {
                 graph,
                 node_type,
                 parent,
-                reference,
                 name,
                 attrs,
             } => Command::CreateNode {
                 graph: graph.clone(),
                 node_type: node_type.clone(),
                 parent: parent.as_ref().map(slot).transpose()?,
-                reference: *reference,
                 name: name.clone(),
                 attrs: attrs.clone(),
             },

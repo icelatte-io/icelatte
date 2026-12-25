@@ -48,11 +48,10 @@ lacks() {
     ! grep -Eq -- "$1" "$2" || fail "a line matches \`$1'" "$2"
 }
 
-# The tutorials name a node by its reference (a UUID in version 4's layout):
-# the first host of the telemetry tutorial, 00000000-0000-4000-8000-000000000001;
-# its probe, 00000000-0000-4000-8000-000000000002.
-# The workflow tutorial's tasks, 00000000-0000-4000-8000-000000000002 and
-# 00000000-0000-4000-8000-000000000003, are the sources its blockers name.
+# The tutorials name a node by its path. A reference is the kernel's to draw
+# (a UUID in version 4's layout, another one in every database), so a line
+# that shows one is matched by its shape.
+REF='[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 
 # `count N REGEX FILE`: exactly N lines match.
 count() {
@@ -100,8 +99,9 @@ lacks ' false ' "$WORK/plan.out"
 on workflow apply schema "$HERE/workflow/schema.txt" > /dev/null
 on workflow script "$HERE/workflow/tasks.txt" > "$WORK/workflow.out"
 has '^unmet_rule     settle      requirement `all_tasks_done` unmet for transition `settle`$' "$WORK/workflow.out"
-has '^pending_guard  settle      guard pending for `settle`: source 00000000-0000-4000-8000-000000000002 must reach `done`$' "$WORK/workflow.out"
-has '^pending_guard  settle      guard pending for `settle`: source 00000000-0000-4000-8000-000000000003 must reach `done`$' "$WORK/workflow.out"
+# Two guards in the first listing and one in the second, naming two sources.
+count 3 "^pending_guard  settle      guard pending for \`settle\`: source $REF must reach \`done\`\$" "$WORK/workflow.out"
+[ "$(grep -Eo "source $REF" "$WORK/workflow.out" | sort -u | wc -l)" -eq 2 ] || fail "the guards name two sources" "$WORK/workflow.out"
 has '^state   closed$' "$WORK/workflow.out"
 has '^title  "Release 1.0"$' "$WORK/workflow.out"
 has 'guard_fired +guard fired `settle` active → closed +guard$' "$WORK/workflow.out"
@@ -124,12 +124,12 @@ has '^cpu      3      0        2       0:0.12 1:0.3 2:0.05  0:0.12 1:0.3 2:0.05$
 # The last sample (0.05) is listed three times — the column cursor, `latest`,
 # and the second of `top:2:greatest`. Columns are padded to the widest value,
 # so the checks allow any run of spaces between them.
-count 3 '^00000000-0000-4000-8000-000000000001 +2 +[0-9]+ +0\.05[[:space:]]*$' "$WORK/telemetry.out"
-count 1 '^00000000-0000-4000-8000-000000000001 +2 +[0-9]+ +0\.1566' "$WORK/telemetry.out"
-count 1 '^00000000-0000-4000-8000-000000000001 +2 +[0-9]+ +1[[:space:]]*$' "$WORK/telemetry.out"
+count 3 "^$REF +2 +[0-9]+ +0\.05[[:space:]]*\$" "$WORK/telemetry.out"
+count 1 "^$REF +2 +[0-9]+ +0\.1566" "$WORK/telemetry.out"
+count 1 "^$REF +2 +[0-9]+ +1[[:space:]]*\$" "$WORK/telemetry.out"
 # The two rows the `--where` filter keeps are the unfiltered cursor's first
 # two: both cursors print them, so four lines match.
-count 4 '^00000000-0000-4000-8000-000000000001 +[01] +0\.(12|3)@[0-9]+ +(40|44)@[0-9]+[[:space:]]*$' "$WORK/telemetry.out"
-count 3 '^00000000-0000-4000-8000-000000000002 +(1000000|1500000|2000000) +[0-9]+ +(42|55|38)[[:space:]]*$' "$WORK/telemetry.out"
+count 4 "^$REF +[01] +0\.(12|3)@[0-9]+ +(40|44)@[0-9]+[[:space:]]*\$" "$WORK/telemetry.out"
+count 3 "^$REF +(1000000|1500000|2000000) +[0-9]+ +(42|55|38)[[:space:]]*\$" "$WORK/telemetry.out"
 
 echo "==> every example answered what its tutorial shows"

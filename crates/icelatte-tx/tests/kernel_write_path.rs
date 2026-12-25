@@ -43,7 +43,6 @@ fn create(
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key(node_type),
@@ -181,7 +180,6 @@ fn wpt_5_2_txn_atomicity_none_applied_and_error_names_the_failing_command() {
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key("no_such_type"),
@@ -1072,7 +1070,6 @@ fn structure_refusals_follow_the_hint_law() {
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key("subtask"),
@@ -1089,7 +1086,6 @@ fn structure_refusals_follow_the_hint_law() {
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key("task"),
@@ -1105,7 +1101,6 @@ fn structure_refusals_follow_the_hint_law() {
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("no_graph"),
                 node_type: key("project"),
@@ -1367,7 +1362,6 @@ fn ed_96_create_node_with_nonexistent_or_deleted_parent_is_not_found_never_a_pan
                 0,
                 &subject(),
                 &Command::CreateNode {
-                    reference: None,
                     name: None,
                     graph: key("pm"),
                     node_type: key("task"),
@@ -1396,7 +1390,6 @@ fn ed_96_create_node_with_nonexistent_or_deleted_parent_is_not_found_never_a_pan
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key("task"),

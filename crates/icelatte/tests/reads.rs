@@ -1426,7 +1426,6 @@ fn create(kernel: &mut Kernel, node_type: &str, parent: Option<NodeRef>) -> Node
         0,
         &subject(),
         &icelatte_tx::Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key(node_type),

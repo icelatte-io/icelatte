@@ -35,15 +35,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+#[path = "support/references.rs"]
+mod references;
+use references::{drew, is_reference};
+
 const KEY: &str = "demo";
 const PW: &str = "client-mode-s3cret";
 
-/// The references the tests give their nodes (SPEC-01 §19 DEC-70 (1)): a
-/// twin database of either mode names a node alike, so both answer the same.
-const R0: &str = "00000000-0000-4000-8000-000000000000";
-const R1: &str = "00000000-0000-4000-8000-000000000001";
-const R2: &str = "00000000-0000-4000-8000-000000000002";
-/// The node `1` as a cursor's scope names it: `node:<address>`.
 /// A reference no node was ever given.
 const R_MISSING: &str = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 
@@ -239,8 +237,32 @@ impl DualLab {
         run_cli(&[], &all)
     }
 
+    /// Run `args` in one mode: `client`, or embedded.
+    fn run_in(&self, client: bool, format: &str, args: &[&str]) -> (i32, String, String) {
+        if client {
+            self.run_client(format, args)
+        } else {
+            self.run_embedded(format, args)
+        }
+    }
+
+    /// The reference of the node an address names, as each twin drew it:
+    /// `(embedded, client)` — read from the database, in the mode's own way.
+    /// The reference of the node an address names in one mode.
+    fn reference_in(&self, client: bool, address: &str) -> String {
+        let (code, out, err) = self.run_in(client, "json", &["read", "node", address]);
+        assert_eq!(code, 0, "read {address} (client {client}): {err}");
+        let node = json_lines(&out)[0]["node"]
+            .as_str()
+            .expect("the answer names its node")
+            .to_string();
+        assert!(is_reference(&node), "{node} is a reference");
+        node
+    }
+
     /// Run `args` on BOTH embedded and client modes in `format` (`text` or
-    /// `json`), assert exit 0 and BYTE-FOR-BYTE IDENTICAL stdout.
+    /// `json`), assert exit 0 and the same stdout — the references the
+    /// twins drew read alike (`drew`). Answers the embedded stdout as it is.
     fn same_ok(&self, format: &str, args: &[&str]) -> String {
         let (c1, o1, e1) = self.run_embedded(format, args);
         let (c2, o2, e2) = self.run_client(format, args);
@@ -253,7 +275,8 @@ impl DualLab {
             "client   {args:?} ({format}) failed: {e2}\nstdout:\n{o2}"
         );
         assert_eq!(
-            o2, o1,
+            drew(&o2),
+            drew(&o1),
             "stdout mismatch for {args:?} ({format}):\n--- embedded ---\n{o1}\n--- client ---\n{o2}"
         );
         o1
@@ -267,7 +290,11 @@ impl DualLab {
         let (c2, o2, e2) = self.run_client(format, args);
         assert_eq!(c1, want_code, "embedded {args:?}: {o1}{e1}");
         assert_eq!(c2, want_code, "client   {args:?}: {o2}{e2}");
-        assert_eq!(o2, o1, "error-path stdout mismatch for {args:?}");
+        assert_eq!(
+            drew(&o2),
+            drew(&o1),
+            "error-path stdout mismatch for {args:?}"
+        );
         for needle in needles {
             assert!(
                 e1.contains(needle),
@@ -301,6 +328,7 @@ impl DualLab {
     /// wire sessions journal `AUTHZ` allow records (SPEC-03 §9.12a).
     fn same_json_ignoring_lsns(&self, args: &[&str]) -> (Vec<Json>, Vec<Json>) {
         let (o1, o2) = self.both_ok("json", args);
+        let (o1, o2) = (drew(&o1), drew(&o2));
         let strip = |mut rows: Vec<Json>| -> Vec<Json> {
             for row in &mut rows {
                 if let Some(obj) = row.as_object_mut() {
@@ -441,19 +469,22 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
             "in",
             "graph",
             "pm",
-            "with",
-            "reference",
-            R0,
             "set",
             "task_title",
             "Alpha",
         ],
     );
-    bundles_lab.same_ok("text", &["fire", "task_start", "on", R0]);
+    bundles_lab.same_ok("text", &["fire", "task_start", "on", "/pm/n1"]);
     bundles_lab.stop();
 
     // 2. Full data, schema, read, cursor, ops, watch and script parity.
+    // The nodes are named by their paths: a reference is the kernel's to
+    // draw (DEC-77), and the twins draw their own; the names are what both
+    // answer the same.
     let mut lab = DualLab::new("parity");
+    let root = "/pm/n2";
+    let first = "/pm/n2/n3";
+    let second = "/pm/n2/n4";
     let schema_file = lab.write_file("tracker.schema", TRACKER_SCHEMA);
     // SGT-16.3: dry-run plan (valid), then apply, then plan with rejection.
     lab.same_ok("text", &["plan", "schema", &schema_file]);
@@ -539,79 +570,33 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     lab.same_ok(
         "json",
         &[
-            "create",
-            "node",
-            "n2",
-            "of",
-            "type",
-            "project",
-            "in",
-            "graph",
-            "pm",
-            "with",
-            "reference",
-            R0,
-            "set",
-            "title",
+            "create", "node", "n2", "of", "type", "project", "in", "graph", "pm", "set", "title",
             "Root",
         ],
     );
     lab.same_ok(
         "text",
         &[
-            "create",
-            "node",
-            "n3",
-            "of",
-            "type",
-            "task",
-            "under",
-            R0,
-            "in",
-            "graph",
-            "pm",
-            "with",
-            "reference",
-            R1,
-            "set",
-            "prio",
-            "high",
+            "create", "node", "n3", "of", "type", "task", "under", root, "in", "graph", "pm",
+            "set", "prio", "high",
         ],
     );
     lab.same_ok(
         "json",
         &[
-            "create",
-            "node",
-            "n4",
-            "of",
-            "type",
-            "task",
-            "under",
-            R0,
-            "in",
-            "graph",
-            "pm",
-            "with",
-            "reference",
-            R2,
-            "set",
-            "title",
-            "Second",
-            ",",
-            "amount",
-            "20",
+            "create", "node", "n4", "of", "type", "task", "under", root, "in", "graph", "pm",
+            "set", "title", "Second", ",", "amount", "20",
         ],
     );
     // WPT-7.4: unmet requirement -> blockers -> set-attr -> action with payload!
     lab.same_err(
         "text",
         1,
-        &["fire", "start", "on", R1],
+        &["fire", "start", "on", first],
         &["REQUIREMENTS_UNMET", "has_title"],
     );
-    lab.same_ok("text", &["blockers", "of", R1]);
-    lab.same_ok("json", &["blockers", "of", R1]);
+    lab.same_ok("text", &["blockers", "of", first]);
+    lab.same_ok("json", &["blockers", "of", first]);
     // T-430.16 (DEC-69): a node that is not there is `NOT_FOUND` by name in
     // both modes — `history` as `read-node` and `blockers` already were.
     // A reference no node was ever given: `NOT_FOUND`, naming it (DEC-70 (1)).
@@ -633,8 +618,8 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
             &["NOT_FOUND", "no node has the reference"],
         );
     }
-    lab.same_ok("text", &["set", "node", R1, "title", "First"]);
-    lab.same_ok("json", &["set", "node", R1, "amount", "15"]);
+    lab.same_ok("text", &["set", "node", first, "title", "First"]);
+    lab.same_ok("json", &["set", "node", first, "amount", "15"]);
     // Valid record payload crosses the wire (tag 0x0052) and succeeds identically!
     // Below, after shutdown, we inspect the served database's journal to prove
     // the exact RecordValue payload landed on disk (not silently dropped to None).
@@ -644,7 +629,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
             "fire",
             "start",
             "on",
-            R1,
+            first,
             "with",
             "'{ author = \"alice\", score = 99 }'",
         ],
@@ -655,7 +640,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
             "append",
             "rows",
             "to",
-            R1,
+            first,
             "in",
             "task_table",
             "rows",
@@ -682,22 +667,24 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     );
     lab.same_ok(
         "text",
-        &["append", "cells", "to", R1, "log", "values", "(", "40", ")"],
+        &[
+            "append", "cells", "to", first, "log", "values", "(", "40", ")",
+        ],
     );
     lab.same_ok(
         "text",
         &[
-            "append", "cells", "to", R1, "log", "for", "keys", "(", "10", ")", "values", "(", "50",
-            ")",
+            "append", "cells", "to", first, "log", "for", "keys", "(", "10", ")", "values", "(",
+            "50", ")",
         ],
     );
     lab.same_ok(
         "json",
         &[
             "link",
-            R0,
+            root,
             "to",
-            R1,
+            first,
             "as",
             "guard",
             "with",
@@ -710,19 +697,22 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
             "has_title",
         ],
     );
-    let edge_out = lab.same_ok("json", &["link", R1, "to", R2, "as", "and"]);
+    let edge_out = lab.same_ok("json", &["link", first, "to", second, "as", "and"]);
     let edge_id = json_lines(&edge_out)[0]["edge"].as_u64().expect("edge id");
     lab.same_ok("text", &["unlink", "edge", &edge_id.to_string()]);
 
     // Action with spawn effect (node 2 spawns subtask 3).
-    lab.same_ok("text", &["fire", "spawn_sub", "on", R2]);
-    lab.same_json_ignoring_lsns(&["read", "node", R1]);
+    lab.same_ok("text", &["fire", "spawn_sub", "on", second]);
+    lab.same_json_ignoring_lsns(&["read", "node", first]);
 
     // WPT-8.2: checkpoint -> mutate -> time-travel snapshot at checkpoint epoch!
     let (cp_emb, cp_cli) = lab.same_json_ignoring_lsns(&["checkpoint"]);
     let cp_lsn_emb = cp_emb[0]["created_lsn"].as_u64().expect("emb cp lsn");
     let cp_lsn_cli = cp_cli[0]["created_lsn"].as_u64().expect("cli cp lsn");
-    lab.same_ok("text", &["set", "node", R0, "title", "RootAfterCheckpoint"]);
+    lab.same_ok(
+        "text",
+        &["set", "node", root, "title", "RootAfterCheckpoint"],
+    );
 
     // Time-travel at each database's own checkpoint epoch returns identical graph state.
     let (c1, o1, e1) = lab.run_embedded(
@@ -735,6 +725,9 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     );
     assert_eq!(c1, 0, "{e1}");
     assert_eq!(c2, 0, "{e2}");
+    // Each twin's own LSNs: a wire session journals an allow record for
+    // every address it resolves, and a path is resolved once more than a
+    // reference was.
     let strip_snap = |text: &str| -> Vec<Json> {
         json_lines(text)
             .into_iter()
@@ -742,12 +735,24 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
                 if let Some(obj) = row.as_object_mut() {
                     obj.remove("epoch");
                     obj.remove("lsn");
+                    for v in obj.values_mut() {
+                        if let Some(cell) = v.as_object_mut()
+                            && cell.contains_key("lsn")
+                            && cell.contains_key("value")
+                        {
+                            cell.remove("lsn");
+                        }
+                    }
                 }
                 row
             })
             .collect()
     };
-    assert_eq!(strip_snap(&o2), strip_snap(&o1), "WPT-8.2 time travel");
+    assert_eq!(
+        strip_snap(&drew(&o2)),
+        strip_snap(&drew(&o1)),
+        "WPT-8.2 time travel"
+    );
     assert!(
         o2.contains("\"Root\"") && !o2.contains("RootAfterCheckpoint"),
         "time travel sees pre-checkpoint title: {o2}"
@@ -755,7 +760,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
 
     lab.same_json_ignoring_lsns(&["snapshot"]);
     lab.same_json_ignoring_lsns(&["snapshot", "in", "graph", "pm"]);
-    lab.same_json_ignoring_lsns(&["snapshot", "under", R1]);
+    lab.same_json_ignoring_lsns(&["snapshot", "under", first]);
 
     // The second task gets cells of the same key type, so that a scope is
     // seen to name the nodes it reads.
@@ -765,7 +770,7 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
             "append",
             "rows",
             "to",
-            R2,
+            second,
             "in",
             "task_table",
             "rows",
@@ -814,16 +819,17 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "of", "type", "task"]);
     lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "in", "set", "task_meta"]);
     lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "with", "attr", "title"]);
-    lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "under", R0]);
+    lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "under", root]);
     lab.same_json_ignoring_lsns(&["cursor", "of", "column", "title", "in", "graph", "pm"]);
     lab.same_json_ignoring_lsns(&["cursor", "of", "key", "type", "ordinal"]);
     lab.same_json_ignoring_lsns(&[
-        "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "of", R1,
+        "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "of", first,
         "where", "log", "from", "10", "to", "40",
     ]);
 
     // A selector is the frames' own: the rows are the nodes it names and no
-    // others — `R1` is `running`, `R2` still `open`.
+    // others — `first` is `running`, `second` still `open`. The references
+    // are the embedded twin's own, read from it.
     let running = lab
         .same_json_ignoring_lsns(&[
             "cursor", "of", "column", "title", "of", "type", "task", "in", "state", "running",
@@ -838,31 +844,38 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
         running.len(),
         tasks.len()
     );
-    let of_one = lab
-        .same_json_ignoring_lsns(&[
-            "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "of", R1,
-        ])
-        .0;
+    let embedded_json = |args: &[&str]| json_lines(&lab.run_embedded("json", args).1);
+    let of_one = embedded_json(&[
+        "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "of", first,
+    ]);
+    let (first_ref, second_ref) = (
+        lab.reference_in(false, first),
+        lab.reference_in(false, second),
+    );
     assert!(
-        !of_one.is_empty() && of_one.iter().all(|row| row["node"] == R1),
+        !of_one.is_empty() && of_one.iter().all(|row| row["node"] == first_ref),
         "`of <address>` reads one node: {of_one:?}"
     );
-    let under = lab
-        .same_json_ignoring_lsns(&[
-            "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "under", R0,
-        ])
-        .0;
+    lab.same_json_ignoring_lsns(&[
+        "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "of", first,
+    ]);
+    let under = embedded_json(&[
+        "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "under", root,
+    ]);
     assert!(
         under.len() > of_one.len()
-            && under.iter().any(|row| row["node"] == R1)
-            && under.iter().any(|row| row["node"] == R2),
+            && under.iter().any(|row| row["node"] == first_ref)
+            && under.iter().any(|row| row["node"] == second_ref),
         "`under <address>` reads the subtree: {} rows, one node's {}",
         under.len(),
         of_one.len()
     );
+    lab.same_json_ignoring_lsns(&[
+        "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "under", root,
+    ]);
 
     // History, ops (reindex, advance-time, status), grant & revoke.
-    lab.same_json_ignoring_lsns(&["history", "of", R1]);
+    lab.same_json_ignoring_lsns(&["history", "of", first]);
     let (r1, r2) = lab.both_ok("json", &["reindex"]);
     assert_eq!(json_lines(&r1)[0]["views"], json_lines(&r2)[0]["views"]);
     assert!(json_lines(&r2)[0]["rebuilds"].as_u64().unwrap_or(0) >= 1);
@@ -878,8 +891,8 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
     lab.same_json_ignoring_lsns(&["status"]);
 
     // WPT-7.3: delete without cascade refused, then cascade deletes subtree.
-    lab.same_err("text", 1, &["delete", "node", R2], &["HAS_DEPENDENTS"]);
-    lab.same_ok("json", &["delete", "node", R2, "with", "cascade"]);
+    lab.same_err("text", 1, &["delete", "node", second], &["HAS_DEPENDENTS"]);
+    lab.same_ok("json", &["delete", "node", second, "with", "cascade"]);
 
     // Script: schema apply + immediate write using the newly added attribute
     // in the SAME wire session (proves catalog cache refreshes after SchemaTxn),
@@ -892,13 +905,13 @@ fn both_modes_produce_identical_text_and_json_across_every_verb_and_acceptance_c
         "session.script",
         &format!(
             r#"apply schema {extra_schema}
-set node {R1} tag freshly-added
+set node {first} tag freshly-added
 begin txn
-set node {R1} title TxnTitle
-append cells to {R1} log for keys ( 20 ) values ( 200 )
+set node {first} title TxnTitle
+append cells to {first} log for keys ( 20 ) values ( 200 )
 commit txn
 begin txn
-set node {R1} title RolledBack
+set node {first} title RolledBack
 rollback txn
 watch kinds attr , struct
 status
@@ -945,9 +958,9 @@ close cursor 1
         "fail.script",
         &format!(
             r#"begin txn
-set node {R1} title BeforeFail
-delete node {R0}
-set node {R1} title NeverRuns
+set node {first} title BeforeFail
+delete node {root}
+set node {first} title NeverRuns
 "#
         ),
     );
@@ -967,10 +980,10 @@ set node {R1} title NeverRuns
         vec!["snapshot"],
         vec!["snapshot", "at", "epoch", &cp_arg],
         vec!["snapshot", "in", "graph", "pm"],
-        vec!["snapshot", "under", R1],
-        vec!["read", "node", R1],
-        vec!["blockers", "of", R1],
-        vec!["history", "of", R1],
+        vec!["snapshot", "under", first],
+        vec!["read", "node", first],
+        vec!["blockers", "of", first],
+        vec!["history", "of", first],
         vec!["cursor", "of", "column", "log"],
         vec!["cursor", "of", "column", "log", "with", "kernel", "latest"],
         vec![
@@ -991,7 +1004,7 @@ set node {R1} title NeverRuns
         ],
         vec!["cursor", "of", "key", "type", "ordinal"],
         vec![
-            "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "of", R1,
+            "cursor", "of", "key", "type", "ordinal", "showing", "log", ",", "reading", "of", first,
         ],
     ];
     let mut captured = Vec::new();
@@ -1379,36 +1392,28 @@ fn client_mode_auth_channels_tcp_tls_password_file_and_layout_socket() {
 /// T-430.25 (SPEC-02 §12.65–§12.66): the names, the aliases, the paths and
 /// the session's context are one answer in both modes — embedded, and over
 /// the wire, where the host resolves every address in the session's context.
+/// A reference is the kernel's to draw (DEC-77): a creation answers it, and
+/// each twin draws its own.
 #[test]
 fn the_names_the_aliases_the_paths_and_the_context_are_one_answer_in_both_modes() {
     let _alone = alone();
-    let r3 = "00000000-0000-4000-8000-000000000003";
     let mut lab = DualLab::new("naming");
     let schema_file = lab.write_file("naming.schema", TRACKER_SCHEMA);
     lab.same_ok("text", &["apply", "schema", &schema_file]);
 
-    // A named creation answers the reference.
+    // A named creation answers the reference the kernel drew, and the path.
     let created = lab.same_ok(
         "json",
         &[
-            "create",
-            "node",
-            "release",
-            "of",
-            "type",
-            "project",
-            "in",
-            "graph",
-            "pm",
-            "with",
-            "reference",
-            R0,
-            "set",
-            "title",
-            "R",
+            "create", "node", "release", "of", "type", "project", "in", "graph", "pm", "set",
+            "title", "R",
         ],
     );
-    assert_eq!(json_lines(&created)[0]["node"], R0);
+    let answered = json_lines(&created)[0]["node"]
+        .as_str()
+        .expect("the creation answers its node")
+        .to_string();
+    assert!(is_reference(&answered), "{answered} is a reference");
     lab.same_ok(
         "json",
         &[
@@ -1419,65 +1424,83 @@ fn the_names_the_aliases_the_paths_and_the_context_are_one_answer_in_both_modes(
             "type",
             "task",
             "under",
-            R0,
+            "/pm/release",
             "in",
             "graph",
             "pm",
-            "with",
-            "reference",
-            R1,
             "set",
             "title",
             "D",
         ],
     );
-    // A name the group holds: refused, the holder named.
-    lab.same_err(
-        "text",
-        1,
-        &[
-            "create",
-            "node",
-            "docs",
-            "of",
-            "type",
-            "task",
-            "under",
-            R0,
-            "in",
-            "graph",
-            "pm",
-            "with",
-            "reference",
-            r3,
-            "set",
-            "title",
-            "x",
-        ],
-        &["ALREADY_EXISTS", R1],
+    // Each twin drew its own: two nodes, two references, in each.
+    let (release, docs) = (
+        lab.reference_in(false, "/pm/release"),
+        lab.reference_in(false, "/pm/release/docs"),
     );
+    let (release_wire, docs_wire) = (
+        lab.reference_in(true, "/pm/release"),
+        lab.reference_in(true, "/pm/release/docs"),
+    );
+    assert_eq!(
+        answered, release,
+        "the creation answered the node's reference"
+    );
+    assert_ne!(release, docs);
+    assert_ne!((&release_wire, &docs_wire), (&release, &docs));
+
+    // A name the group holds: refused, the holder named — by the reference
+    // each twin drew.
+    for (client, holder) in [(false, &docs), (true, &docs_wire)] {
+        let (code, out, err) = lab.run_in(
+            client,
+            "text",
+            &[
+                "create",
+                "node",
+                "docs",
+                "of",
+                "type",
+                "task",
+                "under",
+                "/pm/release",
+                "in",
+                "graph",
+                "pm",
+                "set",
+                "title",
+                "x",
+            ],
+        );
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(
+            err.contains("ALREADY_EXISTS") && err.contains(holder.as_str()),
+            "the holder is named: {err}"
+        );
+    }
     // A rename by path answers the path it has now.
     let renamed = lab.same_ok(
         "json",
         &["rename", "node", "/pm/release/docs", "to", "guide"],
     );
-    assert_eq!(json_lines(&renamed)[0]["node"], R1);
+    assert_eq!(json_lines(&renamed)[0]["node"], docs);
     assert_eq!(json_lines(&renamed)[0]["path"], "/pm/release/guide");
     lab.same_err(
         "text",
         1,
-        &["rename", "node", R1, "to", "under"],
+        &["rename", "node", "/pm/release/guide", "to", "under"],
         &["INVALID_KEY", "reserved"],
     );
 
     // An alias, and the node read by it.
     lab.same_ok("json", &["alias", "backlog", "/pm/release/guide"]);
-    let by_alias = lab.same_json_ignoring_lsns(&["read", "node", "@backlog"]);
-    assert_eq!(by_alias.0[0]["node"], R1);
+    let read = json_lines(&lab.run_embedded("json", &["read", "node", "@backlog"]).1);
+    assert_eq!(read[0]["node"], docs, "read by the alias");
+    lab.same_json_ignoring_lsns(&["read", "node", "@backlog"]);
     lab.same_err(
         "text",
         1,
-        &["alias", "second", R1],
+        &["alias", "second", "/pm/release/guide"],
         &["ALREADY_EXISTS", "backlog"],
     );
 
@@ -1506,8 +1529,8 @@ context
         (entry.clone(), entry),
         "the setting and the reading answer the entry: {embedded}"
     );
-    assert_eq!(rows[1]["node"], R1, "read against the base: {embedded}");
-    assert_eq!(client, embedded, "one answer in both modes");
+    assert_eq!(rows[1]["node"], docs, "read against the base: {embedded}");
+    assert_eq!(drew(&client), drew(&embedded), "one answer in both modes");
     let relative = lab.write_file(
         "relative.lcli",
         r#"context root /pm/release
@@ -1522,10 +1545,10 @@ read node guide
         .collect();
     assert_eq!(read.len(), 1, "{embedded}");
     assert_eq!(
-        read[0]["node"], R1,
+        read[0]["node"], docs,
         "read by a relative path against the base"
     );
-    assert_eq!(client, embedded);
+    assert_eq!(drew(&client), drew(&embedded), "one answer in both modes");
     let unset = lab.write_file("unset.lcli", "context base\n");
     lab.same_err(
         "text",
@@ -1561,21 +1584,8 @@ read node guide
     lab.same_ok(
         "json",
         &[
-            "create",
-            "node",
-            "other",
-            "of",
-            "type",
-            "project",
-            "in",
-            "graph",
-            "pm",
-            "with",
-            "reference",
-            r3,
-            "set",
-            "title",
-            "O",
+            "create", "node", "other", "of", "type", "project", "in", "graph", "pm", "set",
+            "title", "O",
         ],
     );
     let moved = lab.same_ok("json", &["move", "node", "@backlog", "under", "/pm/other"]);
@@ -1589,7 +1599,6 @@ read node guide
     );
     lab.stop();
 }
-
 /// The command on a pseudo-terminal of `columns` columns; what the terminal
 /// received, byte for byte.
 fn on_a_terminal(args: &[String], columns: usize) -> String {
@@ -1634,8 +1643,8 @@ fn on_a_terminal(args: &[String], columns: usize) -> String {
 }
 
 /// `DEC-74`: a node's path rides with `read-node`, by every form of address;
-/// its alias is read by a command of its own — an alias, none, a node that is
-/// not there. On a terminal a node's reference has its path and its alias
+/// its alias is read by a command of its own — an alias, none, a node that
+/// is not there. On a terminal a node's reference has its path and its alias
 /// beside it in every answer that shows one, and the tool reads them itself;
 /// a pipe and JSON Lines carry the reference alone. One answer in both modes.
 #[test]
@@ -1647,21 +1656,8 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
     lab.same_ok(
         "json",
         &[
-            "create",
-            "node",
-            "release",
-            "of",
-            "type",
-            "project",
-            "in",
-            "graph",
-            "pm",
-            "with",
-            "reference",
-            R0,
-            "set",
-            "title",
-            "R",
+            "create", "node", "release", "of", "type", "project", "in", "graph", "pm", "set",
+            "title", "R",
         ],
     );
     lab.same_ok(
@@ -1674,22 +1670,18 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
             "type",
             "task",
             "under",
-            R0,
+            "/pm/release",
             "in",
             "graph",
             "pm",
-            "with",
-            "reference",
-            R1,
             "set",
             "title",
             "D",
         ],
     );
-    lab.same_ok("json", &["alias", "backlog", R0]);
+    lab.same_ok("json", &["alias", "backlog", "/pm/release"]);
     // A node with no cell, no edge and no child: a table names it by its row
     // alone.
-    let bare = "00000000-0000-4000-8000-000000000003";
     lab.same_ok(
         "json",
         &[
@@ -1700,26 +1692,57 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
             "type",
             "subtask",
             "under",
-            R1,
+            "/pm/release/docs",
             "in",
             "graph",
             "pm",
-            "with",
-            "reference",
-            bare,
         ],
     );
+    // The references the twins drew: three of its own in each.
+    let paths = ["/pm/release", "/pm/release/docs", "/pm/release/docs/bare"];
+    let twins = |client: bool| paths.map(|path| lab.reference_in(client, path));
+    let [release, docs, bare] = twins(false);
+    let [release_wire, docs_wire, bare_wire] = twins(true);
+    let all = [
+        &release,
+        &docs,
+        &bare,
+        &release_wire,
+        &docs_wire,
+        &bare_wire,
+    ];
+    for (i, one) in all.iter().enumerate() {
+        assert!(!all[..i].contains(one), "{one} is a reference of its own");
+    }
 
-    // The path by every form of address: the name is its last segment.
+    // The path by every form of address: the name is its last segment. A
+    // reference names the node in the twin that drew it.
     for (address, path) in [
-        (R1, "/pm/release/docs"),
         ("/pm/release/docs", "/pm/release/docs"),
-        (R0, "/pm/release"),
         ("/pm/release", "/pm/release"),
         ("@backlog", "/pm/release"),
     ] {
         let read = lab.same_ok("json", &["read", "node", address]);
         assert_eq!(json_lines(&read)[0]["path"], path, "{address}");
+    }
+    for (client, references) in [
+        (false, [&release, &docs]),
+        (true, [&release_wire, &docs_wire]),
+    ] {
+        for (reference, path) in references
+            .into_iter()
+            .zip(["/pm/release", "/pm/release/docs"])
+        {
+            let (code, out, err) =
+                lab.run_in(client, "json", &["read", "node", reference.as_str()]);
+            assert_eq!(code, 0, "read {reference} (client {client}): {err}");
+            assert_eq!(json_lines(&out)[0]["path"], path, "{reference}");
+            assert_eq!(
+                json_lines(&out)[0]["node"].as_str(),
+                Some(reference.as_str()),
+                "and answers the reference as written"
+            );
+        }
     }
     let text = lab.same_ok("text", &["read", "node", "@backlog"]);
     assert!(
@@ -1734,9 +1757,9 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
         json_lines(&some)[0],
         serde_json::json!({"alias": "backlog"})
     );
-    let text = lab.same_ok("text", &["alias", "of", R0]);
+    let text = lab.same_ok("text", &["alias", "of", "/pm/release"]);
     assert_eq!(text, "alias  backlog\n", "the alias alone: {text}");
-    let none = lab.same_ok("json", &["alias", "of", R1]);
+    let none = lab.same_ok("json", &["alias", "of", "/pm/release/docs"]);
     assert_eq!(json_lines(&none)[0], serde_json::json!({"alias": null}));
     let text = lab.same_ok("text", &["alias", "of", "/pm/release/docs"]);
     assert_eq!(text, "alias  none\n", "no alias: {text}");
@@ -1753,13 +1776,20 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
         &["not an address"],
     );
     lab.same_err("text", 2, &["alias", "of"], &["<address> is missing"]);
-    lab.same_err("text", 2, &["alias", "of", R0, R1], &["unknown here"]);
+    lab.same_err(
+        "text",
+        2,
+        &["alias", "of", "/pm/release", "/pm/release/docs"],
+        &["unknown here"],
+    );
 
     // A pipe shows the reference alone — a record, a table, in both modes.
     let (piped, piped_client) = lab.both_ok("text", &["snapshot"]);
-    for piped in [&piped, &piped_client] {
+    for (piped, release) in [(&piped, &release), (&piped_client, &release_wire)] {
         assert!(
-            piped.contains(R0) && !piped.contains("@backlog") && !piped.contains("/pm/release"),
+            piped.contains(release.as_str())
+                && !piped.contains("@backlog")
+                && !piped.contains("/pm/release"),
             "nothing beside a reference in a pipe: {piped}"
         );
     }
@@ -1785,8 +1815,11 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
         args
     };
     type Mode<'a> = &'a dyn Fn(&[&str]) -> Vec<String>;
-    let modes: [(&str, Mode<'_>); 2] = [("embedded", &embedded), ("client", &client)];
-    for (mode, args) in modes {
+    let modes: [(&str, Mode<'_>, (&String, &String, &String)); 2] = [
+        ("embedded", &embedded, (&release, &docs, &bare)),
+        ("client", &client, (&release_wire, &docs_wire, &bare_wire)),
+    ];
+    for (mode, args, (release, docs, bare)) in modes {
         let shown = on_a_terminal(&args(&["read", "node", "@backlog"]), 100);
         let shown = shown
             .lines()
@@ -1794,7 +1827,7 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            shown.contains(&format!("@backlog /pm/release {R0}")),
+            shown.contains(&format!("@backlog /pm/release {release}")),
             "{mode} on a terminal, a record: {shown}"
         );
         let shown = on_a_terminal(&args(&["snapshot"]), 160);
@@ -1804,8 +1837,8 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
             .collect::<Vec<_>>()
             .join("\n");
         for beside in [
-            format!("@backlog /pm/release {R0}"),
-            format!("/pm/release/docs {R1}"),
+            format!("@backlog /pm/release {release}"),
+            format!("/pm/release/docs {docs}"),
             format!("/pm/release/docs/bare {bare}"),
         ] {
             assert!(shown.contains(&beside), "a table on a terminal: {shown}");
@@ -1814,7 +1847,7 @@ fn the_path_rides_with_node_read_and_the_alias_is_read_by_a_command_of_its_own()
         // record's own field, and nothing shows the alias unasked.
         let shown = on_a_terminal(&args(&["--format", "json", "snapshot"]), 100);
         assert!(
-            shown.contains(&format!("\"node\":\"{R0}\"")) && !shown.contains("@backlog"),
+            shown.contains(&format!("\"node\":\"{release}\"")) && !shown.contains("@backlog"),
             "JSON on a terminal: {shown}"
         );
     }

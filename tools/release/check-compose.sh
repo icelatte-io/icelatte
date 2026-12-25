@@ -57,7 +57,7 @@ client status >/dev/null || fail "the tool does not connect from the client cont
 client apply schema /dev/stdin < "$ROOT/examples/quickstart/schema.txt" >/dev/null
 client script - < "$ROOT/examples/quickstart/tour.txt" >/dev/null
 # The tour's second project, by the reference it was given.
-SECOND=00000000-0000-4000-8000-000000000002
+SECOND=/pm/second
 before="$(client read node "$SECOND")"
 
 # Taken down and brought up again over the same volumes: the same node.

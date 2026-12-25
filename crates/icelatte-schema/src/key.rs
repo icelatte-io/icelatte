@@ -75,7 +75,6 @@ pub const RESERVED_WORDS: &[&str] = &[
     "of",
     "on",
     "predicate",
-    "reference",
     "rows",
     "set",
     "showing",

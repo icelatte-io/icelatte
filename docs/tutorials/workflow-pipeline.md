@@ -55,17 +55,17 @@ Below, `icelatte-cli` stands for the connection to `workflow`.
 
 ## A project and its tasks
 
-`examples/workflow/tasks.txt` is the whole first part as one script — create a project and two tasks under it, activate the project, link a guard from every task, and read what holds the project back. A node is named by its *reference* — a UUID in the layout of version 4, drawn at the creation or given `with reference` — and by its name, unique among its siblings; a path, `/<graph>/<root>/…/<name>`, reaches it again. The script gives each of its nodes a name and a reference, so that its lines can name it either way:
+`examples/workflow/tasks.txt` is the whole first part as one script — create a project and two tasks under it, activate the project, link a guard from every task, and read what holds the project back. A node is named by its *reference* — a UUID in the layout of version 4, drawn by the kernel at the creation — and by its name, unique among its siblings; a path, `/<graph>/<root>/…/<name>`, reaches it again. The script gives each of its nodes a name, so that its lines name it by its path:
 
 <!-- include: examples/workflow/tasks.txt -->
 ```icelatte-script
-# A node is named by its reference — a UUID in version 4's layout — and by
-# its name, unique among its siblings; a path, `/<graph>/<root>/…/<name>`,
-# reaches it again. The release is `00000000-0000-4000-8000-000000000001`,
-# its tasks `00000000-0000-4000-8000-000000000002` and `00000000-0000-4000-8000-000000000003`.
-create node release of type project in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'Release 1.0'
-create node docs of type task under /pm/release with reference 00000000-0000-4000-8000-000000000002 set title 'Write the docs'
-create node cut of type task under /pm/release with reference 00000000-0000-4000-8000-000000000003 set title 'Cut the release'
+# A node is named by its reference — a UUID in version 4's layout, drawn by
+# the kernel at the creation — and by its name, unique among its siblings;
+# a path, `/<graph>/<root>/…/<name>`, reaches it again. The release is
+# `/pm/release`, its tasks `/pm/release/docs` and `/pm/release/cut`.
+create node release of type project in graph pm set title 'Release 1.0'
+create node docs of type task under /pm/release set title 'Write the docs'
+create node cut of type task under /pm/release set title 'Cut the release'
 fire activate on /pm/release
 link /pm/release/docs to /pm/release as guard with guard done, settle
 link /pm/release/cut to /pm/release as guard with guard done, settle
@@ -84,17 +84,17 @@ icelatte-cli apply schema examples/workflow/schema.txt   # once, as above
 icelatte-cli script examples/workflow/tasks.txt
 ```
 
-The guards are the lines that matter. `link /pm/release/docs to /pm/release as guard with guard done, settle` says: *when the first task — `/pm/release/docs`, the node 00000000-0000-4000-8000-000000000002 — is in `done`, fire `settle` on the project, the node 00000000-0000-4000-8000-000000000001.* The same goes for the second task. Both guards are evaluated as soon as they are asserted, and this is what they find:
+The guards are the lines that matter. `link /pm/release/docs to /pm/release as guard with guard done, settle` says: *when the first task — `/pm/release/docs` — is in `done`, fire `settle` on the project, `/pm/release`.* The same goes for the second task. Both guards are evaluated as soon as they are asserted, and this is what they find:
 
 ```sh
-icelatte-cli blockers of 00000000-0000-4000-8000-000000000001
+icelatte-cli blockers of /pm/release
 ```
 
 ```text
 kind           transition  detail
 unmet_rule     settle      requirement `all_tasks_done` unmet for transition `settle`
-pending_guard  settle      guard pending for `settle`: source 00000000-0000-4000-8000-000000000002 must reach `done`
-pending_guard  settle      guard pending for `settle`: source 00000000-0000-4000-8000-000000000003 must reach `done`
+pending_guard  settle      guard pending for `settle`: source c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38 must reach `done`
+pending_guard  settle      guard pending for `settle`: source a7f3e9d2-5b41-4c68-8d09-e2f7a5b3c104 must reach `done`
 ```
 
 Nothing is wrong: the project is simply not done. One line for the rule that does not hold yet, and one for every guard still waiting for its source.
@@ -104,23 +104,23 @@ Nothing is wrong: the project is simply not done. One line for the rule that doe
 The first task runs and completes. Now one guard has fired — its source is `done` — but the rule still does not hold:
 
 ```sh
-icelatte-cli blockers of 00000000-0000-4000-8000-000000000001
+icelatte-cli blockers of /pm/release
 ```
 
 ```text
 kind           transition  detail
 unmet_rule     settle      requirement `all_tasks_done` unmet for transition `settle`
-pending_guard  settle      guard pending for `settle`: source 00000000-0000-4000-8000-000000000003 must reach `done`
+pending_guard  settle      guard pending for `settle`: source a7f3e9d2-5b41-4c68-8d09-e2f7a5b3c104 must reach `done`
 ```
 
 The second task completes. Both guards have fired, the last child has reached `done`, `all_tasks_done` turns true — and `settle` fires, by the engine's authority:
 
 ```sh
-icelatte-cli read node 00000000-0000-4000-8000-000000000001
+icelatte-cli read node /pm/release
 ```
 
 ```text
-node    00000000-0000-4000-8000-000000000001
+node    5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23
 graph   pm
 type    project
 state   closed
@@ -131,10 +131,10 @@ attr   value
 title  "Release 1.0"
 ```
 
-No command told the project to close. Its state is a consequence of what was recorded for its tasks, and a replay of the journal closes it again at the same point. `history 00000000-0000-4000-8000-000000000001` records the derived guard firing alongside the project's journaled events:
+No command told the project to close. Its state is a consequence of what was recorded for its tasks, and a replay of the journal closes it again at the same point. `history of /pm/release` records the derived guard firing alongside the project's journaled events:
 
 ```sh
-icelatte-cli history of 00000000-0000-4000-8000-000000000001
+icelatte-cli history of /pm/release
 ```
 
 ```text
@@ -145,7 +145,7 @@ icelatte-cli history of 00000000-0000-4000-8000-000000000001
 A person who tries to close it by hand is refused — `settle` is not theirs to fire:
 
 ```sh
-icelatte-cli fire settle on 00000000-0000-4000-8000-000000000001
+icelatte-cli fire settle on /pm/release
 ```
 
 ```text
@@ -176,7 +176,7 @@ On a second database, create a task nobody starts:
 
 <!-- include: examples/workflow/deadline-create.txt -->
 ```icelatte-script
-create node unstated of type task in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'A task nobody starts'
+create node unstated of type task in graph pm set title 'A task nobody starts'
 read node /pm/unstated
 ```
 
@@ -191,8 +191,8 @@ icelatte-cli script examples/workflow/deadline-create.txt
 ```
 
 ```text
-node  00000000-0000-4000-8000-000000000001
-node    00000000-0000-4000-8000-000000000001
+node  5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23
+node    5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23
 graph   pm
 type    task
 state   open
@@ -212,7 +212,7 @@ icelatte-cli script examples/workflow/deadline-read.txt
 ```
 
 ```text
-node    00000000-0000-4000-8000-000000000001
+node    5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23
 graph   pm
 type    task
 state   overdue

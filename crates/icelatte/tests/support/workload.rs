@@ -801,7 +801,6 @@ fn workload_library(kernel: &mut Kernel, who: &icelatte_tx::Subject) {
     let create = |kernel: &mut Kernel, node_type: &str, parent: Option<u32>| match run(
         kernel,
         &Command::CreateNode {
-            reference: None,
             name: None,
             graph: key("pm"),
             node_type: key(node_type),

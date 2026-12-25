@@ -5896,19 +5896,16 @@ fn decode_command(
             } else {
                 None
             };
-            // The caller's reference (SPEC-02 §12.65): 16 bytes, in version
-            // 4's layout; absent, the kernel draws one.
-            let reference = match t.get(address_book::REFERENCE) {
-                None => None,
-                Some(bytes) => {
-                    Some(icelatte_wire::handle::decode_reference(bytes).map_err(|e| {
-                        invalid(
-                            "a reference is a UUID in version 4's layout, 16 bytes",
-                            &e.to_string(),
-                        )
-                    })?)
-                }
-            };
+            // No surface takes a reference for a new node (SPEC-02 §12.71,
+            // DEC-77): the kernel draws it, and the ACK carries it. A frame
+            // that carries the retired tag is refused by name.
+            if t.get(address_book::RETIRED_REFERENCE).is_some() {
+                return Err(invalid(
+                    "0x01C1 is no field of CREATE_NODE: a reference is the kernel's to draw, \
+                     and no command takes one",
+                    "the reply's `node` carries the reference the kernel drew",
+                ));
+            }
             // The caller's name (SPEC-02 §12.65): absent, the kernel names
             // the node by its reference.
             let name = match t.get_str(address_book::NAME) {
@@ -5925,7 +5922,6 @@ fn decode_command(
                 graph: key(wire::GRAPH)?,
                 node_type: key(wire::TYPE_KEY)?,
                 parent,
-                reference,
                 attrs: initial_attrs(&t)?,
             }
         }

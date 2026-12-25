@@ -273,7 +273,7 @@ state — the restart / replay identity check.
 
 ### Naming a node
 
-A node is named by its *reference*: a UUID in the layout of version 4 (RFC 9562), written in the text form of five groups, `8-4-4-4-12` hexadecimal digits. The kernel draws one at every creation and the reply prints it; a creation may bring one of its own `with reference <uuid>`, and one a node already holds is refused `ALREADY_EXISTS`, naming the holder. A reference never changes, and every command that names a node takes it; in a value a reference is written `node:<reference>`.
+A node is named by its *reference*: a UUID in the layout of version 4 (RFC 9562), written in the text form of five groups, `8-4-4-4-12` hexadecimal digits. The kernel draws it at every creation — from the operating system's own source of random bytes, and from nothing else: no command takes a reference for a new node, and the reply of the creation prints the one it drew. A reference never changes, no two nodes of a database share one, and every command that names a node takes it. In a value a node is written by its address — `node:<address>`, or the address bare.
 
 Every node also has a **name**: a key, unique among the children of one parent (for a root, among the roots of its graph). It is the `<name>` of `create node`; a name and an alias may be none of the reserved words below. `rename node <address> to <name>` changes it — and with it the path of every node below; no stored value changes. A **path** is derived from the names and stored nowhere: `/<graph>/<root>/…/<name>`. An **alias** is a key, unique in the database, that names exactly one node; a node has at most one. `alias <alias> <address>` sets it or moves it; `alias <alias> none` removes it; `move node <address> under <address>` moves a node, with everything below it, under another parent — checked as a creation under that parent is. The path and the alias are read back by the reference: `read node <address>` answers with the node's path — its name is the last segment of it — and `alias of <address>` with its alias, or that it has none.
 
@@ -292,7 +292,7 @@ The session context is read and changed by `context` alone — in a script and i
 
 | Sentence | Does |
 |---|---|
-| `create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]` | a node under a parent, or a root of a graph. Without `under` the node is a root and `in graph` is required; with it `in graph` defaults to the parent's. An assignment is `<scalar> <value>` or a vector's `<vector> for keys ( <k> {, <k>} ) values ( <value> {, <value>} )`. The reply names the node by the reference it drew, or the one given; `with alias` and a vector's cells are two more frames, answered in their turn |
+| `create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]` | a node under a parent, or a root of a graph. Without `under` the node is a root and `in graph` is required; with it `in graph` defaults to the parent's. An assignment is `<scalar> <value>` or a vector's `<vector> for keys ( <k> {, <k>} ) values ( <value> {, <value>} )`. The reply names the node by the reference the kernel drew; `with alias` and a vector's cells are two more frames, answered in their turn |
 | `set node <address> <scalar> <value> {, <scalar> <value>}` | a scalar, an enum or a record cell — one write a pair, one reply a pair; a `node_ref`'s value is an address, or `none` |
 | `rename node <address> to <name>` | the node's name changes, and with it the path of every node below it; the reply carries the path it has now |
 | `move node <address> under <address>` | the node, with everything below it, under another parent |
@@ -669,7 +669,7 @@ name and an alias may be none of them (`INVALID_KEY`, naming the word);
 nothing else is bound by it — a type's key, a graph's key, a transition's and
 an attribute's may be any of them, for each follows its introducer.
 
-`alias` · `apply` · `as` · `at` · `attr` · `aux` · `bytes` · `cascade` · `confirm` · `database` · `epoch` · `explain` · `for` · `from` · `graph` · `guard` · `in` · `kernel` · `keys` · `kinds` · `lag` · `limit` · `none` · `of` · `on` · `predicate` · `reference` · `rows` · `set` · `showing` · `since` · `snapshot` · `state` · `to` · `type` · `under` · `value` · `values` · `where` · `with`
+`alias` · `apply` · `as` · `at` · `attr` · `aux` · `bytes` · `cascade` · `confirm` · `database` · `epoch` · `explain` · `for` · `from` · `graph` · `guard` · `in` · `kernel` · `keys` · `kinds` · `lag` · `limit` · `none` · `of` · `on` · `predicate` · `rows` · `set` · `showing` · `since` · `snapshot` · `state` · `to` · `type` · `under` · `value` · `values` · `where` · `with`
 
 ## The embedded mode trusts the operating-system user
 

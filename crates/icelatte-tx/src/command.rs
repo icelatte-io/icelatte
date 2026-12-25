@@ -23,15 +23,15 @@ use icelatte_schema::txn::SchemaOp;
 /// and in its own tests, the slot the reference resolved to ([`NodeArg`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command<N: NodeArg = NodeRef> {
-    /// `CREATE_NODE {graph, type_key, parent?, reference?, name?, initial_attrs}`
-    /// — `reference` is the caller's (SPEC-02 §12.65): absent, the kernel
-    /// draws one; `name` is the caller's: absent, the kernel names the node
-    /// `n` and the reference's digits (SPEC-01 §19 DEC-70 (2)).
+    /// `CREATE_NODE {graph, type_key, parent?, name?, initial_attrs}` — the
+    /// reference is the kernel's alone to draw (SPEC-01 §19 DEC-70 (1),
+    /// DEC-77): no surface takes one for a new node, and the reply carries
+    /// the one drawn; `name` is the caller's: absent, the kernel names the
+    /// node `n` and the reference's digits (SPEC-01 §19 DEC-70 (2)).
     CreateNode {
         graph: Key,
         node_type: Key,
         parent: Option<N>,
-        reference: Option<NodeRef>,
         name: Option<Key>,
         attrs: Vec<(Key, Value)>,
     },

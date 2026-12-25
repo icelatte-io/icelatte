@@ -108,8 +108,8 @@ run_client() {
 echo "==> 5. Connect from ANOTHER container (TCP + STARTTLS) and run the guide's sequence"
 # A node is named by its reference: the tour's second project, and the node
 # the shell below creates, by the references they are given.
-TOUR_SECOND=00000000-0000-4000-8000-000000000002
-SHELL_NODE=00000000-0000-4000-8000-000000000003
+TOUR_SECOND=/pm/second
+SHELL_NODE=/pm/from_docker
 out="$(run_client status)"
 echo "$out" | grep -q "demo"
 out="$(run_client list databases)"
@@ -126,7 +126,7 @@ echo "$node1_json" | grep -q '"state":"running"'
 echo "$node1_json" | grep -q '"amount":10'
 
 echo "==> 6. Interactive shell and piped script - from the client container"
-shell_out="$(printf '.help\nbegin txn\ncreate node from_docker of type project in graph pm with reference %s set title "FromDockerShell"\ncommit txn\n.quit\n' "$SHELL_NODE" \
+shell_out="$(printf '.help\nbegin txn\ncreate node from_docker of type project in graph pm set title "FromDockerShell"\ncommit txn\n.quit\n' \
     | ICELATTE_INIT_PASSWORD="$TEST_PW" $COMPOSE run --rm -T client --format json shell)"
 echo "$shell_out" | grep -q "LIVE WATCHES"
 echo "$shell_out" | grep -q '"txn":"committed"'

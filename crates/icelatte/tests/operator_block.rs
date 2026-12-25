@@ -143,7 +143,6 @@ fn create(
     title: &str,
 ) -> NodeRef {
     let reply = Request::CreateNode {
-        reference: None,
         name: None,
         graph: "pm".into(),
         node_type: node_type.into(),

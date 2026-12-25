@@ -132,7 +132,6 @@ fn create_order(kernel: &mut Kernel) -> NodeId {
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("g"),
                 node_type: key("order"),

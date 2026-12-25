@@ -1158,7 +1158,6 @@ fn the_registry_is_read_over_the_wire_as_the_embedded_tool_reads_it() {
     // is what DATABASE_STATUS reads, field for field, as the tool reads it.
     let mut on_beta = session(host.socket(), "beta", &alice());
     let node = Request::CreateNode {
-        reference: None,
         name: None,
         graph: "pm".into(),
         node_type: "project".into(),

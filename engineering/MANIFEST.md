@@ -622,6 +622,12 @@ compliance time-travel (epoch reads + audit).
    but the address book. (3) *A terminal of the tool* reads the two for the nodes an
    answer shows, in either mode. The contract: `SPEC-02` §12 (entry 69);
    implementation `T-430.25.2`.
+   `DEC-77` (2026-12-25, the owner's decision): a node's reference is the kernel's alone
+   to draw. No surface takes a reference for a new node — the sentence has no `with
+   reference`, `CREATE_NODE` carries no `0x01C1` and refuses it by name, the library's
+   command has no reference field, and no test-only field stays behind; a draw that would
+   repeat a held reference is drawn again; the generator is the tested thing (SGT-3.5).
+   Supersedes `DEC-70` (1)'s "or supplied by the caller". Implementation `T-430.26.1`.
    `DEC-76` (2026-12-24, a minor decision of the implementation under `DEC-75`):
    `reconcile schema <spec> [with apply] [with explain] [in compact | verbose]` takes the
    two slots of a plan, as the flags it retires did; the frames do not change. Two

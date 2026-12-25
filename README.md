@@ -80,13 +80,13 @@ Create two projects, start one, and read it back:
 
 ```sh
 icelatte-cli script examples/quickstart/tour.txt
-icelatte-cli read node 00000000-0000-4000-8000-000000000002
+icelatte-cli read node /pm/second
 ```
 
-A node is named by its reference — the UUID its creation answers with, or the one it was given `with reference`.
+A node is named by its reference — the UUID the kernel draws at the creation and the creation answers with — or reached again by its path, as here; the reference below is one run's.
 
 ```text
-node    00000000-0000-4000-8000-000000000002
+node    c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38
 graph   pm
 type    project
 state   running

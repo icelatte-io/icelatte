@@ -216,21 +216,49 @@ fn snapshot(session: &mut Session, words: &[String], out: &mut Out) -> Result<()
     Ok(())
 }
 
+/// The rows of the `scalars` section, in the order they are printed: every
+/// cell at `k = 0` and every vector's span, by `(node, attr)` — the node by
+/// its row in `nodes`, where the kernel lists it, and the attribute by its
+/// key (SPEC-02 §12.47, T-521). A reference orders nothing: it is the
+/// kernel's to draw (DEC-77), and two databases that hold the same work list
+/// their cells alike.
+fn cell_rows(view: &DecodedSnapshot) -> Vec<((NodeRef, String), Option<&SnapshotCell>)> {
+    // A node's place is its row in `nodes`: the kernel's own order.
+    let place = |node: &NodeRef| {
+        view.nodes
+            .iter()
+            .position(|n| n.node == *node)
+            .unwrap_or(usize::MAX)
+    };
+    let mut by_key: Vec<((NodeRef, String), Option<&SnapshotCell>)> = Vec::new();
+    for cell in &view.scalars {
+        by_key.push(((cell.node, cell.attr.clone()), Some(cell)));
+    }
+    for v in &view.vectors {
+        let key = (v.node, v.attr.clone());
+        if !by_key
+            .iter()
+            .any(|((node, attr), _)| *node == key.0 && *attr == key.1)
+        {
+            by_key.push((key, None));
+        }
+    }
+    by_key.sort_by(|((node, attr), _), ((other, other_attr), _)| {
+        (place(node), attr).cmp(&(place(other), other_attr))
+    });
+    by_key
+}
+
 /// The `scalars` section: every cell at `k = 0`, each as the attribute's
 /// one value — or, for a vector, as the first of the cells it holds, with
 /// their count; a vector with no cell at `k = 0` is listed by its count
-/// alone (SPEC-02 §12.47, T-521). Ordered deterministically by `(node, attr)`
-/// in both embedded and client modes.
+/// alone. The rows come from [`cell_rows`]: the same in both modes.
 fn cells(session: &Session, out: &mut Out, view: &DecodedSnapshot) {
-    let mut by_key: BTreeMap<(NodeRef, String), Option<&SnapshotCell>> = BTreeMap::new();
-    for cell in &view.scalars {
-        by_key.insert((cell.node, cell.attr.clone()), Some(cell));
-    }
     let mut spans: BTreeMap<(NodeRef, String), &SnapshotVector> = BTreeMap::new();
     for v in &view.vectors {
         spans.insert((v.node, v.attr.clone()), v);
-        by_key.entry((v.node, v.attr.clone())).or_insert(None);
     }
+    let by_key = cell_rows(view);
     let mut rows: Vec<Vec<Dual>> = Vec::new();
     for ((node, attr), cell) in by_key {
         let ty = ty_of(session, &attr);
@@ -1004,4 +1032,85 @@ fn event_kind(name: &str) -> Result<EventKind, CliError> {
             )));
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use icelatte_client::read::{DecodedSnapshot, SnapshotNode, SnapshotVector};
+
+    fn reference(bits: u128) -> NodeRef {
+        NodeRef::from_random_bits(bits)
+    }
+
+    fn node(reference: NodeRef) -> SnapshotNode {
+        SnapshotNode {
+            node: reference,
+            graph: "pm".into(),
+            type_key: Some("task".into()),
+            state: Some("open".into()),
+            epoch: 1,
+            parent: None,
+        }
+    }
+
+    /// The cells follow the `nodes` rows whatever the references' text: a
+    /// reference is the kernel's to draw, and orders nothing (DEC-77).
+    #[test]
+    fn the_scalars_follow_the_nodes_rows_not_the_references_text() {
+        // The first node's reference sorts after the second's by its text.
+        let (first, second) = (reference(u128::MAX - 7), reference(3));
+        assert!(first > second);
+        let cell = |node: NodeRef, attr: &str| SnapshotCell {
+            node,
+            attr: attr.into(),
+            lsn: 1,
+            value: icelatte_core::value::Value::I64(1),
+        };
+        let view = DecodedSnapshot {
+            epoch: 9,
+            nodes: vec![node(first), node(second)],
+            edges: Vec::new(),
+            scalars: vec![
+                cell(second, "zeta"),
+                cell(first, "title"),
+                cell(first, "amount"),
+            ],
+            vectors: vec![
+                SnapshotVector {
+                    node: second,
+                    attr: "log".into(),
+                    count: 3,
+                    first_k: 0,
+                    last_k: 2,
+                },
+                SnapshotVector {
+                    node: first,
+                    attr: "aaa".into(),
+                    count: 1,
+                    first_k: 5,
+                    last_k: 5,
+                },
+            ],
+        };
+        let rows = cell_rows(&view);
+        let said: Vec<(&str, &str, bool)> = rows
+            .iter()
+            .map(|((node, attr), cell)| {
+                let name = if *node == first { "first" } else { "second" };
+                (name, attr.as_str(), cell.is_some())
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("first", "aaa", false),
+                ("first", "amount", true),
+                ("first", "title", true),
+                ("second", "log", false),
+                ("second", "zeta", true),
+            ],
+            "by the node's row, then the attribute's key"
+        );
+    }
 }

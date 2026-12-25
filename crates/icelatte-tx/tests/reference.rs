@@ -1,16 +1,19 @@
-//! T-430.24 — the reference of a node (SPEC-01 §19 DEC-70 (1); SPEC-03 §9.17).
-//! A node is identified by a 128-bit reference: drawn once at its creation
-//! through an option, or supplied by the caller; read from the journal ever
-//! after. The files of a database made before the reference are refused by
-//! name, with the way out.
+//! T-430.26.1 — the reference of a node (SPEC-01 §19 DEC-70 (1), DEC-77;
+//! SPEC-03 §9.17). A node is identified by a 128-bit reference the kernel
+//! draws once, at the node's creation, from a source of its own: the
+//! operating system's, or a seeded one through an option, as the clock is an
+//! option. No surface takes a reference for a new node; it is read from the
+//! journal ever after. The files of a database made before the reference are
+//! refused by name, with the way out.
 
 mod common;
 
 use common::{key, options, subject};
 use icelatte_core::ids::{NodeId, NodeRef};
-use icelatte_tx::state::{os_reference_source, seeded_reference_source};
-use icelatte_tx::{Command, Kernel, KernelOptions, Reply};
+use icelatte_tx::state::{ReferenceSource, os_reference_source, seeded_reference_source};
+use icelatte_tx::{Command, Kernel, KernelError, KernelOptions, Reply};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 fn reference(bits: u128) -> NodeRef {
     NodeRef::from_random_bits(bits)
@@ -30,27 +33,21 @@ fn install_fixture(kernel: &mut Kernel) {
     assert_eq!(reply, Reply::Schema { epoch: 1 });
 }
 
-fn create(
-    kernel: &mut Kernel,
-    reference: Option<NodeRef>,
-    title: &str,
-) -> Result<NodeRef, icelatte_tx::KernelError> {
-    let made = kernel.execute_slots(
-        0,
-        &subject(),
-        &Command::CreateNode {
-            reference,
-            name: None,
-            graph: key("pm"),
-            node_type: key("project"),
-            parent: None,
-            attrs: vec![(
-                key("title"),
-                icelatte_core::value::Value::str(title).expect("a title"),
-            )],
-        },
-    );
-    match made {
+fn creation(title: &str) -> Command<NodeId> {
+    Command::CreateNode {
+        name: None,
+        graph: key("pm"),
+        node_type: key("project"),
+        parent: None,
+        attrs: vec![(
+            key("title"),
+            icelatte_core::value::Value::str(title).expect("a title"),
+        )],
+    }
+}
+
+fn create(kernel: &mut Kernel, title: &str) -> Result<NodeRef, KernelError> {
+    match kernel.execute_slots(0, &subject(), &creation(title)) {
         Ok(Reply::Created(node)) => Ok(kernel.reference_of(node).expect("a reference")),
         Ok(other) => panic!("a creation answers Created, got {other:?}"),
         Err(e) => Err(e),
@@ -68,6 +65,34 @@ fn with_source(mut options: KernelOptions, seed: u64) -> KernelOptions {
     options
 }
 
+/// A source that answers what the script lists, in order, and `then` ever
+/// after.
+fn scripted(answers: Vec<Result<NodeRef, String>>, then: NodeRef) -> ReferenceSource {
+    let answers = Arc::new(Mutex::new(answers));
+    Arc::new(move |_floor| {
+        let mut answers = answers
+            .lock()
+            .map_err(|_| "the script's answers are poisoned".to_string())?;
+        if answers.is_empty() {
+            Ok(then)
+        } else {
+            answers.remove(0)
+        }
+    })
+}
+
+/// A database under the source `source`, its fixture installed; answers the
+/// LSN the fixture left and the database. The caller keeps `dir` alive for
+/// as long as the database.
+fn database(dir: &Path, source: ReferenceSource) -> (Kernel, u64) {
+    let mut options = options();
+    options.reference_source = source;
+    let mut kernel = Kernel::create(dir, 1, options).expect("create database");
+    install_fixture(&mut kernel);
+    let lsn = kernel.last_lsn();
+    (kernel, lsn)
+}
+
 /// SFT-1.4: a reference is a journaled fact. The source that drew it is an
 /// option, as the clock is — two fresh databases fed the same seed draw the
 /// same references — and replay draws nothing: a database drawn under one seed
@@ -81,7 +106,7 @@ fn a_reference_is_a_journaled_fact_whatever_the_source_drew_it() {
             Kernel::create(dir, 1, with_source(options(), 7)).expect("create database");
         install_fixture(&mut kernel);
         let made = (0..5)
-            .map(|i| create(&mut kernel, None, &format!("p{i}")).expect("a node"))
+            .map(|i| create(&mut kernel, &format!("p{i}")).expect("a node"))
             .collect::<Vec<_>>();
         let live = common::digest(kernel.state());
         kernel.close().expect("close");
@@ -119,49 +144,126 @@ fn a_reference_is_a_journaled_fact_whatever_the_source_drew_it() {
     os_reopened.close().expect("close");
 }
 
-/// A reference the caller supplies is taken as it is; one a node holds is
-/// refused by name, and nothing is journaled; the nil UUID and another
-/// layout's are not references (SPEC-02 §12.64 (e)).
+/// DEC-77 (2): the kernel draws, and draws again. A drawn reference that a
+/// node holds — alive or deleted — is given to no second node. A source that
+/// answers nothing, or that answers what is not a reference, fails inside the
+/// kernel: `INTERNAL`, nothing journaled, and the database goes on.
 #[test]
-fn a_reference_supplied_twice_is_already_exists_and_a_non_reference_is_refused() {
-    let dir = common::test_dir("reference-twice");
-    let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
-    install_fixture(&mut kernel);
-    let held = create(&mut kernel, Some(reference(42)), "first").expect("taken");
-    assert_eq!(held, reference(42));
-    let lsn = kernel.last_lsn();
-    let refused = create(&mut kernel, Some(reference(42)), "second")
-        .expect_err("a reference is given to one node");
-    assert_eq!(
-        refused.code,
-        icelatte_tx::codes::ALREADY_EXISTS,
-        "{refused}"
+fn a_draw_that_repeats_a_held_reference_is_drawn_again_and_a_bad_source_fails_inside() {
+    const FIRST: u128 = 1_000;
+    const SECOND: u128 = 2_000;
+    // The script: a reference of its own, then the one the first node holds
+    // — drawn again — then a second of its own, and that one ever after.
+    let dir = common::test_dir("reference-drawn-again");
+    let (mut kernel, _) = database(
+        &dir,
+        scripted(
+            vec![
+                Ok(reference(FIRST)),
+                Ok(reference(FIRST)),
+                Ok(reference(SECOND)),
+            ],
+            reference(SECOND),
+        ),
     );
+    let first = create(&mut kernel, "first").expect("a node");
+    assert_eq!(first, reference(FIRST));
+    let second = create(&mut kernel, "second").expect("a node");
+    assert_eq!(
+        second,
+        reference(SECOND),
+        "a reference the first node holds was drawn again"
+    );
+    assert_eq!(nodes(&kernel), [first, second]);
+    // From here the source answers the second node's reference only: four
+    // draws, four times a held reference.
+    let lsn = kernel.last_lsn();
+    let refused = create(&mut kernel, "third").expect_err("the source repeats a held reference");
+    assert_eq!(refused.code, icelatte_tx::codes::INTERNAL, "{refused}");
     assert!(
-        refused.detail.contains(&held.text()),
-        "the refusal names the holder: {refused}"
+        refused.detail.contains("four times"),
+        "the failure says what the source did: {refused}"
     );
     assert_eq!(kernel.last_lsn(), lsn, "nothing is journaled");
-    assert_eq!(
-        kernel.state().arrays().len(),
-        1,
-        "the refused creation made no node"
-    );
+    assert_eq!(kernel.state().arrays().len(), 2, "no node was made");
 
-    for not_a_reference in [NodeRef::NIL, NodeRef::from_u128(1)] {
-        let refused =
-            create(&mut kernel, Some(not_a_reference), "never").expect_err("not a reference");
-        assert_eq!(
-            refused.code,
-            icelatte_tx::codes::INVALID_KEY,
-            "{not_a_reference}: {refused}"
-        );
-    }
-    assert_eq!(kernel.last_lsn(), lsn, "nothing is journaled either");
     kernel.close().expect("close");
+    // The database goes on under a source that draws.
+    let (mut reopened, _) = Kernel::open(&dir, with_source(options(), 4)).expect("reopen");
+    let next = create(&mut reopened, "after the reopen").expect("a node");
+    assert_ne!(next, first);
+    assert_ne!(next, second);
+    reopened.close().expect("close");
+
+    // A deleted node's reference is held still: it is given to no node again.
+    // The source answers the first node's reference and nothing else.
+    let dir = common::test_dir("reference-deleted-held");
+    let (mut kernel, _) = database(&dir, scripted(vec![], reference(FIRST)));
+    let first = create(&mut kernel, "first").expect("a node");
+    assert_eq!(first, reference(FIRST));
+    let made = kernel.last_lsn();
+    kernel
+        .execute_slots(
+            0,
+            &subject(),
+            &Command::DeleteNode {
+                node: NodeId(0),
+                cascade: false,
+            },
+        )
+        .expect("deleted");
+    assert!(
+        kernel.state().arrays().holds_reference(&first),
+        "a deleted node's reference is held"
+    );
+    assert!(kernel.slot_of(&first).is_err(), "and names no node");
+    let deleted_at = kernel.last_lsn();
+    assert!(deleted_at > made, "the deletion was journaled");
+    let refused = create(&mut kernel, "again").expect_err("a deleted node's reference");
+    assert_eq!(refused.code, icelatte_tx::codes::INTERNAL, "{refused}");
+    assert!(
+        refused.detail.contains("four times"),
+        "the failure says what the source did: {refused}"
+    );
+    assert_eq!(kernel.last_lsn(), deleted_at, "nothing more was journaled");
+    assert_eq!(kernel.state().arrays().len(), 1, "no node was made");
+    kernel.close().expect("close");
+
+    // A source that answers nothing, or what is not a reference.
+    let not_a_source = [
+        (
+            scripted(vec![], NodeRef::NIL),
+            "which is not a reference",
+            "00000000-0000-0000-0000-000000000000",
+        ),
+        (
+            scripted(vec![], NodeRef::from_u128(1)),
+            "which is not a reference",
+            "00000000-0000-0000-0000-000000000001",
+        ),
+        (
+            Arc::new(|_floor| Err("the entropy device is closed".to_string())) as ReferenceSource,
+            "answered no reference",
+            "the entropy device is closed",
+        ),
+    ];
+    for (source, said, named) in not_a_source {
+        let dir = common::test_dir("reference-no-source");
+        let (mut kernel, lsn) = database(&dir, source);
+        let refused = create(&mut kernel, "never").expect_err("the source answers nothing");
+        assert_eq!(refused.code, icelatte_tx::codes::INTERNAL, "{refused}");
+        assert!(
+            refused.detail.contains(said) && refused.detail.contains(named),
+            "the failure names what the source answered: {refused}"
+        );
+        assert_eq!(kernel.last_lsn(), lsn, "nothing is journaled");
+        assert_eq!(kernel.state().arrays().len(), 0, "no node was made");
+        kernel.close().expect("close");
+    }
 }
 
-/// Replay, checkpoint, reopen and a backup round trip keep every reference.
+/// Replay, checkpoint, reopen and a backup round trip keep every reference;
+/// a creation after the reopen draws on from where the database is.
 #[test]
 fn replay_checkpoint_reopen_and_a_backup_round_trip_keep_every_reference() {
     let dir = common::test_dir("reference-kept");
@@ -171,15 +273,11 @@ fn replay_checkpoint_reopen_and_a_backup_round_trip_keep_every_reference() {
     install_fixture(&mut kernel);
     let mut made = Vec::new();
     for i in 0..6 {
-        // Half supplied, half drawn: both are facts once journaled.
-        let supplied = (i % 2 == 0).then(|| reference(100 + u128::from(i as u32)));
-        made.push(create(&mut kernel, supplied, &format!("p{i}")).expect("a node"));
+        made.push(create(&mut kernel, &format!("p{i}")).expect("a node"));
     }
     kernel.checkpoint().expect("checkpoint");
     for i in 6..9 {
-        made.push(
-            create(&mut kernel, None, &format!("p{i}")).expect("a node after the checkpoint"),
-        );
+        made.push(create(&mut kernel, &format!("p{i}")).expect("a node after the checkpoint"));
     }
     let live = common::digest(kernel.state());
     kernel.close().expect("close");
@@ -189,19 +287,18 @@ fn replay_checkpoint_reopen_and_a_backup_round_trip_keep_every_reference() {
     let manifest = icelatte_storage::backup::verify_dir(&export).expect("the export verifies");
     icelatte_storage::backup::copy_verified(&export, &manifest, &restored).expect("the restore");
 
+    // The view is rebuilt from the records, and a fresh source under another
+    // seed starts at the floor — past every reference drawn before.
     let (mut reopened, _) =
         Kernel::open(&dir, with_source(options(), 99)).expect("reopen under another seed");
     assert_eq!(nodes(&reopened), made, "replay keeps every reference");
     assert_eq!(common::digest(reopened.state()), live, "and the state");
-    // The view is rebuilt from the records: a reference a node holds is
-    // still refused, and a creation under the other seed goes on from there.
-    let refused = create(&mut reopened, Some(made[0]), "twice").expect_err("held");
+    let next = create(&mut reopened, "after the reopen").expect("a node");
     assert_eq!(
-        refused.code,
-        icelatte_tx::codes::ALREADY_EXISTS,
-        "{refused}"
+        next,
+        seeded_reference_source(99)(made.len() as u64).expect("a reference"),
+        "a fresh source draws at the floor it is given"
     );
-    let next = create(&mut reopened, None, "after the reopen").expect("a node");
     assert!(made.iter().all(|r| *r != next), "a reference of its own");
     assert_eq!(nodes(&reopened), [made.clone(), vec![next]].concat());
     reopened.close().expect("close");
@@ -209,12 +306,8 @@ fn replay_checkpoint_reopen_and_a_backup_round_trip_keep_every_reference() {
     let (mut back, _) = Kernel::open(&restored, options()).expect("open the restored copy");
     assert_eq!(nodes(&back), made, "the round trip keeps every reference");
     assert_eq!(common::digest(back.state()), live, "and the state");
-    let refused = create(&mut back, Some(made[1]), "twice").expect_err("held");
-    assert_eq!(
-        refused.code,
-        icelatte_tx::codes::ALREADY_EXISTS,
-        "{refused}"
-    );
+    let next = create(&mut back, "after the restore").expect("a node");
+    assert!(made.iter().all(|r| *r != next), "a reference of its own");
     back.close().expect("close");
 }
 
@@ -226,7 +319,7 @@ fn a_database_made_before_the_reference_is_refused_by_name() {
     let dir = common::test_dir("reference-former");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     install_fixture(&mut kernel);
-    create(&mut kernel, None, "p").expect("a node");
+    create(&mut kernel, "p").expect("a node");
     kernel.close().expect("close");
     let manifest = dir.join("MANIFEST");
     let text = std::fs::read_to_string(&manifest).expect("the MANIFEST");
@@ -261,44 +354,211 @@ fn a_database_made_before_the_reference_is_refused_by_name() {
     );
 }
 
-/// The operating system's source draws a version 4 reference every time,
-/// never the same one twice; a seeded one answers from the seed and the
-/// position alone, its positions counting up with its draws.
-#[test]
-fn the_sources_answer_a_version_four_reference() {
-    let draw = os_reference_source();
-    let mut seen = std::collections::BTreeSet::new();
-    for floor in 0..64 {
-        let drawn = draw(floor).expect("the operating system answers");
-        assert!(drawn.is_version4() && !drawn.is_nil(), "{drawn}");
-        assert!(seen.insert(drawn), "drawn twice: {drawn}");
-    }
-    // The seeded source: a function of the seed and the position — one
-    // source draws each position once, counting up from the floor it is
-    // given; a fresh source under the same seed draws the first again.
-    let first = seeded_reference_source(9)(0).expect("a reference");
-    assert!(first.is_version4());
-    let seeded = seeded_reference_source(9);
-    let drawn: Vec<NodeRef> = (0..256).map(|_| seeded(0).expect("a reference")).collect();
-    assert_eq!(drawn[0], first, "the first draw is at the first position");
+/// SGT-3.5: how many draws one run looks at.
+const DRAWN: usize = 8192;
+
+/// SGT-3.5: a run of the generator's draws, read as a database reads them.
+/// Every reference is 16 bytes and prints as the text form of RFC 9562,
+/// version 4, never the nil UUID; no draw repeats one; the 122 random bits
+/// are set half the times each — no bias a run of thousands can see (six
+/// standard deviations) — and the six fixed bits are what version 4's layout
+/// says, in every draw.
+fn assert_a_well_drawn_run(name: &str, drawn: &[NodeRef]) {
+    assert_eq!(drawn.len(), DRAWN, "{name}: the run's size");
     let unique = drawn.iter().collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(unique.len(), drawn.len(), "no draw repeats a reference");
     assert_eq!(
-        seeded_reference_source(9)(0).expect("a reference"),
-        first,
-        "a fresh source, the same seed, the same first reference"
+        unique.len(),
+        drawn.len(),
+        "{name}: no draw repeats a reference"
     );
-    // The floor is where a database has got to: a fresh source under the
-    // same seed starts there — past every reference drawn before.
-    let resumed = seeded_reference_source(9)(drawn.len() as u64).expect("a reference");
-    assert!(
-        !drawn.contains(&resumed) && resumed.is_version4(),
-        "past the draws of the first source: {resumed}"
+    for r in drawn {
+        assert!(r.is_version4() && !r.is_nil(), "{name}: {r}");
+        let text = r.text();
+        assert_eq!(text.len(), 36, "{name}: {text}");
+        assert_eq!(
+            NodeRef::parse_text(&text),
+            Some(*r),
+            "{name}: {text} reads back"
+        );
+        assert!(
+            text.chars()
+                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c) || c == '-'),
+            "{name}: {text} is lower case"
+        );
+    }
+    let n = drawn.len();
+    let six_sigmas = 6.0 * (n as f64).sqrt() / 2.0;
+    for bit in 0..128 {
+        let ones = drawn
+            .iter()
+            .filter(|r| (r.as_u128() >> bit) & 1 == 1)
+            .count();
+        let set = match bit {
+            // The variant's two high bits are `10` (bits 63 and 62), the
+            // version nibble `0100` (bits 79..76).
+            63 | 78 => ones == n,
+            62 | 76 | 77 | 79 => ones == 0,
+            _ => {
+                assert!(
+                    (ones as f64 - n as f64 / 2.0).abs() <= six_sigmas,
+                    "{name}: bit {bit} is set in {ones} of {n} draws"
+                );
+                true
+            }
+        };
+        assert!(set, "{name}: bit {bit} is set in {ones} of {n} draws");
+    }
+}
+
+/// SGT-3.5, DEC-77 (3) — the generator is the tested thing. The operating
+/// system's source: thousands of draws, each a version 4 reference of its
+/// own, with no bias a run can see. The seeded source the determinism oracle
+/// feeds: the same reading for every seed; a function of the seed and the
+/// position — the same on every machine, pinned by one draw — and never
+/// below the floor it is given.
+#[test]
+fn the_generator_draws_version_four_references_with_no_bias_and_the_seeded_one_is_a_function() {
+    // The operating system's source.
+    let source = os_reference_source();
+    let os: Vec<NodeRef> = (0..DRAWN)
+        .map(|_| source(0).expect("the operating system answers"))
+        .collect();
+    assert_a_well_drawn_run("the operating system's source", &os);
+
+    for seed in [0u64, 1, 7, 9, u64::MAX] {
+        // One source, drawing from the first position.
+        let source = seeded_reference_source(seed);
+        let run: Vec<NodeRef> = (0..DRAWN)
+            .map(|_| source(0).expect("a reference"))
+            .collect();
+        assert_a_well_drawn_run(&format!("seed {seed}"), &run);
+        // A function of the seed and the position: a fresh source asked at a
+        // floor answers what the run drew at that position.
+        for position in [0usize, 1, 77, 4096, DRAWN - 1] {
+            assert_eq!(
+                seeded_reference_source(seed)(position as u64).expect("a reference"),
+                run[position],
+                "seed {seed}, position {position}"
+            );
+        }
+        // Never below the floor: a source asked at one floor after another
+        // goes on from the higher.
+        // Never below the floor: asked at one floor after another, a source
+        // goes on from the higher.
+        let late = seeded_reference_source(seed);
+        for floor in [500u64, 501, 900, 5_000] {
+            assert_eq!(
+                late(floor).expect("a reference"),
+                run[floor as usize],
+                "seed {seed}, floor {floor}"
+            );
+        }
+        // A source that has drawn stays ahead of a floor below where it has
+        // got to.
+        let ahead = seeded_reference_source(seed);
+        assert_eq!(ahead(600).expect("a reference"), run[600]);
+        assert_eq!(ahead(0).expect("a reference"), run[601]);
+        assert_eq!(ahead(605).expect("a reference"), run[605]);
+        assert_eq!(ahead(603).expect("a reference"), run[606]);
+    }
+    // Another seed, another reference — and the same one on every machine
+    // and in every build: the first two draws of seed 9, and the first of
+    // seed 21, pinned.
+    assert_eq!(
+        seeded_reference_source(9)(0).expect("a reference").text(),
+        "c02d8a5e-87af-4a62-aeaf-52febe706064"
+    );
+    assert_eq!(
+        seeded_reference_source(9)(1).expect("a reference").text(),
+        "43ec2be5-44b5-49b6-802d-8a5e87afea62"
+    );
+    assert_eq!(
+        seeded_reference_source(21)(0).expect("a reference").text(),
+        "ea4fff29-25fe-45bf-86ca-0a95b7e825c7"
     );
     assert_ne!(
-        seeded_reference_source(10)(0).expect("a reference"),
-        first,
-        "another seed, another reference"
+        seeded_reference_source(0)(0).expect("a reference"),
+        seeded_reference_source(1)(0).expect("a reference")
+    );
+}
+
+/// SGT-3.5: thousands of creations, from several writers — no two nodes
+/// share a reference, the reference names its node and no other, and replay
+/// keeps every one. Under the operating system's source the draws are the
+/// machine's; under a seeded one the same commands from the same writers in
+/// the same order draw the same references in two databases (SFT-1.4).
+#[test]
+fn thousands_of_creations_from_several_writers_never_share_a_reference() {
+    const WRITERS: u64 = 4;
+    const ROUNDS: u64 = 600;
+    let run = |dir: &Path, options: KernelOptions| -> (Vec<NodeRef>, String) {
+        let mut kernel = Kernel::create(dir, 1, options).expect("create database");
+        install_fixture(&mut kernel);
+        let mut made = Vec::new();
+        for round in 0..ROUNDS {
+            for writer in 0..WRITERS {
+                let node = kernel
+                    .execute_slots(writer, &subject(), &creation(&format!("p{round}-{writer}")))
+                    .expect("a creation");
+                match node {
+                    Reply::Created(node) => {
+                        made.push(kernel.reference_of(node).expect("a reference"))
+                    }
+                    other => panic!("a creation answers Created, got {other:?}"),
+                }
+            }
+        }
+        let live = common::digest(kernel.state());
+        kernel.close().expect("close");
+        (made, live)
+    };
+    let check = |made: &[NodeRef], kernel: &Kernel| {
+        let unique = made.iter().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(unique.len(), made.len(), "no two nodes share a reference");
+        assert!(
+            made.iter().all(|r| r.is_version4()),
+            "every one a reference"
+        );
+        for (slot, reference) in made.iter().enumerate() {
+            assert_eq!(
+                kernel
+                    .slot_of(reference)
+                    .expect("the reference names its node"),
+                NodeId(slot as u32),
+                "and no other"
+            );
+        }
+        assert_eq!(nodes(kernel), made, "the slots in the order of creation");
+    };
+
+    // The operating system's source: the draws are the machine's own.
+    let dir = common::test_dir("reference-writers");
+    let (made, live) = run(&dir, options());
+    let (opened, _) = Kernel::open(&dir, options()).expect("reopen");
+    check(&made, &opened);
+    opened.close().expect("close");
+    let (reopened, _) = Kernel::open(&dir, with_source(options(), 50)).expect("reopen");
+    assert_eq!(nodes(&reopened), made, "replay keeps every reference");
+    assert_eq!(common::digest(reopened.state()), live, "and the state");
+    reopened.close().expect("close");
+
+    // A seeded source: two databases, one sequence of commands — one
+    // sequence of references.
+    let (a_made, a_live) = run(
+        &common::test_dir("reference-writers-a"),
+        with_source(options(), 21),
+    );
+    let (b_made, b_live) = run(
+        &common::test_dir("reference-writers-b"),
+        with_source(options(), 21),
+    );
+    assert_eq!(a_made, b_made, "the same seed: the same references");
+    assert_eq!(a_live, b_live, "the same seed: one state");
+    assert_ne!(a_made, made, "another source, other references");
+    assert_eq!(
+        a_made[(WRITERS * ROUNDS - 1) as usize],
+        seeded_reference_source(21)(WRITERS * ROUNDS - 1).expect("a reference"),
+        "the positions count one per creation, whoever the writer"
     );
 }
 
@@ -313,18 +573,7 @@ fn a_rolled_back_creation_makes_the_next_one_draw_its_own_reference() {
             Kernel::create(dir, 1, with_source(options(), 11)).expect("create database");
         install_fixture(&mut kernel);
         kernel.begin_txn(7).expect("begin");
-        let rolled = match kernel.execute_slots(
-            7,
-            &subject(),
-            &Command::CreateNode {
-                reference: None,
-                name: None,
-                graph: key("pm"),
-                node_type: key("project"),
-                parent: None,
-                attrs: vec![],
-            },
-        ) {
+        let rolled = match kernel.execute_slots(7, &subject(), &creation("rolled back")) {
             Ok(Reply::Created(node)) => kernel
                 .read_state(7)
                 .reference_of(node)
@@ -336,8 +585,8 @@ fn a_rolled_back_creation_makes_the_next_one_draw_its_own_reference() {
             kernel.slot_of(&rolled).is_err(),
             "the rollback left no node under the reference"
         );
-        let after = create(&mut kernel, None, "after the rollback").expect("drawn again");
-        let third = create(&mut kernel, None, "and again").expect("drawn a third time");
+        let after = create(&mut kernel, "after the rollback").expect("drawn again");
+        let third = create(&mut kernel, "and again").expect("drawn a third time");
         kernel.close().expect("close");
         (rolled, after, third)
     };
@@ -353,21 +602,20 @@ fn a_rolled_back_creation_makes_the_next_one_draw_its_own_reference() {
     );
 }
 
-/// The reference of a node the engine creates — a spawn — is derived from
-/// its parent's, in version 4's layout, and is never one a creation holds
+/// The reference of a node the engine creates — a spawn — is the engine's
+/// own derivation, in version 4's layout, and is never one a creation holds
 /// (SPEC-03 §9.17 (e); SPEC-01 §19 DEC-70 (1)).
 #[test]
 fn a_spawns_reference_is_derived_and_of_version_four() {
     let dir = common::test_dir("reference-spawn");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     install_fixture(&mut kernel);
-    let project = create(&mut kernel, None, "p").expect("a project");
+    let project = create(&mut kernel, "p").expect("a project");
     let task = kernel
         .execute(
             0,
             &subject(),
             &Command::CreateNode {
-                reference: None,
                 name: None,
                 graph: key("pm"),
                 node_type: key("task"),
@@ -415,7 +663,7 @@ fn a_deleted_nodes_reference_names_no_node() {
     let dir = common::test_dir("reference-deleted");
     let mut kernel = Kernel::create(&dir, 1, options()).expect("create database");
     install_fixture(&mut kernel);
-    let gone = create(&mut kernel, Some(reference(600)), "gone").expect("a node");
+    let gone = create(&mut kernel, "gone").expect("a node");
     let spent = kernel.state().arrays().len();
     kernel
         .execute(
@@ -448,7 +696,7 @@ fn a_deleted_nodes_reference_names_no_node() {
         .expect_err("no node to read");
     assert_eq!(read.code, icelatte_tx::codes::NOT_FOUND, "{read}");
     // The slot is spent: the next creation takes the one after it.
-    create(&mut kernel, None, "next").expect("a node");
+    create(&mut kernel, "next").expect("a node");
     assert_eq!(kernel.state().arrays().len(), spent + 1);
     kernel.close().expect("close");
 }

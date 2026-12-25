@@ -20,8 +20,10 @@ pub mod address_book {
     /// kernel names the node), `RENAME_NODE`'s, and a reply's beside the
     /// reference.
     pub const NAME: u16 = 0x01C0;
-    /// 16 bytes — `CREATE_NODE`'s optional `reference`: the caller's.
-    pub const REFERENCE: u16 = 0x01C1;
+    /// Retired (SPEC-02 §12.64 (e), §12.65; DEC-77): the number stays out
+    /// of use, and `CREATE_NODE` refuses it by name — a reference is the
+    /// kernel's to draw, and no frame carries one for a new node.
+    pub const RETIRED_REFERENCE: u16 = 0x01C1;
     /// `string` — `SET_ALIAS`'s alias.
     pub const ALIAS: u16 = 0x01C2;
     /// `string` — a reply's: the path of the node it names.

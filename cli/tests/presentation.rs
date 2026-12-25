@@ -4,6 +4,10 @@
 //! the terminal's size (W1); and the piped answer unchanged, laid out as ever
 //! (W2, the machine twin). Each transcript is kept with the test's evidence.
 
+#[path = "support/references.rs"]
+mod references;
+use references::is_reference;
+
 use icelatte_tests::evidence;
 use icelatte_tests::pty::Pty;
 use std::path::{Path, PathBuf};
@@ -66,11 +70,8 @@ fn short_schema(host_dir: &Path, quickstart: &Path) -> PathBuf {
     short
 }
 
-/// The reference of the node a test calls `k`: a UUID in version 4's layout
-/// whose random bits are `k` (SPEC-01 §19 DEC-70 (1)).
-fn reference(k: u64) -> String {
-    icelatte_core::ids::NodeRef::from_random_bits(u128::from(k)).text()
-}
+/// A reference no node was ever given.
+const R_MISSING: &str = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 
 fn plan_args(host_dir: &Path, schema: &Path, extra: &[&str]) -> Vec<String> {
     let mut args: Vec<String> = extra.iter().map(|w| (*w).to_string()).collect();
@@ -289,19 +290,20 @@ fn an_empty_history_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
         "in".to_string(),
         "graph".to_string(),
         "pm".to_string(),
-        "with".to_string(),
-        "reference".to_string(),
-        reference(0),
         "set".to_string(),
         "title".to_string(),
         "P".to_string(),
     ]);
     let (code, out, err) = run_piped(&create);
-    assert_eq!(
-        (code, out.as_str()),
-        (0, format!("node  {}\n", reference(0)).as_str()),
-        "a node to have a history, answered by its reference: {err}"
-    );
+    assert_eq!(code, 0, "a node to have a history: {err}");
+    // The creation answers the reference the kernel drew (DEC-77).
+    let node = out
+        .strip_prefix("node")
+        .map(str::trim)
+        .filter(|text| is_reference(text))
+        .unwrap_or_else(|| panic!("answered by its reference: {out:?}"))
+        .to_string();
+    assert_eq!(out, format!("node  {node}\n"));
     let history = |args: &[&str]| -> Vec<String> {
         let mut argv: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
         argv.extend([
@@ -315,7 +317,7 @@ fn an_empty_history_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
             KEY.to_string(),
             "history".to_string(),
             "of".to_string(),
-            reference(0),
+            "/pm/n1".to_string(),
             "from".to_string(),
             "1000000".to_string(),
         ]);
@@ -340,10 +342,10 @@ fn an_empty_history_names_its_columns_on_a_terminal_and_is_nothing_on_a_pipe() {
     // A node that is not there: refused by name, on a pipe and on a terminal.
     let mut missing = history(&[]);
     let at = missing.len() - 3;
-    missing[at] = reference(999);
+    missing[at] = R_MISSING.to_string();
     let (code, out, err) = run_piped(&missing);
     assert_eq!((code, out.as_str()), (1, ""), "{err}");
-    let said = format!("no node has the reference {}", reference(999));
+    let said = format!("no node has the reference {R_MISSING}");
     assert!(err.contains("NOT_FOUND") && err.contains(&said), "{err}");
     let raw = on_terminal(&missing, 60, &[]);
     assert!(raw.contains(&said) && raw.contains("NOT_FOUND"), "{raw}");

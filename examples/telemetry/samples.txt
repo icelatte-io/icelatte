@@ -1,6 +1,6 @@
-# The hosts are named — `web_1` and `edge_1` — and given the references
-# `00000000-0000-4000-8000-000000000001` and `00000000-0000-4000-8000-000000000002`.
-create node web_1 of type host in graph ops with reference 00000000-0000-4000-8000-000000000001 set hostname 'web-1'
+# The hosts are named — `web_1` and `edge_1` — and reached again by their
+# paths; each creation answers the reference the kernel drew.
+create node web_1 of type host in graph ops set hostname 'web-1'
 append rows to /ops/web_1 in samples rows ( ( cpu 0.12, mem_mib 40 ), ( cpu 0.30, mem_mib 44 ), ( cpu 0.05, mem_mib 41, errors 1 ) )
 read node /ops/web_1
 cursor of column cpu
@@ -11,6 +11,6 @@ cursor of column cpu with kernel aggregate avg
 cursor of column errors with kernel aggregate sum
 append cells to /ops/web_1 cpu values ( 0.9, 0.7 )
 cursor of key type ordinal showing cpu, mem_mib where cpu from 0.1 to 0.5
-create node edge_1 of type probe in graph ops with reference 00000000-0000-4000-8000-000000000002 set hostname 'edge-1'
+create node edge_1 of type probe in graph ops set hostname 'edge-1'
 append cells to /ops/edge_1 latency_ms for keys ( 1000000, 1500000, 2000000 ) values ( 42, 55, 38 )
 cursor of column latency_ms

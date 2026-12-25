@@ -66,7 +66,6 @@ fn a_forked_child_is_refused_at_every_entry_and_the_parents_journal_is_unchanged
         .expect("install schema");
     let who = subject();
     let node = || Command::CreateNode {
-        reference: None,
         name: None,
         graph: key("pm"),
         node_type: key("project"),

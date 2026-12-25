@@ -116,7 +116,6 @@ fn named(kernel: &mut Kernel, count: usize) {
                 0,
                 &subject(),
                 &Command::CreateNode {
-                    reference: None,
                     name: None,
                     graph: key("g"),
                     node_type: key("thing"),

@@ -51,10 +51,10 @@ Every slot is introduced by a word — `of type`, `in graph`, `under`, `with ali
 A line that misses a value, carries an unknown word or repeats a slot is a usage error (exit status 2) that names the slot:
 
 ```text
-icelatte-cli: `of type <type>` needs a value — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [with reference <uuid>] [set <assignment> {, <assignment>}]
+icelatte-cli: `of type <type>` needs a value — the sentence is: create node <name> of type <type> [under <address>] [in graph <graph>] [with alias <alias>] [set <assignment> {, <assignment>}]
 ```
 
-**A node's address.** A node is named by its *reference* — a UUID in the layout of version 4, drawn by the kernel at the creation and printed by it, or given to it `with reference` — or reached again by `@<alias>`, by an absolute path (`/pm/projects/alpha`), or by a relative one read against the session context's base: `.` is the base, `..` its parent, a bare name a child of the base. In a script and in the shell `context` reads and sets the base; a one-shot command begins with the context empty, and under the database's root a relative path begins with a graph's key.
+**A node's address.** A node is named by its *reference* — a UUID in the layout of version 4, drawn by the kernel at the creation and printed by it, and by nothing else given — or reached again by `@<alias>`, by an absolute path (`/pm/projects/alpha`), or by a relative one read against the session context's base: `.` is the base, `..` its parent, a bare name a child of the base. In a script and in the shell `context` reads and sets the base; a one-shot command begins with the context empty, and under the database's root a relative path begins with a graph's key.
 
 **Help and completion come from the grammar.** `help <command>` — and `<command> --help` — prints the sentence with its slots, an address, a value and one example. In the shell, Tab completes a verb, then its introducers, then a value by its slot: a graph's, a node type's, an attribute's, a set's, a state's, a role's, a transition's or a key type's key out of the catalog.
 
@@ -134,7 +134,7 @@ Every cursor is one ascending sequence of `(node, key)`. A column cursor narrows
 
 ## Output and values
 
-Data goes to standard output, diagnostics to standard error. A value is parsed against its attribute's declared type — `true`, `42`, `1.5`, `12.34`, text as written, `0x…` bytes, an RFC 3339 timestamp, `1h30m`, `node:<reference>`, an enum value, or `{ f0 = 1, f1 = "x" }` for a record — so the same word means what its attribute says.
+Data goes to standard output, diagnostics to standard error. A value is parsed against its attribute's declared type — `true`, `42`, `1.5`, `12.34`, text as written, `0x…` bytes, an RFC 3339 timestamp, `1h30m`, `node:<address>`, an enum value, or `{ f0 = 1, f1 = "x" }` for a record — so the same word means what its attribute says.
 
 **On a terminal, an answer is laid out for the terminal's width** — `COLUMNS` when it is set, else the terminal's own size. A table wider than the terminal is wrapped column by column, its headers never broken; one whose headers do not fit becomes one block per record. `plan schema` is one card per operation: what it does, its verdict, what it uses and the way out of a refusal. A refusal prints what is wrong on the first line and the detail on the next. A node's reference is shown with its path and its alias beside it where they exist — `@backlog /pm/projects/alpha <reference>` — in every answer that shows one; the tool reads them itself, and a command asked for nothing of them. The shell reads the width again before each answer, and draws the line being edited again when the terminal is resized. In a pipe, in a file and in JSON nothing is ever wrapped or rearranged: those answers are what a script reads, and they do not change.
 

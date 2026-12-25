@@ -7,7 +7,9 @@
 //! is grant-checked, and each of its commands journals its AUTHZ allow record
 //! after the facts. The two legs therefore never share one journal, and the
 //! test says where that shows: the ACKs of the writes are compared field for
-//! field on two copies of one database, on the fields that name no LSN; and
+//! field on two copies of one database, on the fields that name no LSN — and
+//! with the references each copy drew for the same creation standing for one
+//! another, since a reference is the kernel's to draw (DEC-77); and
 //! then ONE database is read by both — by the wire while it is served, by the
 //! tool once the listener has stopped — where every field is equal, the LSNs
 //! among them: `status`, `read-node`, `snapshot`, a column cursor's pages, a
@@ -16,6 +18,10 @@
 //! The tool's leg is a script: one open, one session — as a served session
 //! is — so what is counted "since open" (`rebuilds`, the index's hits and
 //! scans) is counted alike.
+
+#[path = "support/references.rs"]
+mod references;
+use references::{is_reference, references, translate};
 
 use arrow::array::AsArray;
 use arrow::array::types::{Float64Type, Int64Type, UInt8Type, UInt32Type, UInt64Type};
@@ -78,26 +84,26 @@ role create operator read-subtree write-structure write-attribute invoke-action 
 ";
 
 /// The writes and the ops, once each: the tool runs them as one script on
-/// its copy, the client sends them in this order on the served one. Every
-/// creation supplies its reference (SPEC-02 §12.65), the same on both copies:
-/// creation 0 the project · 1 a · 2 b · 3 c · the spawned subtask's is derived
-/// from its parent's · creation 5 d.
-const WORK: &str = r#"create node n1 of type project in graph pm with reference 00000000-0000-4000-8000-000000000000 set title P
-create node n2 of type task under 00000000-0000-4000-8000-000000000000 in graph pm with reference 00000000-0000-4000-8000-000000000001 set title a
-create node n3 of type task under 00000000-0000-4000-8000-000000000000 in graph pm with reference 00000000-0000-4000-8000-000000000002 set title b
-create node n4 of type task under 00000000-0000-4000-8000-000000000000 in graph pm with reference 00000000-0000-4000-8000-000000000003 set title c
-set node 00000000-0000-4000-8000-000000000002 amount 5
-append rows to 00000000-0000-4000-8000-000000000002 in task_table rows ( ( log 100 , reading 0.5 ) , ( 1 , log 101 ) )
-append cells to 00000000-0000-4000-8000-000000000001 log values ( 1 , 2 , 3 )
-append rows to 00000000-0000-4000-8000-000000000003 in task_table rows ( ( 2 , log 7 ) )
-fire start on 00000000-0000-4000-8000-000000000002
-fire spawn_sub on 00000000-0000-4000-8000-000000000001
-link 00000000-0000-4000-8000-000000000000 to 00000000-0000-4000-8000-000000000001 as xor
-link 00000000-0000-4000-8000-000000000000 to 00000000-0000-4000-8000-000000000002 as xor
-fire win on 00000000-0000-4000-8000-000000000001
+/// its copy, the client sends them in this order on the served one. The
+/// nodes are named by their paths — a reference is the kernel's to draw
+/// (DEC-77), and each copy draws its own: creation 0 the project · 1 a ·
+/// 2 b · 3 c · 5 d; the spawned subtask's is derived from its parent's.
+const WORK: &str = r#"create node n1 of type project in graph pm set title P
+create node n2 of type task under /pm/n1 in graph pm set title a
+create node n3 of type task under /pm/n1 in graph pm set title b
+create node n4 of type task under /pm/n1 in graph pm set title c
+set node /pm/n1/n3 amount 5
+append rows to /pm/n1/n3 in task_table rows ( ( log 100 , reading 0.5 ) , ( 1 , log 101 ) )
+append cells to /pm/n1/n2 log values ( 1 , 2 , 3 )
+append rows to /pm/n1/n4 in task_table rows ( ( 2 , log 7 ) )
+fire start on /pm/n1/n3
+fire spawn_sub on /pm/n1/n2
+link /pm/n1 to /pm/n1/n2 as xor
+link /pm/n1 to /pm/n1/n3 as xor
+fire win on /pm/n1/n2
 advance time to 10000
-create node n5 of type task under 00000000-0000-4000-8000-000000000000 in graph pm with reference 00000000-0000-4000-8000-000000000005 set title d
-fire start on 00000000-0000-4000-8000-000000000005
+create node n5 of type task under /pm/n1 in graph pm set title d
+fire start on /pm/n1/n5
 advance time to 100000
 reindex
 reindex
@@ -105,11 +111,13 @@ status
 checkpoint
 "#;
 
+/// The reads, on the served copy once the listener has stopped: `{second}`
+/// is the reference the served copy drew for `b`, which only it knows.
 const READS: &str = r#"cursor of column log
 cursor of key type ordinal showing log , reading
 cursor of column title of type task in state failed
 status
-read node 00000000-0000-4000-8000-000000000002
+read node {second}
 snapshot
 "#;
 
@@ -380,12 +388,6 @@ fn node_at(batch: &RecordBatch, column: usize, row: usize) -> String {
     icelatte_wire::handle::decode_reference(batch.column(column).as_fixed_size_binary().value(row))
         .expect("a reference")
         .text()
-}
-
-/// The reference a creation supplies — the tool's script and the client
-/// alike, so both copies name a node the same.
-fn reference(k: u32) -> icelatte_core::ids::NodeRef {
-    icelatte_core::ids::NodeRef::from_random_bits(u128::from(k))
 }
 
 fn u64_at(batch: &RecordBatch, column: usize, row: usize) -> u64 {
@@ -721,19 +723,24 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     );
 
     // The writes, step by step: the tool's record beside the client's ACK.
-    let mut said = tool_lines.into_iter();
-    let project = create(&mut session, "project", None, "P", 0);
-    assert_eq!(said.next(), Some(json!({"node": project.text()})));
-    let first = create(&mut session, "task", Some(project), "a", 1);
-    assert_eq!(said.next(), Some(json!({"node": first.text()})));
-    let second = create(&mut session, "task", Some(project), "b", 2);
-    assert_eq!(said.next(), Some(json!({"node": second.text()})));
-    let third = create(&mut session, "task", Some(project), "c", 3);
-    assert_eq!(said.next(), Some(json!({"node": third.text()})));
-    assert_eq!(
-        (project, first, second, third),
-        (reference(0), reference(1), reference(2), reference(3))
-    );
+    let mut said = Said::over(tool_lines);
+    let project = create(&mut session, "project", None, "P");
+    said.next(json!({"node": project.text()}));
+    let first = create(&mut session, "task", Some(project), "a");
+    said.next(json!({"node": first.text()}));
+    let second = create(&mut session, "task", Some(project), "b");
+    said.next(json!({"node": second.text()}));
+    let third = create(&mut session, "task", Some(project), "c");
+    said.next(json!({"node": third.text()}));
+    // Each is a reference the served copy drew: of its own, in version 4's
+    // layout (SPEC-01 §19 DEC-70 (1), DEC-77).
+    for (i, one) in [&project, &first, &second, &third].iter().enumerate() {
+        assert!(is_reference(&one.text()), "{}: {one}", one.text());
+        assert!(
+            ![&project, &first, &second, &third][..i].contains(one),
+            "{one} is a reference of its own"
+        );
+    }
 
     let ack = call(
         &mut session,
@@ -743,10 +750,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
             value: Value::I64(5),
         },
     );
-    assert_eq!(
-        said.next(),
-        Some(json!({"node": second.text(), "set": true}))
-    );
+    said.next(json!({"node": second.text(), "set": true}));
     assert_eq!(ack.node, Some(second));
 
     let ack = call(
@@ -769,10 +773,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
             ],
         },
     );
-    assert_eq!(
-        said.next(),
-        Some(json!({"node": second.text(), "first_k": 0, "count": 2}))
-    );
+    said.next(json!({"node": second.text(), "first_k": 0, "count": 2}));
     assert_eq!(
         (ack.node, ack.appended),
         (
@@ -793,10 +794,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
             cells: vec![(0, Value::I64(1)), (1, Value::I64(2)), (2, Value::I64(3))],
         },
     );
-    assert_eq!(
-        said.next(),
-        Some(json!({"node": first.text(), "set": true}))
-    );
+    said.next(json!({"node": first.text(), "set": true}));
     assert_eq!(ack.node, Some(first));
 
     // A vector no node holds a cell of at `k = 0` (ED-93).
@@ -811,10 +809,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
             }],
         },
     );
-    assert_eq!(
-        said.next(),
-        Some(json!({"node": third.text(), "first_k": 2, "count": 1}))
-    );
+    said.next(json!({"node": third.text(), "first_k": 2, "count": 1}));
     assert_eq!(
         ack.appended,
         Some(Appended {
@@ -824,12 +819,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     );
 
     let ack = action(&mut session, second, "start");
-    assert_eq!(
-        said.next(),
-        Some(
-            json!({"node": second.text(), "from": "open", "to": "running", "spawned": [], "cancelled": 0})
-        )
-    );
+    said.next(json!({"node": second.text(), "from": "open", "to": "running", "spawned": [], "cancelled": 0}));
     assert_action(&ack, second, "running", "open", &[], &[]);
 
     // A spawn's reference is derived from its parent's (SPEC-01 §19 DEC-70
@@ -840,12 +830,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
         spawned.is_version4(),
         "a spawn's reference is derived, in version 4's layout"
     );
-    assert_eq!(
-        said.next(),
-        Some(
-            json!({"node": first.text(), "from": "open", "to": "running", "spawned": [spawned.text()], "cancelled": 0})
-        )
-    );
+    said.next(json!({"node": first.text(), "from": "open", "to": "running", "spawned": [spawned.text()], "cancelled": 0}));
     assert_action(&ack, first, "running", "open", &[spawned], &[]);
 
     for (index, task) in [first, second].into_iter().enumerate() {
@@ -859,17 +844,12 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
                 guard: None,
             },
         );
-        assert_eq!(said.next(), Some(json!({"edge": index})));
+        said.next(json!({"edge": index}));
         assert_eq!(ack.edge, Some(index as u64));
     }
 
     let ack = action(&mut session, first, "win");
-    assert_eq!(
-        said.next(),
-        Some(
-            json!({"node": first.text(), "from": "running", "to": "done", "spawned": [], "cancelled": 1})
-        )
-    );
+    said.next(json!({"node": first.text(), "from": "running", "to": "done", "spawned": [], "cancelled": 1}));
     assert_action(
         &ack,
         first,
@@ -885,10 +865,7 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
 
     // An operator's word on journal time: nothing is due at 10 ms…
     let ack = call(&mut session, Request::AdvanceTime { to_us: 10_000 });
-    assert_eq!(
-        said.next(),
-        Some(json!({"to_us": 10000, "fired": 0, "firings": []}))
-    );
+    said.next(json!({"to_us": 10000, "fired": 0, "firings": []}));
     assert_eq!(
         ack.advanced,
         Some(Advanced {
@@ -898,22 +875,14 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     );
     // …and a task started at 10 ms has its deadline at 30 ms: on the way to
     // 100 ms it fires, in the word's own unit.
-    let fourth = create(&mut session, "task", Some(project), "d", 5);
-    assert_eq!(said.next(), Some(json!({"node": fourth.text()})));
-    assert_eq!(fourth, reference(5));
+    let fourth = create(&mut session, "task", Some(project), "d");
+    said.next(json!({"node": fourth.text()}));
+    assert!(is_reference(&fourth.text()) && fourth != first && fourth != second);
     let ack = action(&mut session, fourth, "start");
-    assert_eq!(
-        said.next(),
-        Some(
-            json!({"node": fourth.text(), "from": "open", "to": "running", "spawned": [], "cancelled": 0})
-        )
-    );
+    said.next(json!({"node": fourth.text(), "from": "open", "to": "running", "spawned": [], "cancelled": 0}));
     assert_action(&ack, fourth, "running", "open", &[], &[]);
     let ack = call(&mut session, Request::AdvanceTime { to_us: 100_000 });
-    assert_eq!(
-        said.next(),
-        Some(json!({"to_us": 100000, "fired": 1, "firings": [format!("{}:fail", fourth.text())]}))
-    );
+    said.next(json!({"to_us": 100000, "fired": 1, "firings": [format!("{}:fail", fourth.text())]}));
     assert_eq!(
         ack.advanced,
         Some(Advanced {
@@ -925,8 +894,8 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     // Each REINDEX is one rebuild on an open that has seen the same past.
     let client_first = session.reindex().expect("REINDEX");
     let client_second = session.reindex().expect("REINDEX");
-    let tool_first = said.next().expect("the tool's first REINDEX");
-    let tool_second = said.next().expect("the tool's second REINDEX");
+    let tool_first = said.alone("the tool's first REINDEX");
+    let tool_second = said.alone("the tool's second REINDEX");
     assert_eq!(client_first.views, 1, "one IndexDef is declared");
     assert_eq!(
         client_first.views,
@@ -958,12 +927,12 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     // STATUS before the checkpoint: each leg's own standing. The two name
     // different LSNs — the client's commands each journaled their allow
     // record — and the same everything else.
-    let tool_status = said.next().expect("the tool's STATUS");
+    let tool_status = said.alone("the tool's STATUS");
     let wire_status = session.status().expect("STATUS");
     let tool_before = tool_status.clone();
     let report = session.checkpoint().expect("CHECKPOINT");
-    let tool_report = said.next().expect("the tool's CHECKPOINT");
-    assert_eq!(said.next(), None, "the script's last record");
+    let tool_report = said.alone("the tool's CHECKPOINT");
+    said.ended("the script's last record");
     assert_eq!(tool_report["generation"], Json::from(report.generation));
     assert_eq!(tool_report["snapshot_id"], Json::from(report.snapshot_id));
     assert_eq!(tool_report["parts"], Json::from(report.parts));
@@ -1058,7 +1027,8 @@ fn every_field_the_tool_prints_is_what_the_wire_answers() {
     drop(handle.shutdown().expect("the database back"));
 
     // …and the tool reads the same database once the listener has stopped.
-    let mut tool = wire_lab.script("reads.txt", READS).into_iter();
+    let reads = READS.replace("{second}", &second.text());
+    let mut tool = wire_lab.script("reads.txt", &reads).into_iter();
     assert_eq!(
         tool.by_ref().take(wire_rows.len()).collect::<Vec<_>>(),
         wire_rows
@@ -1136,14 +1106,14 @@ fn action(
     )
 }
 
-/// A creation `k` of the script: its reference is supplied, as the tool's
-/// script supplies it.
+/// A creation of the script: the wire's leg sends what the tool's sentence
+/// says — no reference, the kernel draws it (DEC-77) — and answers the one
+/// the served copy drew.
 fn create(
     session: &mut Session<Stream>,
     node_type: &str,
     parent: Option<icelatte_core::ids::NodeRef>,
     title: &str,
-    k: u32,
 ) -> icelatte_core::ids::NodeRef {
     call(
         session,
@@ -1151,13 +1121,97 @@ fn create(
             graph: "pm".into(),
             node_type: node_type.into(),
             parent: parent.map(icelatte_client::Node::from),
-            reference: Some(reference(k)),
             name: None,
             attrs: vec![("title".into(), text(title))],
         },
     )
     .node
     .expect("the node")
+}
+
+/// The tool's records beside the wire's answers. The two copies drew their
+/// own references for the same creations (DEC-77), so a record of the
+/// tool's is read with each of its references standing for the wire's —
+/// learned where the two first speak of the nodes alike, and the same from
+/// then on: a name made of a reference with it.
+struct Said {
+    records: std::vec::IntoIter<Json>,
+    table: std::collections::BTreeMap<String, String>,
+}
+
+/// Every reference in the tool's value beside the one in the wire's, at the
+/// same place of the same shape.
+fn pair(tool: &Json, wire: &Json, pairs: &mut Vec<(String, String)>) {
+    match (tool, wire) {
+        (Json::Object(mine), Json::Object(theirs)) => {
+            assert_eq!(mine.len(), theirs.len(), "{tool} beside {wire}");
+            for (key, mine) in mine {
+                let theirs = theirs
+                    .get(key)
+                    .unwrap_or_else(|| panic!("the wire's answer has no `{key}`: {wire}"));
+                pair(mine, theirs, pairs);
+            }
+        }
+        (Json::Array(mine), Json::Array(theirs)) => {
+            assert_eq!(mine.len(), theirs.len(), "{tool} beside {wire}");
+            for (mine, theirs) in mine.iter().zip(theirs) {
+                pair(mine, theirs, pairs);
+            }
+        }
+        (Json::String(mine), Json::String(theirs)) => {
+            let (mine, theirs) = (references(mine), references(theirs));
+            assert_eq!(mine.len(), theirs.len(), "{mine:?} beside {theirs:?}");
+            pairs.extend(mine.into_iter().zip(theirs));
+        }
+        _ => {}
+    }
+}
+
+impl Said {
+    fn over(records: Vec<Json>) -> Self {
+        Self {
+            records: records.into_iter(),
+            table: std::collections::BTreeMap::new(),
+        }
+    }
+
+    /// The tool's next record beside the wire's answer to the same command:
+    /// the same, once the tool's references stand for the wire's.
+    fn next(&mut self, wire: Json) {
+        let tool = self.alone("the tool's record");
+        let mut pairs = Vec::new();
+        pair(&tool, &wire, &mut pairs);
+        for (mine, theirs) in pairs {
+            match self.table.get(&mine) {
+                Some(known) => assert_eq!(
+                    known, &theirs,
+                    "the tool's `{mine}` is the wire's `{theirs}` in every record"
+                ),
+                None => {
+                    assert!(
+                        !self.table.values().any(|known| *known == theirs),
+                        "two of the tool's references stand for one of the wire's: `{theirs}`"
+                    );
+                    self.table.insert(mine, theirs);
+                }
+            }
+        }
+        let read = translate(&tool.to_string(), &self.table);
+        let read: Json = serde_json::from_str(&read).expect("a record");
+        assert_eq!(read, wire, "the tool's record beside the wire's answer");
+    }
+
+    /// The tool's next record, with no answer of the wire's beside it.
+    fn alone(&mut self, what: &str) -> Json {
+        self.records
+            .next()
+            .unwrap_or_else(|| panic!("no record: {what}"))
+    }
+
+    /// No record left.
+    fn ended(&mut self, what: &str) {
+        assert!(self.records.next().is_none(), "{what}: a record is left");
+    }
 }
 
 /// What an ACTION's ACK says, beside what the tool prints for it.

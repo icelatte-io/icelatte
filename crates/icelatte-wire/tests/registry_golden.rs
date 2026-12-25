@@ -230,7 +230,11 @@ const NOTICE: &[(u16, u16, &str)] = &[
 /// holds one enum.
 const ADDRESS_BOOK: &[(u16, u16, &str)] = &[
     (address_book::NAME, 0x01C0, "address book: name"),
-    (address_book::REFERENCE, 0x01C1, "address book: reference"),
+    (
+        address_book::RETIRED_REFERENCE,
+        0x01C1,
+        "address book: 0x01C1, retired",
+    ),
     (address_book::ALIAS, 0x01C2, "address book: alias"),
     (address_book::PATH, 0x01C3, "address book: path"),
     (

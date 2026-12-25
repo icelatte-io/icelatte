@@ -127,19 +127,19 @@ ops           10
 schema_epoch  3
 ```
 
-A node is named by its *reference*: a UUID in the layout of version 4, drawn by the kernel when the node is created, or given to it `with reference`. Every command that names a node takes an address — the reference, a path such as `/pm/second`, or an alias — and every answer names the node by its reference.
+A node is named by its *reference*: a UUID in the layout of version 4, drawn by the kernel at the creation and by nothing else — no command gives one. Every command that names a node takes an address — the reference, a path such as `/pm/second`, or an alias — and every answer names the node by its reference.
 
-A *script* runs many commands in one session, one per line. This one creates two projects, named and given references of their own, stores an attribute, fires the transition `start` on the second project, and reads it back by its path:
+A *script* runs many commands in one session, one per line. This one creates two projects, named `first` and `second` — the kernel draws a reference for each — stores an attribute, fires the transition `start` on the second project, and reads it back by its path:
 
 <!-- include: examples/quickstart/tour.txt -->
 ```icelatte-script
 # A first database in one session. After `apply schema schema.txt`:
 #   icelatte-cli --connect "<url>" script tour.txt
 # The projects are named — `first` and `second` — and a node is named again
-# by its path, `/<graph>/<name>` for a root of a graph. A creation may give
-# its reference too — a UUID in version 4's layout.
-create node first of type project in graph pm with reference 00000000-0000-4000-8000-000000000001 set title 'First project'
-create node second of type project in graph pm with reference 00000000-0000-4000-8000-000000000002 set title 'Second project'
+# by its path, `/<graph>/<name>` for a root of a graph. Each creation answers
+# the reference the kernel drew — a UUID in version 4's layout.
+create node first of type project in graph pm set title 'First project'
+create node second of type project in graph pm set title 'Second project'
 set node /pm/second amount 10
 fire start on /pm/second
 read node /pm/second
@@ -151,16 +151,16 @@ icelatte-cli script tour.txt
 ```
 
 ```text
-node  00000000-0000-4000-8000-000000000001
-node  00000000-0000-4000-8000-000000000002
-node  00000000-0000-4000-8000-000000000002
+node  5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23
+node  c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38
+node  c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38
 set   true
-node       00000000-0000-4000-8000-000000000002
+node       c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38
 from       open
 to         running
 spawned    []
 cancelled  0
-node    00000000-0000-4000-8000-000000000002
+node    c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38
 graph   pm
 type    project
 state   running
@@ -172,18 +172,18 @@ lsn  kind        detail                           author
 38   action      `start` open → running (Human)   admin
 ```
 
-The first two lines are the references the two creations were answered with — the references the script gave. The action moved the second project from `open` to `running`, and `history` shows what the journal holds for it — each line with the log sequence number that committed it.
+The first two lines are the references the kernel drew for the two creations. They are another two in every database; the ones shown are one run's, and every answer names the node by them. The action moved the second project from `open` to `running`, and `history` shows what the journal holds for it — each line with the log sequence number that committed it.
 
 `read node` shows a node's state and its scalar attributes; `snapshot` shows a whole graph as of one epoch; `cursor of column` lists every cell of one attribute:
 
 ```sh
-icelatte-cli read node 00000000-0000-4000-8000-000000000002
+icelatte-cli read node /pm/second
 icelatte-cli snapshot in graph pm
 icelatte-cli cursor of column title
 ```
 
 ```text
-node    00000000-0000-4000-8000-000000000002
+node    c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38
 graph   pm
 type    project
 state   running
@@ -198,17 +198,17 @@ kind   snapshot
 epoch  40
 nodes:
 kind  node                                  graph  type     state    epoch  parent
-node  00000000-0000-4000-8000-000000000001  pm     project  open     3
-node  00000000-0000-4000-8000-000000000002  pm     project  running  5
+node  5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23  pm     project  open     3
+node  c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38  pm     project  running  5
 scalars:
 kind    node                                  attr    k  lsn  value
-scalar  00000000-0000-4000-8000-000000000001  title   0  16   "First project"
-scalar  00000000-0000-4000-8000-000000000002  amount  0  31   10
-scalar  00000000-0000-4000-8000-000000000002  title   0  24   "Second project"
+scalar  5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23  title   0  16   "First project"
+scalar  c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38  amount  0  31   10
+scalar  c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38  title   0  24   "Second project"
 
 node                                  k  lsn  value
-00000000-0000-4000-8000-000000000001  0  16   "First project"
-00000000-0000-4000-8000-000000000002  0  24   "Second project"
+5e2d8f41-9c3a-4d7e-8b21-7f6a4c0e1d23  0  16   "First project"
+c81b6a90-3f47-4e2d-9a58-1d4c7b0e6f38  0  24   "Second project"
 ```
 
 ## 5. Stop
@@ -227,7 +227,7 @@ docker/up.sh up -d --wait
 docker/up.sh run --rm client status
 docker/up.sh run --rm client apply schema /work/schema.txt
 docker/up.sh run --rm client script /work/tour.txt
-docker/up.sh run --rm client read node 00000000-0000-4000-8000-000000000002
+docker/up.sh run --rm client read node /pm/second
 ```
 
 Data persists in the named volumes across `docker compose down`; `docker/up.sh down -v` deletes it. An interactive session opens with `docker/up.sh run --rm client shell`.
